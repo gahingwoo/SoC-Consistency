@@ -5,6 +5,78 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.0] — 2026-07-03
+
+A full-codebase audit release: ~65 verified bugs fixed across the parser,
+analysis engines, rule packs, simulation engine, CLI, and generators.
+
+### Added
+
+- **Root-level `&label { ... };` override nodes are now parsed** — the
+  standard form in board DTS files and overlay sources.  Overrides are merged
+  into their labelled target (properties, children, and `/delete-*/`
+  directives applied); unresolved overrides are kept for the overlay merger.
+- **Parenthesized arithmetic in cell values** — `<(-40000)>`, `<(1 << 2)>`
+  and friends now evaluate to integers instead of raising `SyntaxError`.
+- **Boolean (valueless) properties** — `regulator-always-on;`,
+  `interrupt-controller;` etc. now parse as `True` and are visible to rules.
+- **`Regulator.always_on` / `Regulator.boot_on`** model fields, populated
+  from DTS; `vin-supply` phandles now build real `parent` links and power-tree
+  edges (FMEA blast radius, shell cascades, and PD/PS checks see a real tree).
+- **`IRNode.parent` / `IRNode.children` / real hierarchical `path` /
+  `source_line`** populated by the mapper; same-named nodes under different
+  parents no longer overwrite each other.
+- **`socc check -o FILE` and `socc fix -o FILE`** — write the report / a
+  unified-diff patch to a file, as the README always documented.
+
+### Fixed
+
+- **Parser**: unclosed `<` arrays no longer hang the process; `/omit-if-no-ref/`
+  is no longer misapplied as a delete directive; `/include/` no longer
+  swallows the following node; files ending in `/` or `0` no longer crash;
+  comma-separated phandle lists tokenize correctly.
+- **Rules**: the entire Qualcomm pack crashed or matched nothing (QC-001/002/
+  101/102/201/203); AW-002/AW-101/102/103, ML-101/102/103/202/203/301,
+  PIN-201/202 were dead (reading attributes that never existed) — all now
+  fire on violating input and stay quiet on correct input.  IMX-002 and
+  PD-007 no longer report guaranteed false errors from default sequence
+  order; COMP-101 self-referential "replace X with X" entries removed;
+  PIN-301 treats absent `status` as enabled per the DT spec and skips bus
+  slaves whose pinctrl lives on the parent controller.  Rule exceptions go
+  to stderr (JSON/SARIF stdout stays machine-parseable); the registry now
+  rejects cross-bucket (common vs vendor) rule-code collisions.
+- **Analysis engines**: memmap handles multi-entry and 64-bit (2+2 cell)
+  `reg` (no more crashes or phantom 4 GB regions); zero-size regions no
+  longer report false containment; smart-diff no longer crashes on
+  multi-cell changes and sees continuation lines / second entries; IRQ
+  checks resolve `interrupt-parent = <&gic>` correctly and key collisions
+  per interrupt domain; bounds checks every `*-gpios`/`dmas`/`pwms` entry,
+  not just the first; `gc` no longer resolves `&gpio1` to `gpio10@...`;
+  deep dependency graphs no longer hit the recursion limit.
+- **Simulation**: suspend/runtime-pm scenarios actually simulate — PS-002/
+  CG-001/CG-002 were dead code (every DTS reported SAFE); AMP audits no
+  longer flood false AMP-001/AMP-004 (interrupt triples and 64-bit `reg`
+  parsed correctly); RS-001 provider readiness derived from the model
+  instead of a hardcoded list; FMEA reports NOT_FOUND for unknown nodes
+  instead of "SAFE".
+- **CLI**: `generate report` no longer crashes; `diff --ci` enforces strict
+  exit codes; the violation cache keys on `--netlist`/`--preprocess`/
+  `--include` and the socc version (no more cross-option poisoning);
+  `--since` includes uncommitted changes; `install-hook` works in git
+  worktrees; missing-file arguments produce clean usage errors instead of
+  tracebacks; `--strict` with info-only findings exits 0 per the documented
+  contract; `-o` files no longer contain ANSI color codes.
+- **Generators / audits**: QEMU launch scripts are no longer truncated by
+  mid-continuation comments; bring-up test scripts no longer abort under
+  `set -u` exactly when a device is present; C headers emit correct 64-bit
+  base addresses; HTML reports escape DTS-derived content (script-injection
+  fix); ssh/scp targets are validated (`-oProxyCommand=` injection fix);
+  BOM audits survive short rows, cp1252 encodings, and `40h`-style hex;
+  compliance reports no longer render compatibles character-by-character;
+  SKU audits detect order-significant property changes.
+
+---
+
 ## [1.5.0] — 2026-06-14
 
 ### Added
