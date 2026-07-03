@@ -16,6 +16,8 @@ import pickle
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from socc import __version__
+
 if TYPE_CHECKING:
     from socc.model import SoC
 
@@ -27,8 +29,10 @@ def _entry_key(file_path: str, soc_name: str) -> str:
     abs_path = os.path.abspath(file_path)
     st       = os.stat(abs_path)
     # sha1 is used here purely as a fast hash for file-system keys;
-    # there is no security relevance.
-    raw = f"{abs_path}\x00{st.st_mtime_ns}\x00{st.st_size}\x00{soc_name}"
+    # there is no security relevance.  The socc version is included so
+    # every cache entry is invalidated on upgrade.
+    raw = (f"{abs_path}\x00{st.st_mtime_ns}\x00{st.st_size}\x00{soc_name}"
+           f"\x00{__version__}")
     return hashlib.sha1(raw.encode()).hexdigest()  # noqa: S324
 
 
@@ -96,7 +100,9 @@ def _result_key(file_path: str, soc_name: str, rules_hash: str) -> str:
         file_hash = hashlib.sha1(content).hexdigest()  # noqa: S324
     except OSError:
         file_hash = "err"
-    raw = f"violations\x00{abs_path}\x00{file_hash}\x00{soc_name}\x00{rules_hash}"
+    # The socc version is part of the key so results are invalidated on upgrade.
+    raw = (f"violations\x00{abs_path}\x00{file_hash}\x00{soc_name}"
+           f"\x00{rules_hash}\x00{__version__}")
     return "v_" + hashlib.sha1(raw.encode()).hexdigest()  # noqa: S324
 
 

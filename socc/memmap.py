@@ -76,35 +76,53 @@ _SUSPICIOUS_SIZE = 0x1_0000_0000   # 4 GiB
 _MAX_PLAUSIBLE_SIZE = 0x2000_0000  # 512 MiB — adjust per platform as needed
 
 
-def _extract_regions(node: IRNode) -> List[Tuple[int, int]]:
-    """
-    Return [(base, size), ...] from a node's ``reg`` property.
+def _parent_cells(node: IRNode) -> Optional[Tuple[int, int]]:
+    """Return (#address-cells, #size-cells) from the node's parent, if known."""
+    parent = getattr(node, "parent", None)
+    if parent is None:
+        return None
+    props = getattr(parent, "properties", None)
+    if not isinstance(props, dict):
+        return None
+    ac = props.get("#address-cells")
+    sc = props.get("#size-cells")
+    if isinstance(ac, int) and isinstance(sc, int) and ac > 0 and sc >= 0:
+        return ac, sc
+    return None
 
-    DTS reg encoding comes in several flavours:
-      - Flat list of 32-bit cells:   [base, size, ...]
-      - 64-bit addresses:            [base_hi, base_lo, size_hi, size_lo, ...]
-      - Mixed #address-cells / #size-cells (guessed from list length)
-    """
-    raw = node.properties.get("reg")
-    if raw is None:
-        return []
 
-    # Normalise to flat list of ints
-    if isinstance(raw, int):
-        raw = [raw]
-    if not isinstance(raw, list):
-        return []
-    items = [int(x) if not isinstance(x, int) else x for x in raw if x is not None]
-    if not items:
-        return []
+def _cells_to_int(cells: List[int]) -> int:
+    """Combine big-endian 32-bit cells into a single integer."""
+    val = 0
+    for c in cells:
+        val = (val << 32) | (c & 0xFFFF_FFFF)
+    return val
 
+
+def _decode_flat_reg(
+    items: List[int], cells: Optional[Tuple[int, int]]
+) -> List[Tuple[int, int]]:
+    """Decode a flat cell list into [(base, size), ...]."""
     results: List[Tuple[int, int]] = []
 
-    # Try to detect 64-bit address encoding (4 values per region)
+    if cells is not None:
+        ac, sc = cells
+        stride = ac + sc
+        if stride > 0 and len(items) % stride == 0:
+            for i in range(0, len(items), stride):
+                base = _cells_to_int(items[i:i + ac])
+                size = _cells_to_int(items[i + ac:i + stride])
+                results.append((base, size))
+            return results
+        # Malformed w.r.t. declared cells — fall through to heuristic.
+
+    # Heuristic path (no parent cell info available).
+    # Treat as 64-bit [addr_hi, addr_lo, size_hi, size_lo] only when EVERY
+    # region's hi-words are zero — a 32-bit region whose base happens to be 0
+    # (e.g. memory@0) must not be folded into a bogus 64-bit region.
     if len(items) % 4 == 0 and all(
-        items[i] == 0 or items[i + 2] == 0 for i in range(0, len(items), 4)
+        items[i] == 0 and items[i + 2] == 0 for i in range(0, len(items), 4)
     ):
-        # Pattern: [addr_hi=0, addr_lo, size_hi=0, size_lo]
         for i in range(0, len(items), 4):
             base = (items[i] << 32) | items[i + 1]
             size = (items[i + 2] << 32) | items[i + 3]
@@ -118,6 +136,64 @@ def _extract_regions(node: IRNode) -> List[Tuple[int, int]]:
         results.append((items[0], 0))
 
     return results
+
+
+def _extract_regions(node: IRNode) -> List[Tuple[int, int]]:
+    """
+    Return [(base, size), ...] from a node's ``reg`` property.
+
+    DTS reg encoding comes in several flavours:
+      - Flat list of 32-bit cells:      [base, size, ...]
+      - Comma-separated multi-entry:    [[base, size], [base, size], ...]
+      - 64-bit addresses:               [base_hi, base_lo, size_hi, size_lo, ...]
+      - Mixed #address-cells / #size-cells (from parent node when available,
+        otherwise guessed from list shape)
+    """
+    raw = node.properties.get("reg")
+    if raw is None:
+        return []
+
+    if isinstance(raw, int):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return []
+
+    cells = _parent_cells(node)
+
+    def _to_ints(vals: List[Any]) -> Optional[List[int]]:
+        out: List[int] = []
+        for x in vals:
+            if x is None:
+                continue
+            if isinstance(x, int):
+                out.append(x)
+            else:
+                try:
+                    out.append(int(x))
+                except (TypeError, ValueError):
+                    return None  # symbolic cell — cannot decode
+        return out
+
+    # Multi-entry reg parses as a list of lists: each sub-list is one entry.
+    if raw and all(isinstance(x, list) for x in raw):
+        results: List[Tuple[int, int]] = []
+        for entry in raw:
+            ints = _to_ints(entry)
+            if ints:
+                results.extend(_decode_flat_reg(ints, cells))
+        return results
+
+    # Flat list of cells (flatten any stray nested lists defensively).
+    flat: List[Any] = []
+    for x in raw:
+        if isinstance(x, list):
+            flat.extend(x)
+        else:
+            flat.append(x)
+    items = _to_ints(flat)
+    if not items:
+        return []
+    return _decode_flat_reg(items, cells)
 
 
 def build_regions(soc: SoC) -> List[MemRegion]:
@@ -167,6 +243,11 @@ def detect_overlaps(regions: List[MemRegion]) -> List[MemIssue]:
             overlap_end   = min(a.end,  r.end)
             overlap_bytes = overlap_end - overlap_start
 
+            if overlap_bytes <= 0:
+                # Zero-byte intersection (e.g. a zero-size region sitting
+                # inside another window) is not a real overlap.
+                continue
+
             if a.base == r.base and a.size == r.size:
                 severity = "FATAL"
                 rule_id  = "MM-001"
@@ -175,14 +256,17 @@ def detect_overlaps(regions: List[MemRegion]) -> List[MemIssue]:
                     f"[0x{a.base:08X} – 0x{a.end:08X}]"
                 )
                 sug = "One of these nodes is a duplicate or misconfigured alias."
-            elif overlap_bytes == r.size:
+            elif overlap_bytes == r.size or overlap_bytes == a.size:
+                # Containment in either direction: the smaller window sits
+                # entirely inside the larger one.
+                inner, outer = (r, a) if overlap_bytes == r.size else (a, r)
                 severity = "FATAL"
                 rule_id  = "MM-002"
                 desc = (
-                    f"Full containment: {r.node_path} "
-                    f"[0x{r.base:08X}+0x{r.size:X}] "
-                    f"sits entirely inside {a.node_path} "
-                    f"[0x{a.base:08X}+0x{a.size:X}]"
+                    f"Full containment: {inner.node_path} "
+                    f"[0x{inner.base:08X}+0x{inner.size:X}] "
+                    f"sits entirely inside {outer.node_path} "
+                    f"[0x{outer.base:08X}+0x{outer.size:X}]"
                 )
                 sug = "Verify reg sizes — likely a missing zero in size cell."
             else:

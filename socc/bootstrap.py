@@ -146,6 +146,18 @@ def _extract_interrupts(blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return irqs
 
 
+def _dir_is_writable(directory: Path) -> bool:
+    """Return True if *directory* (or its nearest existing ancestor) is writable."""
+    import os
+    d = directory
+    while not d.exists():
+        parent = d.parent
+        if parent == d:
+            break
+        d = parent
+    return os.access(d, os.W_OK)
+
+
 def bootstrap_from_directory(
     directory: str | Path,
     soc_name: Optional[str],
@@ -254,7 +266,14 @@ def bootstrap_from_directory(
 
     # ── write output ──────────────────────────────────────────────────────────
     if output_dir is None:
-        out_root = Path(__file__).parent.parent / "data" / "soc" / vendor
+        # Prefer the in-tree data directory (source-checkout workflow), but
+        # fall back to ./data/soc/<vendor> when the package location is not
+        # writable (e.g. installed into a read-only site-packages).
+        pkg_root = Path(__file__).parent.parent / "data" / "soc" / vendor
+        if _dir_is_writable(pkg_root):
+            out_root = pkg_root
+        else:
+            out_root = Path.cwd() / "data" / "soc" / vendor
     else:
         out_root = Path(output_dir)
     out_root.mkdir(parents=True, exist_ok=True)

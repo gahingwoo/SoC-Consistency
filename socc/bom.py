@@ -203,9 +203,15 @@ _COL_MAP: Dict[str, str] = {
 
 def _parse_int(s: str) -> Optional[int]:
     """Parse '0x40', '64', '40h' etc. to int."""
-    s = s.strip().lower().rstrip("h")
+    s = s.strip().lower()
     if not s:
         return None
+    if s.endswith("h"):
+        # '40h' assembler-style hex suffix → base 16
+        try:
+            return int(s[:-1], 16)
+        except ValueError:
+            return None
     try:
         return int(s, 0)   # handles 0x prefix automatically
     except ValueError:
@@ -218,7 +224,9 @@ def _parse_int(s: str) -> Optional[int]:
 def parse_bom_csv(path: str) -> List[BOMEntry]:
     """Parse a BOM CSV and return a list of BOMEntry objects."""
     entries: List[BOMEntry] = []
-    with open(path, newline="", encoding="utf-8-sig") as fh:
+    # errors="replace": Excel/Altium exports are often cp1252 (µ, Ω) — do not
+    # crash on non-UTF-8 bytes.
+    with open(path, newline="", encoding="utf-8-sig", errors="replace") as fh:
         reader = csv.DictReader(fh)
         headers = {_norm_col(h): h for h in (reader.fieldnames or [])}
 
@@ -227,7 +235,8 @@ def parse_bom_csv(path: str) -> List[BOMEntry]:
             for norm_h, orig_h in headers.items():
                 canonical = _COL_MAP.get(norm_h)
                 if canonical:
-                    mapped[canonical] = row[orig_h].strip()
+                    # Short rows fill missing fields with None
+                    mapped[canonical] = (row.get(orig_h) or "").strip()
 
             if not mapped.get("part_number"):
                 continue  # skip empty / header rows

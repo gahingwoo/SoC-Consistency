@@ -136,26 +136,24 @@ def _build_ref_graph(
     """
     forward: Dict[str, Set[str]] = {n: set() for n in devices}
 
-    # Also index by path suffix (last component after @) for cross-matching
-    path_to_name: Dict[str, str] = {}
-    for name, node in devices.items():
-        path_to_name[node.path] = name
-        # Label index: some parsers emit bare label names
-        path_to_name[name] = name
+    # Fallback index for label-style refs, built ONCE: exact node name (and
+    # devices key) up to the unit address ('@') → devices key.  A prefix
+    # startswith() match would wrongly resolve "&gpio1" to "gpio10@...".
+    base_index: Dict[str, str] = {}
+    for dev_name, dev_node in devices.items():
+        base_index.setdefault(dev_node.name.split("@", 1)[0], dev_name)
+        base_index.setdefault(dev_name.split("@", 1)[0], dev_name)
 
     for name, node in devices.items():
         raw_refs = _extract_phandle_names(node)
         for ref in raw_refs:
-            # Match ref against names and path suffixes
             if ref in devices:
                 forward[name].add(ref)
             else:
-                # Try matching against path last component
-                for dev_name, dev_node in devices.items():
-                    # e.g. ref="cru" matches node "cru@fd7c0000"
-                    if dev_node.name.startswith(ref) or dev_name == ref:
-                        forward[name].add(dev_name)
-                        break
+                # e.g. ref="cru" matches node "cru@fd7c0000" exactly up to '@'
+                target = base_index.get(ref)
+                if target is not None:
+                    forward[name].add(target)
 
     return forward
 

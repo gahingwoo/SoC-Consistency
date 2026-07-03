@@ -25,6 +25,7 @@ class TokenType(Enum):
     NODE_NAME = "NODE_NAME"  # node_name or node@addr
     SLASH = "SLASH"  # /
     BYTESTRING = "BYTESTRING"  # [00 11 ff] raw byte array
+    OPERATOR = "OPERATOR"  # + - * % | ^ ~ ! (arithmetic in cell expressions)
     EOF = "EOF"
 
 
@@ -125,7 +126,7 @@ class DTSTokenizer:
         """Read a hexadecimal or decimal number literal."""
         result = []
         # hexadecimal
-        if self._peek() == '0' and self._peek(1) in 'xX':
+        if self._peek() == '0' and self._peek(1) in ('x', 'X'):
             result.append(self._advance())  # 0
             result.append(self._advance())  # x
             while self._peek() and self._peek() in '0123456789abcdefABCDEF':
@@ -136,10 +137,10 @@ class DTSTokenizer:
                 result.append(self._advance() or '')
         return ''.join(result)
     
-    def _read_identifier(self) -> str:
+    def _read_identifier(self, charset: str = '_-,@#') -> str:
         """Read an identifier (node name, property name, etc.)."""
         result = []
-        while self._peek() and (self._peek().isalnum() or self._peek() in '_-,@#'):
+        while self._peek() and (self._peek().isalnum() or self._peek() in charset):
             result.append(self._advance() or '')
         return ''.join(result)
     
@@ -152,7 +153,7 @@ class DTSTokenizer:
                 break
             
             # skip comment
-            if self._peek() == '/' and self._peek(1) in '*/' :
+            if self._peek() == '/' and self._peek(1) in ('*', '/'):
                 self._skip_comment()
                 continue
             
@@ -172,17 +173,18 @@ class DTSTokenizer:
                 self.tokens.append(Token(TokenType.STRING, string_val, line, col))
             
             # hex or decimal number
-            elif char == '0' and self._peek(1) in 'xX':
+            elif char == '0' and self._peek(1) in ('x', 'X'):
                 num = self._read_number()
                 self.tokens.append(Token(TokenType.NUMBER, num, line, col))
             elif char and char.isdigit():
                 num = self._read_number()
                 self.tokens.append(Token(TokenType.NUMBER, num, line, col))
             
-            # phandle reference
+            # phandle reference — labels never contain ',', so exclude it here
+            # (identifiers keep it for property names like "fsl,pins")
             elif char == '&':
                 self._advance()  # &
-                ref = self._read_identifier()
+                ref = self._read_identifier(charset='_-@#')
                 self.tokens.append(Token(TokenType.PHANDLE, '&' + ref, line, col))
             
             # single-char operators
@@ -216,6 +218,9 @@ class DTSTokenizer:
             elif char == '/':
                 self._advance()
                 self.tokens.append(Token(TokenType.SLASH, '/', line, col))
+            elif char in '+-*%|^~!':
+                self._advance()
+                self.tokens.append(Token(TokenType.OPERATOR, char, line, col))
 
             # byte string  [ 00 11 ff ]  — captured raw, parsed later
             elif char == '[':
@@ -284,44 +289,110 @@ class DTSParser:
     def parse(self) -> Dict[str, Any]:
         """Parse the entire DTS file into a nested dict."""
         root = {"type": "root", "children": [], "properties": {}}
-        
-        # parse header (/dts-v1/)
-        if self._current().type == TokenType.KEYWORD:
-            # may be /dts-v1/ or other keywords
-            self._advance()
-            if self._current().type == TokenType.SEMICOLON:
-                self._advance()
-        
-        # skip remaining directives
-        while self._current().type == TokenType.KEYWORD:
-            self._advance()
-            # advance to semicolon
-            while self._current().type != TokenType.SEMICOLON and self._current().type != TokenType.EOF:
-                self._advance()
-            if self._current().type == TokenType.SEMICOLON:
-                self._advance()
-        
-        # parse the node tree
+
+        # parse the node tree (directives may appear anywhere at top level)
         while self._current().type != TokenType.EOF:
-            if self._current().type == TokenType.SLASH:
+            tok = self._current()
+            if tok.type == TokenType.KEYWORD:
+                if tok.value.startswith("/delete"):
+                    self._parse_delete_directive(root)
+                else:
+                    self._skip_directive()
+            elif tok.type == TokenType.SLASH:
                 # root node / { ... }
                 self._advance()
                 if self._current().type == TokenType.NODE_START:
                     self._advance()
-                    node = {"type": "node", "name": "/", "properties": {}, "children": []}
+                    node = {"type": "node", "name": "/", "label": None,
+                            "properties": {}, "children": [], "line": tok.line}
                     self._parse_node_content_into(node)
                     self._expect(TokenType.NODE_END)
                     if self._current().type == TokenType.SEMICOLON:
                         self._advance()
                     root["children"].append(node)
-            elif self._current().type == TokenType.NODE_NAME or self._current().type == TokenType.LABEL:
+            elif tok.type == TokenType.PHANDLE:
+                # root-level &label { ... }; override node (standard in board
+                # DTS files and overlay sources)
+                self._advance()
+                if self._current().type == TokenType.NODE_START:
+                    self._advance()
+                    target = tok.value.lstrip("&")
+                    node = {"type": "node", "name": target, "label": None,
+                            "override": True, "properties": {}, "children": [],
+                            "line": tok.line}
+                    self._parse_node_content_into(node)
+                    self._expect(TokenType.NODE_END)
+                    if self._current().type == TokenType.SEMICOLON:
+                        self._advance()
+                    root["children"].append(node)
+            elif tok.type == TokenType.NODE_NAME or tok.type == TokenType.LABEL:
                 # label or child node
                 node = self._parse_node()
                 root["children"].append(node)
             else:
                 self._advance()
-        
+
+        self._merge_overrides(root)
         return root
+
+    def _skip_directive(self) -> None:
+        """Consume a top-level directive such as /dts-v1/, /include/, /plugin/."""
+        kw = self._advance().value
+        # the trailing slash of "/dts-v1/" etc. tokenises separately
+        if self._current().type == TokenType.SLASH:
+            self._advance()
+        if kw == "/include":
+            # /include/ "file.dtsi" — no terminating semicolon
+            if self._current().type == TokenType.STRING:
+                self._advance()
+            return
+        if kw in ("/dts-v1", "/plugin", "/omit-if-no-ref"):
+            # annotation-style directives: consume optional semicolon only,
+            # so an annotated node right after still parses normally
+            if self._current().type == TokenType.SEMICOLON:
+                self._advance()
+            return
+        # e.g. /memreserve/ 0x0 0x1000;  — skip to the terminating semicolon
+        while self._current().type not in (TokenType.SEMICOLON, TokenType.EOF):
+            self._advance()
+        if self._current().type == TokenType.SEMICOLON:
+            self._advance()
+
+    def _merge_overrides(self, root: Dict[str, Any]) -> None:
+        """Merge root-level ``&label { ... };`` override nodes into their targets.
+
+        Overrides whose label is defined in the same tree are folded into the
+        target node (properties updated, children appended, recorded deletions
+        applied).  Unresolved overrides (e.g. an overlay against an external
+        base) are kept as root children so downstream consumers still see them.
+        """
+        labels: Dict[str, Dict[str, Any]] = {}
+
+        def collect(node: Dict[str, Any]) -> None:
+            if node.get("label") and not node.get("override"):
+                labels.setdefault(node["label"], node)
+            for child in node.get("children", []):
+                collect(child)
+
+        collect(root)
+
+        remaining = []
+        for child in root["children"]:
+            if child.get("override"):
+                target = labels.get(child["name"])
+                if target is not None:
+                    target["properties"].update(child["properties"])
+                    target["children"].extend(child["children"])
+                    for dp in child.get("deleted_properties", []):
+                        target["properties"].pop(dp, None)
+                    for dn in child.get("deleted_nodes", []):
+                        bare = dn.lstrip("&")
+                        target["children"] = [
+                            c for c in target["children"] if c.get("name") != bare
+                        ]
+                    continue
+            remaining.append(child)
+        root["children"] = remaining
     
     def _parse_node(self) -> Dict[str, Any]:
         """Parse a single DTS node."""
@@ -332,21 +403,25 @@ class DTSParser:
             self._advance()
         
         # node name
-        node_name = self._expect(TokenType.NODE_NAME).value
-        
+        name_tok = self._expect(TokenType.NODE_NAME)
+        node_name = name_tok.value
+
         node = {
             "type": "node",
             "name": node_name,
             "label": label,
             "properties": {},
-            "children": []
+            "children": [],
+            "line": name_tok.line,
         }
-        
+
         # optional @address suffix
         if self._current().type == TokenType.LANGLE:
             self._advance()
             # skip address content
             while self._current().type != TokenType.RANGLE:
+                if self._current().type == TokenType.EOF:
+                    raise SyntaxError("Unclosed node address suffix")
                 self._advance()
             self._expect(TokenType.RANGLE)
             node["address"] = ""  # simplified
@@ -370,9 +445,15 @@ class DTSParser:
             if self._current().type == TokenType.EOF:
                 raise SyntaxError("Unclosed node")
             
-            # /delete-node/ and /delete-property/ directives
+            # /delete-node/ and /delete-property/ directives; other keywords
+            # (e.g. /omit-if-no-ref/) are annotations — consume and continue
             if self._current().type == TokenType.KEYWORD:
-                self._parse_delete_directive(node)
+                if self._current().value.startswith("/delete"):
+                    self._parse_delete_directive(node)
+                else:
+                    self._advance()
+                    if self._current().type == TokenType.SLASH:
+                        self._advance()  # trailing '/' of the annotation
                 continue
 
             # label
@@ -382,11 +463,12 @@ class DTSParser:
                 # followed by node name or property
                 if self._current().type == TokenType.NODE_NAME:
                     node_name = self._current().value
+                    name_line = self._current().line
                     self._advance()
                     if self._current().type == TokenType.NODE_START:
                         # child node
                         self._advance()
-                        child = {"type": "node", "name": node_name, "label": label, "properties": {}, "children": []}
+                        child = {"type": "node", "name": node_name, "label": label, "properties": {}, "children": [], "line": name_line}
                         self._parse_node_content_into(child)
                         self._expect(TokenType.NODE_END)
                         self._expect(TokenType.SEMICOLON)
@@ -397,12 +479,13 @@ class DTSParser:
             # node or property
             elif self._current().type == TokenType.NODE_NAME:
                 node_name = self._current().value
+                name_line = self._current().line
                 self._advance()
-                
+
                 if self._current().type == TokenType.NODE_START:
                     # child node
                     self._advance()
-                    child = {"type": "node", "name": node_name, "properties": {}, "children": []}
+                    child = {"type": "node", "name": node_name, "label": None, "properties": {}, "children": [], "line": name_line}
                     self._parse_node_content_into(child)
                     self._expect(TokenType.NODE_END)
                     self._expect(TokenType.SEMICOLON)
@@ -413,6 +496,10 @@ class DTSParser:
                     prop_value = self._parse_property_value()
                     node["properties"][node_name] = prop_value
                     self._expect(TokenType.SEMICOLON)
+                elif self._current().type == TokenType.SEMICOLON:
+                    # boolean (valueless) property, e.g. regulator-always-on;
+                    node["properties"][node_name] = True
+                    self._advance()
                 else:
                     pass  # unsupported format, skip
             
@@ -496,6 +583,12 @@ class DTSParser:
                 self._advance()
                 array = []
                 while self._current().type != TokenType.RANGLE:
+                    if self._current().type == TokenType.EOF:
+                        raise SyntaxError("Unclosed cell array (missing '>')")
+                    if self._current().type == TokenType.LPAREN:
+                        # parenthesized arithmetic expression, e.g. (-40000)
+                        array.append(self._parse_paren_expr())
+                        continue
                     if self._current().type == TokenType.NUMBER:
                         array.append(int(self._current().value, 0))
                     elif self._current().type == TokenType.PHANDLE:
@@ -506,6 +599,8 @@ class DTSParser:
                     self._advance()
                 self._expect(TokenType.RANGLE)
                 values.append(array)
+            elif self._current().type == TokenType.LPAREN:
+                values.append(self._parse_paren_expr())
             elif self._current().type == TokenType.COMMA:
                 self._advance()
             else:
@@ -518,6 +613,52 @@ class DTSParser:
             return values[0]
         else:
             return values
+
+    # characters allowed in a safely-evaluatable integer expression
+    _EXPR_SAFE_RE = re.compile(r"^[\d\sxXa-fA-F()+\-*/%<>|&^~]+$")
+
+    def _parse_paren_expr(self) -> Any:
+        """Consume a balanced ``( ... )`` expression and evaluate it.
+
+        Returns the integer result when the expression contains only numbers
+        and arithmetic operators; otherwise (e.g. unexpanded macros) returns
+        the raw expression string.
+        """
+        depth = 0
+        parts: List[str] = []
+        while True:
+            tok = self._current()
+            if tok.type == TokenType.EOF:
+                raise SyntaxError("Unclosed parenthesized expression")
+            if tok.type == TokenType.LPAREN:
+                depth += 1
+                parts.append("(")
+            elif tok.type == TokenType.RPAREN:
+                depth -= 1
+                parts.append(")")
+                if depth == 0:
+                    self._advance()
+                    break
+            elif tok.type == TokenType.LANGLE:
+                parts.append("<")
+            elif tok.type == TokenType.RANGLE:
+                parts.append(">")
+            elif tok.type == TokenType.SLASH:
+                parts.append("/")
+            else:
+                parts.append(tok.value)
+            self._advance()
+
+        expr = " ".join(parts)
+        # re-join shift operators split by the tokenizer
+        expr = expr.replace("< <", "<<").replace("> >", ">>")
+        if self._EXPR_SAFE_RE.match(expr) and "<" not in expr.replace("<<", "") \
+                and ">" not in expr.replace(">>", ""):
+            try:
+                return int(eval(expr, {"__builtins__": {}}, {}))  # noqa: S307
+            except Exception:
+                pass
+        return expr
 
 
 def parse_dts(content: str) -> Dict[str, Any]:

@@ -13,7 +13,7 @@ Key pitfalls:
 from typing import List
 
 from socc.model import SoC, Violation
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 class QC101GCCMissing(BaseRule):
@@ -44,13 +44,19 @@ class QC101GCCMissing(BaseRule):
         violations: List[Violation] = []
 
         found = any(
-            any(compat in str(dev) for compat in self._GCC_COMPATIBLES)
-            for dev in model.devices
+            any(
+                gcc_compat in compat
+                for compat in iter_compatibles(node)
+                for gcc_compat in self._GCC_COMPATIBLES
+            )
+            for node in model.devices.values()
         )
 
         if not found:
             gcc_in_tree = any(
-                "gcc" in n.lower() for n in model.clock_tree.nodes
+                "gcc" in n.lower() for n in model.clock_tree.providers
+            ) or any(
+                "gcc" in n.lower() for n in model.clock_tree.clocks
             )
             if not gcc_in_tree:
                 violations.append(
@@ -100,9 +106,9 @@ class QC102InvalidClockFrequency(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for node_name, clock_node in model.clock_tree.nodes.items():
-            freq = getattr(clock_node, "frequency_hz", None)
-            if freq is None:
+        for node_name, clock_node in model.clock_tree.clocks.items():
+            freq = clock_node.rate
+            if not freq:
                 continue
 
             if "cpu" in node_name.lower() and freq > self._MAX_CPU_HZ:

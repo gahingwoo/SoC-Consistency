@@ -187,7 +187,7 @@ def generate_diagram(dts_file: str, soc: Optional[str], fmt: str,
 # ── generate compliance ───────────────────────────────────────────────────────
 
 @generate_group.command("compliance")
-@click.argument("dts_file")
+@click.argument("dts_file", type=click.Path(exists=True))
 @click.option("--standard", default="iso26262-asil-b", show_default=True,
               type=click.Choice([
                   "iso26262-asil-a", "iso26262-asil-b",
@@ -223,7 +223,7 @@ def generate_compliance(dts_file: str, standard: str, output_format: str,
 # ── generate report ───────────────────────────────────────────────────────────
 
 @generate_group.command("report")
-@click.argument("dts_file")
+@click.argument("dts_file", type=click.Path(exists=True))
 @click.option("--format", "output_format", default="html",
               type=click.Choice(["html"]))
 @click.option("--soc", default="auto")
@@ -241,9 +241,9 @@ def generate_report(dts_file: str, output_format: str,
     soc_model = parse_dts_file(dts_file)
     registry = build_registry()
     detected_soc = soc if soc != "auto" else auto_detect_soc(Path(dts_file).name)
-    checker = Checker(registry, soc_name=detected_soc)
-    raw_violations = checker.check(soc_model)
-    violations = [{"severity": v.severity, "node_path": v.node_path,
+    checker = Checker(registry)
+    raw_violations = checker.check(soc_model, detected_soc)
+    violations = [{"severity": v.severity, "node_path": v.location,
                    "description": v.message, "fix": getattr(v, "suggestion", "")}
                   for v in raw_violations]
     html_text = generate_html_report(soc_model, dts_path=dts_file, violations=violations)

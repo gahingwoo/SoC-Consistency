@@ -7,6 +7,18 @@ from typing import Any, Dict, List, Optional
 from socc.model import SoC, Violation
 
 
+def iter_compatibles(node) -> List[str]:
+    """Return all ``compatible`` strings of an IRNode as a flat list.
+
+    The DTS parser may store ``compatible`` either as a single string or as
+    a list of strings; rules should never assume one form.
+    """
+    compat = getattr(node, "properties", {}).get("compatible", "")
+    if isinstance(compat, (list, tuple)):
+        return [str(c) for c in compat]
+    return [str(compat)] if compat else []
+
+
 @dataclass
 class CheckContext:
     """Context passed to every rule during execution."""

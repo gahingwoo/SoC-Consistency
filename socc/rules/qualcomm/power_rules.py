@@ -13,7 +13,7 @@ Common mistakes:
 from typing import List
 
 from socc.model import SoC, Violation
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 class QC001RPMhMissing(BaseRule):
@@ -40,14 +40,22 @@ class QC001RPMhMissing(BaseRule):
         violations: List[Violation] = []
 
         found = any(
-            any(compat in str(dev) for compat in self._RPMH_COMPATIBLES)
-            for dev in model.devices
+            any(
+                rpmh_compat in compat
+                for compat in iter_compatibles(node)
+                for rpmh_compat in self._RPMH_COMPATIBLES
+            )
+            for node in model.devices.values()
         )
 
         if not found:
-            # Also check power tree nodes for any rpmh-compatible name
+            # Also check power tree nodes for any rpmh-compatible name.
+            # The mapper excludes *power*-named nodes from model.devices, so
+            # an rpmhpd declared as "power-controller" only shows up here.
             rpmh_in_tree = any(
-                "rpmh" in n.lower() or "rpmpd" in n.lower()
+                "rpmh" in n.lower()
+                or "rpmpd" in n.lower()
+                or "power-controller" in n.lower()
                 for n in model.power_tree.nodes
             )
             if not rpmh_in_tree:
@@ -98,8 +106,12 @@ class QC002SPMIMissing(BaseRule):
         violations: List[Violation] = []
 
         found = any(
-            any(compat in str(dev) for compat in self._SPMI_COMPATIBLES)
-            for dev in model.devices
+            any(
+                spmi_compat in compat
+                for compat in iter_compatibles(node)
+                for spmi_compat in self._SPMI_COMPATIBLES
+            )
+            for node in model.devices.values()
         )
 
         # also accept if power tree has pmic-labelled nodes

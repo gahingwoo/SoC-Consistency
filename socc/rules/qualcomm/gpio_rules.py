@@ -14,7 +14,7 @@ Common mistakes:
 from typing import List
 
 from socc.model import SoC, Violation
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 class QC201TLMMControllerMissing(BaseRule):
@@ -45,8 +45,12 @@ class QC201TLMMControllerMissing(BaseRule):
         violations: List[Violation] = []
 
         found = any(
-            any(compat in str(dev) for compat in self._TLMM_COMPATIBLES)
-            for dev in model.devices
+            any(
+                tlmm_compat in compat
+                for compat in iter_compatibles(node)
+                for tlmm_compat in self._TLMM_COMPATIBLES
+            )
+            for node in model.devices.values()
         )
 
         if not found:
@@ -155,11 +159,13 @@ class QC203UARTDebugNodeMissing(BaseRule):
         violations: List[Violation] = []
 
         has_uart = any(
-            any(compat in str(dev) for compat in self._UART_COMPATIBLES)
-            for dev in model.devices
+            any(
+                uart_compat in compat
+                for compat in iter_compatibles(node)
+                for uart_compat in self._UART_COMPATIBLES
+            )
+            for node in model.devices.values()
         )
-        if not has_uart:
-            has_uart_by_name = any("uart" in dev.lower() for dev in model.devices)
 
         if not has_uart and not any("uart" in dev.lower() for dev in model.devices):
             violations.append(

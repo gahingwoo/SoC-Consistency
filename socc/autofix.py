@@ -72,7 +72,7 @@ class PatchSet:
             return ""
 
         original = Path(self.dts_path).read_text(errors="replace") if Path(self.dts_path).exists() else ""
-        modified = _apply_all_fixes(original, self.fixes)
+        modified, _ = _apply_all_fixes(original, self.fixes)
         diff_lines = list(difflib.unified_diff(
             original.splitlines(keepends=True),
             modified.splitlines(keepends=True),
@@ -96,8 +96,12 @@ class PatchSet:
 # Text manipulation helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _apply_all_fixes(text: str, fixes: List[AutoFix]) -> str:
-    """Apply all fixes to the DTS text in reverse-line-number order."""
+def _apply_all_fixes(text: str, fixes: List[AutoFix]) -> Tuple[str, int]:
+    """Apply all fixes to the DTS text in reverse-line-number order.
+
+    Returns ``(modified_text, applied_count)`` where *applied_count* is the
+    number of fixes that actually replaced a line.
+    """
     lines = text.splitlines(keepends=True)
     # Sort by line number descending to preserve offsets
     ordered = sorted(
@@ -105,11 +109,11 @@ def _apply_all_fixes(text: str, fixes: List[AutoFix]) -> str:
         key=lambda f: f.line_number,
         reverse=True,
     )
+    applied = 0
     for fix in ordered:
         idx = fix.line_number - 1
         if idx < 0 or idx >= len(lines):
             continue
-        old_raw = fix.old_text.rstrip("\n") + "\n"
         new_raw = fix.new_text.rstrip("\n") + "\n"
         # Replace if the line content matches (ignoring leading whitespace differences)
         current = lines[idx]
@@ -117,10 +121,8 @@ def _apply_all_fixes(text: str, fixes: List[AutoFix]) -> str:
             # Preserve original indentation
             indent = len(current) - len(current.lstrip())
             lines[idx] = " " * indent + new_raw.lstrip()
-        else:
-            # Try string replace across the whole file as fallback
-            pass
-    return "".join(lines)
+            applied += 1
+    return "".join(lines), applied
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -183,10 +185,9 @@ def generate_fixes_from_dts(dts_path: str) -> PatchSet:
     """
     patch_set = PatchSet(dts_path=dts_path)
 
-    try:
-        text = Path(dts_path).read_text(errors="replace")
-    except OSError:
-        return patch_set
+    # Deliberately let OSError propagate: a missing/unreadable file is a
+    # caller error and must not be reported as "no fixable issues".
+    text = Path(dts_path).read_text(errors="replace")
 
     lines = text.splitlines()
 
@@ -281,6 +282,9 @@ def generate_fixes_from_dts(dts_path: str) -> PatchSet:
                         f"({max_hz} Hz). Clamped to {clamped} Hz."
                     ),
                 ))
+                # Only one fix per line — additional matching PLLs would
+                # generate conflicting replacements for the same text.
+                break
 
     # ── Fix 4: Duplicate compatible strings ───────────────────────────────
     for i, line in enumerate(lines, start=1):
@@ -320,12 +324,12 @@ def apply_fixes_to_file(dts_path: str, fixes: List[AutoFix]) -> int:
     except OSError:
         return 0
 
-    modified = _apply_all_fixes(original, fixes)
-    if modified == original:
+    modified, applied = _apply_all_fixes(original, fixes)
+    if applied == 0 or modified == original:
         return 0
 
     Path(dts_path).write_text(modified)
-    return len(fixes)
+    return applied
 
 
 # ─────────────────────────────────────────────────────────────────────────────

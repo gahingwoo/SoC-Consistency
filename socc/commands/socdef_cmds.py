@@ -15,7 +15,7 @@ def socdef_group():
 # ── socdef validate ───────────────────────────────────────────────────────────
 
 @socdef_group.command("validate")
-@click.argument("socdef_file")
+@click.argument("socdef_file", type=click.Path(exists=True))
 @click.option("--color/--no-color", default=True)
 def socdef_validate(socdef_file: str, color: bool):
     """Validate a .socdef hardware constraint definition file."""
@@ -35,8 +35,9 @@ def socdef_validate(socdef_file: str, color: bool):
 # ── socdef check ──────────────────────────────────────────────────────────────
 
 @socdef_group.command("check")
-@click.argument("dts_file")
-@click.option("--socdef", required=True, help=".socdef constraint file to apply")
+@click.argument("dts_file", type=click.Path(exists=True))
+@click.option("--socdef", required=True, type=click.Path(exists=True),
+              help=".socdef constraint file to apply")
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
 def socdef_check(dts_file: str, socdef: str, color: bool, output: Optional[str]):

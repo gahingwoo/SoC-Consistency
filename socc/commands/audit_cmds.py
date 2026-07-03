@@ -134,9 +134,10 @@ def audit_bom(dts_file: str, bom_csv: str, soc: Optional[str],
 # ── audit kernel ─────────────────────────────────────────────────────────────
 
 @audit_group.command("kernel")
-@click.argument("dts_file")
-@click.option("--config", required=True, help="Path to the Linux kernel .config file")
-@click.option("--compat-db", default=None,
+@click.argument("dts_file", type=click.Path(exists=True))
+@click.option("--config", required=True, type=click.Path(exists=True),
+              help="Path to the Linux kernel .config file")
+@click.option("--compat-db", default=None, type=click.Path(exists=True),
               help="Extra YAML/JSON file with compatible → CONFIG mappings")
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
@@ -198,7 +199,7 @@ def audit_amp(linux_dts: str, rtos_dts: str, soc: Optional[str],
 # ── audit matrix ──────────────────────────────────────────────────────────────
 
 @audit_group.command("matrix")
-@click.argument("boards_dir")
+@click.argument("boards_dir", type=click.Path(exists=True, file_okay=False))
 @click.option("--change-type", default=None,
               type=click.Choice(["clock", "supply", "device"]))
 @click.option("--change-name", default=None)
@@ -315,8 +316,8 @@ def audit_overlay(base_dts: str, overlays: tuple, soc: str,
 # ── audit netlist ─────────────────────────────────────────────────────────────
 
 @audit_group.command("netlist")
-@click.argument("dts_file")
-@click.argument("netlist_file")
+@click.argument("dts_file", type=click.Path(exists=True))
+@click.argument("netlist_file", type=click.Path(exists=True))
 @click.option("--format", "netlist_format", default=None,
               type=click.Choice(["kicad", "csv", "auto"]))
 @click.option("--color/--no-color", default=True)

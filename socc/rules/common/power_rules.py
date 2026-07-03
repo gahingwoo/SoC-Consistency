@@ -16,7 +16,8 @@ PD-009  power-domains / power-domain-names Count Mismatch
     mismatch silently drops the extra references.  Vendor-agnostic.
 """
 
-from typing import List
+from collections import deque
+from typing import Dict, List, Optional
 
 from socc.model import SoC, Violation
 from ..base import BaseRule, CheckContext
@@ -25,6 +26,9 @@ from ..base import BaseRule, CheckContext
 _IO_VOLTAGE_MIN = 1.5
 _IO_VOLTAGE_MAX = 3.6
 _CORE_VOLTAGE_MAX = 1.25  # anything ≤ this is considered a core supply
+
+# Default value of Regulator.sequence_order meaning "not explicitly set"
+_SEQ_UNSET = 999
 
 
 def _is_io_supply(voltage_min: float, voltage_max: float) -> bool:
@@ -35,6 +39,39 @@ def _is_io_supply(voltage_min: float, voltage_max: float) -> bool:
 def _is_core_supply(voltage_min: float, voltage_max: float) -> bool:
     v_mid = (voltage_min + voltage_max) / 2
     return v_mid <= _CORE_VOLTAGE_MAX
+
+
+def _bfs_power_depths(power_tree) -> Dict[str, int]:
+    """Return per-regulator power-up depth derived from the supply tree.
+
+    Roots (regulators with no parent that supply at least one child) get
+    depth 0; each child is one level deeper than its deepest parent.
+    Regulators that participate in no edge at all are omitted — their
+    ordering is unknown.
+    """
+    depths: Dict[str, int] = {}
+    queue: deque = deque()
+    for name in power_tree.nodes:
+        has_parents = bool(power_tree.reverse_edges.get(name))
+        has_children = bool(power_tree.edges.get(name))
+        if not has_parents and has_children:
+            depths[name] = 0
+            queue.append(name)
+    while queue:
+        current = queue.popleft()
+        for child in power_tree.edges.get(current, []):
+            depth = depths[current] + 1
+            if depths.get(child, -1) < depth:
+                depths[child] = depth
+                queue.append(child)
+    return depths
+
+
+def _effective_order(reg, depths: Dict[str, int]) -> Optional[int]:
+    """Explicit sequence_order if set, else BFS tree depth, else None."""
+    if reg.sequence_order != _SEQ_UNSET:
+        return reg.sequence_order
+    return depths.get(reg.name)
 
 
 class PD007IOBeforeCoreSequence(BaseRule):
@@ -53,7 +90,8 @@ class PD007IOBeforeCoreSequence(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
         nodes = model.power_tree.nodes
-        edges = model.power_tree.edges  # parent -> [children]
+        tree_has_edges = any(model.power_tree.edges.values())
+        depths = _bfs_power_depths(model.power_tree)
 
         for reg_name, reg in nodes.items():
             if not _is_core_supply(reg.voltage_min, reg.voltage_max):
@@ -61,38 +99,47 @@ class PD007IOBeforeCoreSequence(BaseRule):
 
             parents = model.power_tree.reverse_edges.get(reg_name, [])
             if not parents:
-                # Core supply with no declared parent — cannot verify sequencing
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            f"Core supply {reg_name!r} ({reg.voltage_min:.2f}–"
-                            f"{reg.voltage_max:.2f} V) has no declared parent in the "
-                            f"power tree — IO-before-core sequencing cannot be verified."
-                        ),
-                        impact="Potential core-first power-on; may corrupt IO logic state.",
-                        suggestion=(
-                            f"Add a vin-supply phandle to {reg_name!r} referencing the "
-                            f"upstream IO rail (typically 1.8 V or 3.3 V)."
-                        ),
-                        location=f"/regulators/{reg_name}",
-                        affected_nodes=[reg_name],
+                # Only meaningful when supply-tree data is present at all:
+                # if the mapper produced edges but this core rail has none,
+                # its parent declaration is genuinely missing.
+                if tree_has_edges:
+                    violations.append(
+                        self._create_violation(
+                            message=(
+                                f"Core supply {reg_name!r} ({reg.voltage_min:.2f}–"
+                                f"{reg.voltage_max:.2f} V) has no declared parent in the "
+                                f"power tree — IO-before-core sequencing cannot be verified."
+                            ),
+                            impact="Potential core-first power-on; may corrupt IO logic state.",
+                            suggestion=(
+                                f"Add a vin-supply phandle to {reg_name!r} referencing the "
+                                f"upstream IO rail (typically 1.8 V or 3.3 V)."
+                            ),
+                            location=f"/regulators/{reg_name}",
+                            affected_nodes=[reg_name],
+                        )
                     )
-                )
                 continue
 
             for parent_name in parents:
                 parent = nodes.get(parent_name)
                 if parent is None:
                     continue
-                # IO parent → core child: check that IO comes first (sequence_order)
+                # IO parent → core child: check that IO comes first
                 if _is_io_supply(parent.voltage_min, parent.voltage_max):
-                    if parent.sequence_order >= reg.sequence_order:
+                    parent_order = _effective_order(parent, depths)
+                    child_order = _effective_order(reg, depths)
+                    if parent_order is None or child_order is None:
+                        continue  # cannot verify — skip
+                    # Only a genuinely inverted order is a violation; equal
+                    # orders are indeterminate and cannot be verified.
+                    if parent_order > child_order:
                         violations.append(
                             self._create_violation(
                                 message=(
-                                    f"IO supply {parent_name!r} (seq {parent.sequence_order}) "
+                                    f"IO supply {parent_name!r} (seq {parent_order}) "
                                     f"does not precede core supply {reg_name!r} "
-                                    f"(seq {reg.sequence_order}) — IO-before-core violated."
+                                    f"(seq {child_order}) — IO-before-core violated."
                                 ),
                                 impact="Core logic may power up before IO reference is stable.",
                                 suggestion=(

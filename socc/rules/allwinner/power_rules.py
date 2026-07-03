@@ -70,17 +70,19 @@ class AW002RegulatorVoltageOutOfRange(BaseRule):
         violations: List[Violation] = []
 
         for domain in model.power_tree.nodes.values():
-            voltage = getattr(domain, "voltage", None)
-            if voltage is None:
+            voltage_min = domain.voltage_min
+            voltage_max = domain.voltage_max
+            if not voltage_min and not voltage_max:
                 continue
 
             node_name = domain.name.lower()
             if "cpu" in node_name or "dcdc" in node_name:
-                if not (self._VALID_CPU_MIN <= voltage <= self._VALID_CPU_MAX):
+                if voltage_min < self._VALID_CPU_MIN or voltage_max > self._VALID_CPU_MAX:
                     violations.append(
                         self._create_violation(
                             message=(
-                                f"Supply {domain.name!r} voltage {voltage:.2f}V is outside "
+                                f"Supply {domain.name!r} voltage range "
+                                f"{voltage_min:.2f}V–{voltage_max:.2f}V is outside "
                                 f"the expected CPU domain range "
                                 f"[{self._VALID_CPU_MIN}V, {self._VALID_CPU_MAX}V]."
                             ),

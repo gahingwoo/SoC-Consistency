@@ -396,9 +396,12 @@ def generate_compliance_report(
 
     for node_name, node in safety_nodes_map.items():
         asil = _asil_level(node)
+        compat_raw = node.properties.get("compatible") or []
+        if isinstance(compat_raw, str):
+            compat_raw = [compat_raw]
         compat = " ".join(
             v if isinstance(v, str) else str(v)
-            for v in (node.properties.get("compatible") or [])
+            for v in compat_raw
         )
 
         pwr_chain = _power_chain(node_name, soc)

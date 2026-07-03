@@ -17,7 +17,7 @@ def analyze_group():
 # ── analyze memory ────────────────────────────────────────────────────────────
 
 @analyze_group.command("memory")
-@click.argument("dts_file")
+@click.argument("dts_file", type=click.Path(exists=True))
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
 def analyze_memory(dts_file: str, color: bool, output: Optional[str]):
@@ -43,7 +43,7 @@ def analyze_memory(dts_file: str, color: bool, output: Optional[str]):
 # ── analyze deps ──────────────────────────────────────────────────────────────
 
 @analyze_group.command("deps")
-@click.argument("dts_file")
+@click.argument("dts_file", type=click.Path(exists=True))
 @click.option("--fan-out-limit", default=16, show_default=True, type=int,
               help="Warn when a single rail/clock drives more than N consumers")
 @click.option("--color/--no-color", default=True)
@@ -76,8 +76,9 @@ def analyze_deps(dts_file: str, fan_out_limit: int,
               help="Target SoC name (used to look up hardware limits).")
 @click.option("--format", "fmt", default="text", type=click.Choice(["text", "json"]),
               show_default=True)
+@click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
-def analyze_bounds(dts_file: str, soc: str, fmt: str, output: str):
+def analyze_bounds(dts_file: str, soc: str, fmt: str, color: bool, output: str):
     """Detect copy-paste hardware bounds violations.
 
     Checks GPIO pin indices, DMA channel numbers, and PWM channel
@@ -86,7 +87,8 @@ def analyze_bounds(dts_file: str, soc: str, fmt: str, output: str):
     from socc.bounds import check_bounds, render_bounds_text, render_bounds_json
     model = parse_dts_file(dts_file, soc)
     report = check_bounds(model)
-    text = render_bounds_json(report) if fmt == "json" else render_bounds_text(report, use_color=True)
+    text = (render_bounds_json(report) if fmt == "json"
+            else render_bounds_text(report, use_color=color and output is None))
     if output:
         Path(output).write_text(text)
         click.echo(f"[INFO] Bounds report written to {output}")
@@ -103,8 +105,9 @@ def analyze_bounds(dts_file: str, soc: str, fmt: str, output: str):
 @click.option("--soc", default=None, help="SoC name (informational).")
 @click.option("--format", "fmt", default="text", type=click.Choice(["text", "json"]),
               show_default=True)
+@click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
-def analyze_irq(dts_file: str, soc: str, fmt: str, output: str):
+def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str):
     """Detect IRQ collisions, reserved-PPI use, and routing mismatches.
 
     \b
@@ -114,7 +117,8 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, output: str):
     from socc.irqcheck import check_irq, render_irq_text, render_irq_json
     model = parse_dts_file(dts_file, soc or "generic")
     report = check_irq(model)
-    text = render_irq_json(report) if fmt == "json" else render_irq_text(report, use_color=True)
+    text = (render_irq_json(report) if fmt == "json"
+            else render_irq_text(report, use_color=color and output is None))
     if output:
         Path(output).write_text(text)
         click.echo(f"[INFO] IRQ report written to {output}")
@@ -133,9 +137,10 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, output: str):
               show_default=True)
 @click.option("--threshold", default=1, show_default=True,
               help="Minimum zombie count before non-zero exit.")
+@click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
 def analyze_gc(dts_file: str, soc: str, fmt: str,
-               threshold: int, output: str):
+               threshold: int, color: bool, output: str):
     """Find and report unreferenced (zombie) DTS nodes.
 
     Nodes that are disabled AND not transitively referenced by any
@@ -144,7 +149,8 @@ def analyze_gc(dts_file: str, soc: str, fmt: str,
     from socc.gc import run_gc, render_gc_text, render_gc_json
     model = parse_dts_file(dts_file, soc or "generic")
     report = run_gc(model)
-    text = render_gc_json(report) if fmt == "json" else render_gc_text(report, use_color=True)
+    text = (render_gc_json(report) if fmt == "json"
+            else render_gc_text(report, use_color=color and output is None))
     if output:
         Path(output).write_text(text)
         click.echo(f"[INFO] GC report written to {output}")

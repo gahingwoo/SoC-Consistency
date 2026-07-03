@@ -33,12 +33,32 @@ from socc.model import SoC
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+def _validate_host(host: str) -> str:
+    """Reject hosts that could be interpreted as ssh/scp options.
+
+    A user-supplied target beginning with ``-`` (e.g. ``-oProxyCommand=...``)
+    would otherwise be parsed as an option by ssh/scp, allowing local command
+    execution.
+    """
+    if not host or host.startswith("-"):
+        raise ValueError(
+            f"Invalid SSH target {host!r}: must be 'user@host' or "
+            "'user@host:port' and may not start with '-'."
+        )
+    return host
+
+
 def _ssh_args(target: str, port: Optional[int]) -> list:
-    """Build base ssh argument list (no StrictHostKeyChecking for dev boards)."""
+    """Build base ssh argument list (no StrictHostKeyChecking for dev boards).
+
+    Ends with ``--`` so the host argument appended by callers can never be
+    parsed as an ssh option.
+    """
     args = ["ssh", "-o", "StrictHostKeyChecking=no",
             "-o", "ConnectTimeout=10"]
     if port:
         args += ["-p", str(port)]
+    args.append("--")
     return args
 
 
@@ -100,9 +120,10 @@ def extract_live_dts(
                       ``dtc`` is found.
     """
     from socc.parser import parse_dts_file
-    from socc.cli import _auto_detect_soc
+    from socc.commands._shared import auto_detect_soc
 
     host, port = _parse_target(target)
+    _validate_host(host)
 
     # ── Step 1: extract raw DTB from running kernel ────────────────────────
     dtb_tmp = tempfile.NamedTemporaryFile(
@@ -133,7 +154,7 @@ def extract_live_dts(
             raise RuntimeError(
                 f"Extracted FDT is too small ({dtb_size} bytes). "
                 "Check that /sys/firmware/fdt is accessible on the target "
-                "(try: ssh {host} ls -la /sys/firmware/fdt)."
+                f"(try: ssh {host} ls -la /sys/firmware/fdt)."
             )
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"SSH connection to '{host}' timed out after {timeout}s.")
@@ -194,7 +215,7 @@ def extract_live_dts(
             hostname_cmd = ssh_base + [host, "cat /proc/device-tree/model 2>/dev/null || hostname"]
             res = subprocess.run(hostname_cmd, capture_output=True, timeout=10)
             hint = res.stdout.decode(errors="replace").strip().lower()
-            soc_name = _auto_detect_soc(hint) if hint else "unknown"
+            soc_name = auto_detect_soc(hint) if hint else "unknown"
         except Exception:
             soc_name = "unknown"
 
@@ -208,7 +229,7 @@ def _build_scp(host: str, port: Optional[int], src: str, dst: str) -> list:
     cmd = ["scp", "-o", "StrictHostKeyChecking=no"]
     if port:
         cmd += ["-P", str(port)]
-    cmd += [src, dst]
+    cmd += ["--", src, dst]
     return cmd
 
 

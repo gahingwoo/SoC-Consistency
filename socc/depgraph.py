@@ -100,34 +100,53 @@ class DirectedGraph:
 
     def find_cycles(self) -> List[List[str]]:
         """
-        Return all elementary cycles as lists of node names (Johnson's algorithm
-        simplified to DFS + back-edge detection for practical DTS sizes).
+        Return all elementary cycles as lists of node names (iterative DFS +
+        back-edge detection; practical for large DTS graphs without hitting
+        Python's recursion limit).
 
-        Each returned list represents a cycle: [A, B, C] means A→B→C→A.
+        Each returned list represents a cycle: [A, B, C, A] means A→B→C→A.
         """
-        visited:  Set[str] = set()
-        rec_stack: List[str] = []
+        visited: Set[str] = set()
         cycles: List[List[str]] = []
+        seen_norm: Set[Tuple[str, ...]] = set()
 
-        def dfs(node: str) -> None:
-            visited.add(node)
-            rec_stack.append(node)
-            for nbr in sorted(self._adj.get(node, [])):
-                if nbr not in visited:
-                    dfs(nbr)
-                elif nbr in rec_stack:
-                    # Back-edge found → extract cycle
-                    idx = rec_stack.index(nbr)
-                    cycle = rec_stack[idx:] + [nbr]
-                    # Deduplicate: normalise to start from lexicographically
-                    # smallest node to avoid reporting same cycle twice.
-                    if not _cycle_already_seen(cycle, cycles):
-                        cycles.append(cycle)
-            rec_stack.pop()
+        for start in sorted(self._nodes):
+            if start in visited:
+                continue
+            visited.add(start)
+            # Explicit DFS stack: (node, iterator over its successors)
+            stack: List[Tuple[str, Iterator[str]]] = [
+                (start, iter(sorted(self._adj.get(start, []))))
+            ]
+            path: List[str] = [start]
+            on_path: Set[str] = {start}
 
-        for node in sorted(self._nodes):
-            if node not in visited:
-                dfs(node)
+            while stack:
+                node, nbrs = stack[-1]
+                descended = False
+                for nbr in nbrs:
+                    if nbr not in visited:
+                        visited.add(nbr)
+                        stack.append(
+                            (nbr, iter(sorted(self._adj.get(nbr, []))))
+                        )
+                        path.append(nbr)
+                        on_path.add(nbr)
+                        descended = True
+                        break
+                    if nbr in on_path:
+                        # Back-edge found → extract cycle
+                        idx = path.index(nbr)
+                        cycle = path[idx:] + [nbr]
+                        norm = _normalise_cycle(cycle)
+                        if norm not in seen_norm:
+                            seen_norm.add(norm)
+                            cycles.append(cycle)
+                if not descended:
+                    stack.pop()
+                    path.pop()
+                    on_path.discard(node)
+
         return cycles
 
     def topological_order(self) -> Optional[List[str]]:
@@ -191,10 +210,14 @@ def build_power_graph(soc: SoC) -> DirectedGraph:
         if parent:
             g.add_edge(name, parent)
 
-    # Edges from power_tree.edges dict {src: [dsts]} — if present
-    for src, dsts in (soc.power_tree.edges or {}).items():
-        for dst in dsts:
-            g.add_edge(src, dst)
+    # Edges from power_tree.edges dict {parent: [children]} — if present.
+    # power_tree.edges records "parent powers child"; our graph convention is
+    # consumer → supplier, so each child gets an edge pointing at its parent
+    # (matching the Regulator.parent edges added above — the same relationship
+    # recorded in both places must not create an artificial 2-cycle).
+    for parent, children in (soc.power_tree.edges or {}).items():
+        for child in children:
+            g.add_edge(child, parent)
 
     # Also add device supply relationships
     for dev_name, supplies in soc.device_supplies.items():
@@ -264,11 +287,19 @@ def check_orphan_supplies(
     if domain == "power":
         defined = set(soc.power_tree.nodes.keys())
     else:
-        defined = set(soc.clock_tree.clocks.keys())
+        # A "provider:spec" reference is satisfied by the provider node
+        # itself, not only by individually-modelled clocks.
+        defined = (
+            set(soc.clock_tree.clocks.keys())
+            | set(soc.clock_tree.providers.keys())
+        )
 
     for node in sorted(g.nodes):
         for dep in sorted(g.successors(node)):
-            if dep not in defined:
+            # Device refs are "provider:spec" strings (e.g. "cru:15") —
+            # strip the specifier before checking existence.
+            target = dep.split(":", 1)[0]
+            if target not in defined:
                 issues.append(DepIssue(
                     severity="ERROR",
                     rule_id=f"DG-O{'P' if domain == 'power' else 'K'}01",

@@ -1,8 +1,46 @@
 """Rockchip GPIO rules."""
 
-from typing import List, Dict, Set
+from typing import Any, Dict, List, Tuple
+
 from socc.model import SoC
 from socc.rules.base import BaseRule, Violation, CheckContext
+
+
+def _flatten(value: Any) -> List[Any]:
+    """Flatten arbitrarily nested property values into a single list."""
+    out: List[Any] = []
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, (list, tuple)):
+            stack.extend(reversed(v))
+        else:
+            out.append(v)
+    return out
+
+
+def _extract_gpio_claims(device) -> List[Tuple[str, int]]:
+    """Extract GPIO pin claims from a device's ``gpios`` / ``*-gpios`` properties.
+
+    Property values look like ``['&gpio1', 5, 0]`` (phandle, pin, flags) or a
+    list of such lists.  Returns ``(controller, pin)`` tuples, where the
+    controller is the phandle target name without the ``&`` prefix.
+    """
+    claims: List[Tuple[str, int]] = []
+    props = getattr(device, "properties", None) or {}
+    for prop_name, prop_val in props.items():
+        if prop_name != "gpios" and not prop_name.endswith("-gpios"):
+            continue
+        controller = None
+        expect_pin = False
+        for item in _flatten(prop_val):
+            if isinstance(item, str) and item.startswith("&"):
+                controller = item.lstrip("&")
+                expect_pin = True
+            elif expect_pin and isinstance(item, int) and not isinstance(item, bool):
+                claims.append((controller, item))
+                expect_pin = False
+    return claims
 
 
 class PIN201DuplicateDefinition(BaseRule):
@@ -19,14 +57,15 @@ class PIN201DuplicateDefinition(BaseRule):
         
         # count usage per pin
         pin_definitions: Dict[str, List[str]] = {}
-        
+
         # walk device list
         if hasattr(model, "devices") and model.devices:
             for device_name, device in model.devices.items():
-                if hasattr(device, "gpio_pins"):
-                    for pin_name in device.gpio_pins:
-                        if pin_name not in pin_definitions:
-                            pin_definitions[pin_name] = []
+                for controller, pin in _extract_gpio_claims(device):
+                    pin_name = f"{controller}_{pin}"
+                    if pin_name not in pin_definitions:
+                        pin_definitions[pin_name] = []
+                    if device_name not in pin_definitions[pin_name]:
                         pin_definitions[pin_name].append(device_name)
         
         # report pins claimed by multiple devices
@@ -82,11 +121,12 @@ class PIN202VoltageMismatch(BaseRule):
         if hasattr(model, "devices") and model.devices:
             for device_name, device in model.devices.items():
                 device_volt = device_voltage.get(device_name)
-                
-                if device_volt is None or not hasattr(device, "gpio_pins"):
+
+                if device_volt is None:
                     continue
-                
-                for pin_name in device.gpio_pins:
+
+                for controller, pin in _extract_gpio_claims(device):
+                    pin_name = f"{controller}_{pin}"
                     # look up voltage for the GPIO group (e.g. gpio1, gpio2)
                     pin_group = pin_name.split("_")[0]  # e.g. "gpio1_pa5" -> "gpio1"
                     

@@ -122,10 +122,14 @@ class ScenarioRunner:
         last_t = clock_events[-1].time_ms if clock_events else last_t
 
         # ── Reset simulation ──────────────────────────────────────────────────
-        # By the time boot completes the CRU is assumed ready
+        # The ready set is derived from the clock/reset providers actually
+        # present in the DTS model (the CRU itself is assumed up by the time
+        # boot completes).  A provider genuinely absent from the DTS is not in
+        # the set and correctly triggers RS-001.
+        provider_ready = sorted({"cru", *self.model.clock_tree.providers})
         reset_events, reset_violations = self.reset_sm.simulate_boot_deassert(
             self.model.devices,
-            provider_ready=["cru"],
+            provider_ready=provider_ready,
             current_time=last_t,
         )
         result.timeline.extend(reset_events)
@@ -143,45 +147,61 @@ class ScenarioRunner:
         result = ScenarioResult(scenario="suspend")
         probe_order = self._device_probe_order()
 
+        # Restrict supply/clock maps to devices actually present in the model:
+        # a device_supplies key with no backing device node must not default
+        # to "offline / never suspended" and produce phantom violations.
+        known = self.model.devices
+        device_supplies = {
+            d: s for d, s in self.model.device_supplies.items() if d in known
+        }
+        device_clocks = {
+            d: c for d, c in self.model.device_clocks.items() if d in known
+        }
+        # Wakeup sources stay active across suspend by design.
+        wakeup_devices = {
+            d for d, node in known.items() if node.has_property("wakeup-source")
+        }
+
         # ── Start with clocks enabled (as they would be at runtime) ──────────
         self.clock_sm.reset_to_enabled()
 
-        # ── Power simulation ──────────────────────────────────────────────────
+        # ── Power simulation (interleaved device suspend / rail disable) ─────
         power_events, power_violations = self.power_sm.simulate_suspend(
-            self.model.device_supplies,
+            device_supplies,
             device_probe_order=probe_order,
+            wakeup_devices=wakeup_devices,
         )
         result.timeline.extend(power_events)
         result.violations.extend(power_violations)
 
         # ── Clock gating impact ───────────────────────────────────────────────
-        # Build a snapshot of device states (all SUSPENDED after power sim)
-        device_states: Dict[str, DeviceState] = {
-            dev: DeviceState.SUSPENDED for dev in probe_order
-        }
-
-        # For each regulator that went off, check clock gating
-        current_t = power_events[-1].time_ms if power_events else 0.0
-        for reg_name in self.model.power_tree.nodes:
-            if self.power_sm.states.get(reg_name) == RegulatorState.SUSPENDED:
-                clk_events, clk_violations = self.clock_sm.simulate_power_off_impact(
-                    disabled_regulator=reg_name,
-                    device_supplies=self.model.device_supplies,
-                    device_clocks=self.model.device_clocks,
-                    device_states=device_states,
-                    current_time=current_t,
-                )
-                result.timeline.extend(clk_events)
-                result.violations.extend(clk_violations)
+        # Evaluate each rail cut at the moment it happened, using the device
+        # states snapshotted by the power state machine at that instant, so
+        # CG-001 only fires when a consumer was genuinely still active.
+        last_t = power_events[-1].time_ms if power_events else 0.0
+        for reg_name, gate_time, states_snapshot in self.power_sm.disable_log:
+            clk_events, clk_violations = self.clock_sm.simulate_power_off_impact(
+                disabled_regulator=reg_name,
+                device_supplies=device_supplies,
+                device_clocks=device_clocks,
+                device_states=states_snapshot,
+                current_time=gate_time,
+            )
+            result.timeline.extend(clk_events)
+            result.violations.extend(clk_violations)
+            if clk_events:
+                last_t = max(last_t, clk_events[-1].time_ms)
 
         # CG-002: parent clock disabled while children have active consumers
+        # (checked against the true end-of-scenario device states).
         cg002 = self.clock_sm.check_parent_clock_violations(
-            self.model.device_clocks,
-            device_states,
-            current_time=current_t,
+            device_clocks,
+            self.power_sm.final_device_states,
+            current_time=last_t,
         )
         result.violations.extend(cg002)
 
+        result.timeline.sort(key=lambda e: e.time_ms)
         if result.timeline:
             result.duration_ms = result.timeline[-1].time_ms
         return result
@@ -217,11 +237,19 @@ class ScenarioRunner:
         suspend_result = self._run_suspend()
         resume_result  = self._run_resume()
 
+        # The resume simulation restarts its own clock at t=0; shift it past
+        # the end of the suspend phase so the merged timeline stays monotonic.
+        offset = suspend_result.duration_ms
+        for e in resume_result.timeline:
+            e.time_ms += offset
+        for v in resume_result.violations:
+            v.time_ms += offset
+
         result.timeline  = suspend_result.timeline + resume_result.timeline
         result.violations = suspend_result.violations + resume_result.violations
         for v in result.violations:
             v.scenario = "runtime_pm"
 
         if result.timeline:
-            result.duration_ms = result.timeline[-1].time_ms
+            result.duration_ms = max(e.time_ms for e in result.timeline)
         return result

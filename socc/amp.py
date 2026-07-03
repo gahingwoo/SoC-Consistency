@@ -54,30 +54,81 @@ def _is_enabled(node) -> bool:
 
 
 def _parse_interrupts(node) -> List[int]:
-    """Extract a flat list of interrupt numbers from the node's `interrupts` property."""
-    irqs_raw = node.properties.get("interrupts", [])
+    """Extract the interrupt numbers from the node's `interrupts` property.
+
+    GIC-style entries are <type number flags> triples: only the second cell
+    of each entry is the IRQ number (the type and flags cells must not be
+    mistaken for IRQs).  Multi-entry properties parse as list-of-lists (one
+    sub-list per entry); a flat single-entry list is split into stride-3
+    chunks.
+    """
+    irqs_raw = node.properties.get("interrupts")
+    if irqs_raw is None:
+        return []
     if isinstance(irqs_raw, (int, float)):
         return [int(irqs_raw)]
-    result: List[int] = []
-    if isinstance(irqs_raw, (list, tuple)):
+    if not isinstance(irqs_raw, (list, tuple)):
+        return []
+
+    # Normalise to a list of per-interrupt entries
+    if any(isinstance(v, (list, tuple)) for v in irqs_raw):
+        entries = [list(v) for v in irqs_raw if isinstance(v, (list, tuple))]
+    else:
+        flat: List[int] = []
         for v in irqs_raw:
             try:
-                result.append(int(v))
+                flat.append(int(v))
             except (TypeError, ValueError):
                 pass
+        entries = [flat[i:i + 3] for i in range(0, len(flat), 3)]
+
+    result: List[int] = []
+    for entry in entries:
+        cells: List[int] = []
+        for v in entry:
+            try:
+                cells.append(int(v))
+            except (TypeError, ValueError):
+                pass
+        if len(cells) >= 2:
+            result.append(cells[1])   # <type number flags> → number
+        elif len(cells) == 1:
+            result.append(cells[0])   # single-cell interrupt specifier
     return result
 
 
 def _parse_reg_range(node) -> Optional[Tuple[int, int]]:
+    """Parse the node's `reg` property into a (base, size) tuple.
+
+    Handles both #address-cells/#size-cells = 1 (<base size>) and the 64-bit
+    2+2 form (<base_hi base_lo size_hi size_lo>).  Multi-entry reg properties
+    parse as list-of-lists; the first entry is used.
+    """
     reg = node.properties.get("reg")
-    if isinstance(reg, (list, tuple)) and len(reg) >= 2:
-        try:
-            return (int(reg[0]), int(reg[1]))
-        except (TypeError, ValueError):
-            pass
     if isinstance(reg, (int, float)):
         return (int(reg), 0)
-    return None
+    if not isinstance(reg, (list, tuple)) or not reg:
+        return None
+
+    # Multi-entry reg → use the first entry
+    if isinstance(reg[0], (list, tuple)):
+        reg = reg[0]
+
+    cells: List[int] = []
+    for v in reg:
+        try:
+            cells.append(int(v))
+        except (TypeError, ValueError):
+            return None
+
+    if len(cells) >= 4:
+        # <base_hi base_lo size_hi size_lo> (#address-cells=2, #size-cells=2)
+        base = (cells[0] << 32) | cells[1]
+        size = (cells[2] << 32) | cells[3]
+        return (base, size)
+    if len(cells) >= 2:
+        return (cells[0], cells[1])
+    return (cells[0], 0)
 
 
 def _ranges_overlap(a: Tuple[int, int], b: Tuple[int, int]) -> bool:

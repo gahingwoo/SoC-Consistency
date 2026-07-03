@@ -28,13 +28,15 @@ def _compute_exit_code(violations: list, strict: bool = False) -> int:
     Warnings and info messages are printed but do not block CI.
 
     With strict=True: warnings also produce a non-zero exit (exit 2),
-    info produces exit 1 — matching the full granular behaviour.
+    errors exit 3; info-only findings still exit 0.
     """
     if not violations:
         return 0
     if strict:
         worst = max(_EXIT_CODES.get(v.severity, 0) for v in violations)
-        return worst
+        # Info-only findings never block, even in strict mode (exit 0);
+        # warnings → 2, errors → 3 (matches the README exit-code table).
+        return worst if worst >= 2 else 0
     # Default: only errors are fatal
     has_error = any(_EXIT_CODES.get(v.severity, 0) >= 3 for v in violations)
     return 3 if has_error else 0
@@ -65,6 +67,7 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
 
     click.echo(
         click.style("\n[socc --binding] Running dt-validate …", fg="cyan"),
+        err=True,
     )
 
     # Compile DTS to DTB first if dtc is available
@@ -98,13 +101,15 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
         output = (result.stdout + result.stderr).strip()
         if not output:
             click.echo(
-                click.style("[socc --binding] dt-validate: no findings.", fg="green")
+                click.style("[socc --binding] dt-validate: no findings.", fg="green"),
+                err=True,
             )
         else:
             click.echo(
-                click.style("[socc --binding] dt-validate findings:", fg="yellow")
+                click.style("[socc --binding] dt-validate findings:", fg="yellow"),
+                err=True,
             )
-            click.echo(output)
+            click.echo(output, err=True)
     except subprocess.TimeoutExpired:
         click.echo(
             click.style("[socc --binding] dt-validate timed out.", fg="red"),
@@ -169,10 +174,14 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
 @click.option("--include", "include_paths", multiple=True, metavar="DIR",
               help=("Add DIR to the cpp include search path (can be repeated). "
                     "Example: --include /path/to/linux/include"))
+@click.option("-o", "--output", "output_path", default=None, metavar="PATH",
+              type=click.Path(dir_okay=False, writable=True),
+              help="Write the report to PATH instead of stdout "
+                   "(status messages stay on stderr).")
 def check(dts_file, soc, output_format, min_severity, ignore_rule,
           skip_rules, color, demo, netlist_csv, watch, no_cache,
           rules_dirs, git_since, strict, dt_binding,
-          do_preprocess, no_preprocess, do_yes, include_paths):
+          do_preprocess, no_preprocess, do_yes, include_paths, output_path):
     """Check a device tree for SoC consistency violations."""
     import os, time, hashlib
 
@@ -317,8 +326,23 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                 click.echo(f"Warning: could not load netlist CSV: {e}", err=True)
 
         # ── try violation result cache (content-hash keyed) ───────────────
+        # The key covers the active rule set plus every option that can
+        # change the produced violations (--netlist, --preprocess,
+        # --include), so different option sets never share cache entries.
+        key_parts = [",".join(sorted(r.code for r in registry.list_all_rules()))]
+        if netlist_csv:
+            try:
+                netlist_digest = hashlib.sha1(
+                    Path(netlist_csv).read_bytes()
+                ).hexdigest()  # noqa: S324
+            except OSError:
+                netlist_digest = "unreadable"
+            key_parts.append(f"netlist={Path(netlist_csv).resolve()}:{netlist_digest}")
+        key_parts.append(f"preprocess={bool(do_preprocess)}")
+        if include_paths:
+            key_parts.append("include=" + ",".join(include_paths))
         rules_hash = hashlib.sha1(
-            ",".join(sorted(r.code for r in registry.list_all_rules())).encode()
+            "\x00".join(key_parts).encode()
         ).hexdigest()[:12]  # noqa: S324
 
         violations = None
@@ -346,13 +370,23 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
 
         if ignored:
             violations = [v for v in violations if v.code not in ignored]
-        violations = filter_by_severity(violations, resolved_min_severity)
 
         # ── apply .socc_ignore + inline socc-ignore comments ─────────────
+        # Suppression runs BEFORE severity filtering so that expected-but-
+        # filtered violations don't create spurious SE-001 findings, and
+        # injected SE-001 findings are themselves severity-filtered.
         violations = suppress.apply(violations, source_text)
+        violations = filter_by_severity(violations, resolved_min_severity)
 
-        report = checker.generate_report(violations, resolved_format, color=use_color)
-        click.echo(report)
+        report = checker.generate_report(
+            violations, resolved_format,
+            color=use_color if output_path is None else False,
+        )
+        if output_path:
+            Path(output_path).write_text(report + ("\n" if not report.endswith("\n") else ""))
+            echo(f"Report written to: {output_path}", color=use_color)
+        else:
+            click.echo(report)
 
         # ── optional dt-schema/dt-validate pass ───────────────────────────
         if dt_binding and not demo and dts_file:
@@ -375,8 +409,9 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     time.sleep(0.5)
                     continue
                 if mtime != last_mtime:
+                    first_run = last_mtime is None
                     last_mtime = mtime
-                    if last_mtime is not None:  # not the very first run
+                    if not first_run:  # no banner on the very first run
                         click.echo("\n" + click.style(
                             f"[socc watch] {dts_file} changed — re-checking...",
                             fg="cyan", bold=True))
@@ -428,9 +463,20 @@ def version():
               help="Target SoC (default: auto-detect from filename).")
 @click.option("--color/--no-color", default=None,
               help="Force colored output on or off.")
-def fix(dts_file: str, soc: Optional[str], color: Optional[bool]):
+@click.option("-o", "--output", "output_path", default=None, metavar="PATH",
+              help="Write a unified-diff patch of the safe fixes to PATH.")
+def fix(dts_file: str, soc: Optional[str], color: Optional[bool],
+        output_path: Optional[str]):
     """Suggest automated fixes for common DTS violations."""
     use_color = color
+    if output_path:
+        from socc.autofix import generate_fixes_from_dts
+        patch_set = generate_fixes_from_dts(dts_file)
+        Path(output_path).write_text(patch_set.as_unified_patch(), encoding="utf-8")
+        click.echo(
+            f"Wrote patch with {len(patch_set.fixes)} fix(es) to {output_path}",
+            err=True,
+        )
     registry = build_registry()
     soc_name = soc if (soc and soc != "auto") else auto_detect_soc(Path(dts_file).name)
     try:
@@ -466,7 +512,7 @@ def fix(dts_file: str, soc: Optional[str], color: Optional[bool]):
 # ── autofix ─────────────────────────────────────────────────────────────────
 
 @click.command()
-@click.argument("dts_file")
+@click.argument("dts_file", type=click.Path(exists=True))
 @click.option("--apply/--no-apply", default=False,
               help="Apply fixes to the file in-place (default: preview only)")
 @click.option("--generate-patch", is_flag=True,
@@ -578,7 +624,7 @@ def diff(before_dts: str, after_dts: str, soc: Optional[str],
 
     # ── exit code ─────────────────────────────────────────────────────────
     if ci:
-        exit_code = _compute_exit_code(regressions)
+        exit_code = _compute_exit_code(regressions, strict=True)
     else:
         exit_code = 3 if any(v.severity == "error" for v in regressions) else 0
     if exit_code:
@@ -656,8 +702,8 @@ def _apply_semantic_filter(report: "SmartDiffReport") -> "SmartDiffReport":  # t
 # ── smart-diff ───────────────────────────────────────────────────────────────
 
 @click.command("smart-diff")
-@click.argument("file_a")
-@click.argument("file_b")
+@click.argument("file_a", type=click.Path(exists=True))
+@click.argument("file_b", type=click.Path(exists=True))
 @click.option("--format", "output_format", default="text",
               type=click.Choice(["text", "markdown", "json"]))
 @click.option("--color/--no-color", default=True)
@@ -734,10 +780,12 @@ def explain(node_or_name: str, dts_file: Optional[str],
     if _re.fullmatch(r'[A-Z][A-Z0-9]+-\d+', node_or_name):
         registry = build_registry()
         matched = [r for r in registry.list_all_rules() if r.code == node_or_name]
+        is_fuzzy_match = False
         if not matched:
             # fuzzy fallback: prefix match
             matched = [r for r in registry.list_all_rules()
                        if r.code.startswith(node_or_name.split("-")[0])]
+            is_fuzzy_match = bool(matched)
         if not matched:
             click.echo(
                 click.style(f"No rule found for code {node_or_name!r}.", fg="red"),
@@ -747,6 +795,15 @@ def explain(node_or_name: str, dts_file: Optional[str],
             raise SystemExit(1)
 
         rule = matched[0]
+        if is_fuzzy_match:
+            click.echo(
+                click.style(
+                    f"Note: exact code {node_or_name!r} not found, "
+                    f"showing closest match: {rule.code}",
+                    fg="yellow",
+                ),
+                err=True,
+            )
         _sev_color = {"error": "red", "warning": "yellow", "info": "cyan"}.get(
             rule.severity, "white"
         )
@@ -845,10 +902,20 @@ def self_update(check_only: bool):
     click.echo(f"Latest version  : {latest}")
 
     def _ver(v):
-        try:
-            return tuple(int(x) for x in v.split(".")[:3])
-        except ValueError:
-            return (0,)
+        """Tolerantly parse a version string into a comparable numeric tuple.
+
+        Extracts the leading digits of each dotted segment, so pre-release
+        strings like "2.0.0rc1" parse as (2, 0, 0) — a pre-release of a
+        higher version compares higher than the current stable.
+        """
+        import re as _re
+        parts = []
+        for seg in str(v).split(".")[:3]:
+            m = _re.match(r"\d+", seg)
+            parts.append(int(m.group(0)) if m else 0)
+        while len(parts) < 3:
+            parts.append(0)
+        return tuple(parts)
 
     if _ver(latest) <= _ver(__version__):
         click.echo(click.style("Already up-to-date.", fg="green", bold=True))
@@ -949,26 +1016,26 @@ def install_hook(hook_name: str, force: bool, uninstall: bool):
         socc install-hook --uninstall   # removes the hook
     """
     import stat as _stat
+    import subprocess
 
-    # Find .git directory (walk up from cwd)
-    cwd = Path.cwd()
-    git_dir: Optional[Path] = None
-    for parent in [cwd] + list(cwd.parents):
-        candidate = parent / ".git"
-        if candidate.is_dir():
-            git_dir = candidate
-            break
-        if (candidate.parent / ".git").is_file():
-            # Submodule: .git is a file pointing to the real dir
-            git_dir = candidate.parent / ".git"
-            break
+    # Resolve the hooks directory via git itself — this handles regular
+    # repositories, worktrees, and submodules (where .git is a file).
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--git-path", "hooks"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except Exception:
+        result = None
 
-    if git_dir is None:
+    if result is None or result.returncode != 0 or not result.stdout.strip():
         click.echo("Error: not inside a git repository.", err=True)
         raise SystemExit(1)
 
-    hooks_dir = git_dir / "hooks"
-    hooks_dir.mkdir(exist_ok=True)
+    hooks_dir = Path(result.stdout.strip())
+    if not hooks_dir.is_absolute():
+        hooks_dir = Path.cwd() / hooks_dir
+    hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / hook_name
 
     if uninstall:
@@ -1006,8 +1073,10 @@ def _git_changed_files(since_ref: str) -> Optional[set]:
     """
     import subprocess
     try:
+        # No trailing HEAD: comparing against the working tree also picks
+        # up uncommitted changes.
         result = subprocess.run(
-            ["git", "diff", "--name-only", since_ref, "HEAD", "--"],
+            ["git", "diff", "--name-only", since_ref, "--"],
             capture_output=True, text=True, timeout=10, check=False,
         )
         if result.returncode != 0:

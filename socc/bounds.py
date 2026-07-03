@@ -155,6 +155,25 @@ class BoundsReport:
 
 # ── Property parsers ──────────────────────────────────────────────────────────
 
+def _iter_prop_entries(prop_val: Any, stride: Optional[int] = None) -> List[list]:
+    """Split a phandle-style property into individual entries.
+
+    Multi-entry properties (``<&a 1 0>, <&b 2 0>``) parse as list-of-lists:
+    each sub-list is one entry.  Flat lists longer than *stride* are chunked
+    by *stride* when every chunk looks like ``[&ctrl, idx, ...]``; otherwise
+    the whole list is treated as a single entry (old behaviour).
+    """
+    if not isinstance(prop_val, list):
+        return []
+    if prop_val and all(isinstance(x, list) for x in prop_val):
+        return list(prop_val)
+    if stride and len(prop_val) > stride:
+        chunks = [prop_val[i:i + stride] for i in range(0, len(prop_val), stride)]
+        if all(len(c) >= 2 and isinstance(c[0], str) for c in chunks):
+            return chunks
+    return [prop_val]
+
+
 # gpios / cs-gpios: <&bank  pin  flags>  — pin is index [1]
 def _parse_gpio_prop(
     prop_val: Any,
@@ -215,11 +234,12 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
                          "cd-gpios", "wp-gpios", "irq-gpios",
                          "pwr-gpios", "panel-gpios"):
             # prop_val may be a flat list: [&bank, pin, flags, &bank2, pin2, flags2, ...]
-            # or a list-of-lists from some parsers.
-            items = prop_val if isinstance(prop_val, list) else [prop_val]
-            # Try parsing as single triplet first
-            parsed = _parse_gpio_prop(items)
-            if parsed:
+            # or a list-of-lists (one sub-list per <...> entry).
+            # Check EVERY entry, not just the first (GPIO stride = 3 cells).
+            for entry in _iter_prop_entries(prop_val, stride=3):
+                parsed = _parse_gpio_prop(entry)
+                if not parsed:
+                    continue
                 bank, pin = parsed
                 limit = _gpio_pin_limit(soc_name, bank.lower())
                 if pin > limit - 1:
@@ -229,7 +249,7 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
                         node_path=node.path,
                         node_name=node.name,
                         prop_name=prop_name,
-                        prop_value=str(items),
+                        prop_value=str(prop_val),
                         resource=bank,
                         index_used=pin,
                         index_max=limit - 1,
@@ -245,8 +265,10 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
 
         # ── DMA ──────────────────────────────────────────────────────────────
         elif prop_name in ("dmas",):
-            parsed = _parse_dma_prop(prop_val if isinstance(prop_val, list) else [prop_val])
-            if parsed:
+            for entry in _iter_prop_entries(prop_val):
+                parsed = _parse_dma_prop(entry)
+                if not parsed:
+                    continue
                 ctrl, ch = parsed
                 limit = _dma_channel_limit(soc_name, ctrl.lower())
                 if ch >= limit:
@@ -272,8 +294,10 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
 
         # ── PWM ──────────────────────────────────────────────────────────────
         elif prop_name in ("pwms",):
-            parsed = _parse_pwm_prop(prop_val if isinstance(prop_val, list) else [prop_val])
-            if parsed:
+            for entry in _iter_prop_entries(prop_val):
+                parsed = _parse_pwm_prop(entry)
+                if not parsed:
+                    continue
                 ctrl, ch = parsed
                 limit = _pwm_channel_limit(soc_name)
                 if ch >= limit:

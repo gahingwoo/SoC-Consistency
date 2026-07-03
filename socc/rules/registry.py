@@ -1,5 +1,6 @@
 """Rule registry: registration, lookup, and bulk execution."""
 
+import sys
 from typing import Callable, Dict, List
 
 from socc.model import SoC, Violation
@@ -28,12 +29,23 @@ class RuleRegistry:
         if soc_name not in self._soc_rules:
             self._soc_rules[soc_name] = []
 
-        # duplicate check
+        # duplicate check (within the same SoC bucket)
         for existing_rule in self._soc_rules[soc_name]:
             if existing_rule.code == rule.code:
                 raise ValueError(
                     f"Rule code {rule.code} already registered for {soc_name}"
                 )
+
+        # global duplicate check: the same code must not be claimed by a
+        # *different* rule class in another bucket (e.g. common vs vendor).
+        # Re-registering the same rule class under several SoC buckets is fine.
+        global_existing = self._rules.get(rule.code)
+        if global_existing is not None and type(global_existing) is not type(rule):
+            raise ValueError(
+                f"Rule code {rule.code} already registered by "
+                f"{type(global_existing).__name__}; cannot re-register it as "
+                f"{type(rule).__name__} (code collision across rule packs)"
+            )
 
         self._soc_rules[soc_name].append(rule)
         self._rules[rule.code] = rule
@@ -83,8 +95,12 @@ class RuleRegistry:
                 violations = rule.check(model, context)
                 all_violations.extend(violations)
             except Exception as e:
-                # log rule failure and continue
-                print(f"Warning: rule {rule.code} raised an exception: {e}")
+                # log rule failure to stderr and continue (stdout may carry
+                # machine-readable JSON/SARIF output)
+                print(
+                    f"Warning: rule {rule.code} raised an exception: {e}",
+                    file=sys.stderr,
+                )
 
         # sort by severity: error -> warning -> info
         severity_order = {"error": 0, "warning": 1, "info": 2}

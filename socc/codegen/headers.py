@@ -97,11 +97,21 @@ def _get_compat(node) -> str:
 
 def _get_reg(node) -> Optional[Tuple[int, int]]:
     reg = node.properties.get("reg")
+    # Multi-entry reg parses as list-of-lists — use the first entry.
+    if isinstance(reg, (list, tuple)) and reg and isinstance(reg[0], (list, tuple)):
+        reg = reg[0]
     if isinstance(reg, (list, tuple)) and len(reg) >= 2:
         try:
-            return (int(reg[0]), int(reg[1]))
+            cells = [int(c) for c in reg]
         except (TypeError, ValueError):
-            pass
+            return None
+        if len(cells) == 4:
+            # 2-cell address + 2-cell size: <hi lo hi lo>
+            return ((cells[0] << 32) | cells[1], (cells[2] << 32) | cells[3])
+        if len(cells) == 3:
+            # 2-cell address + 1-cell size
+            return ((cells[0] << 32) | cells[1], cells[2])
+        return (cells[0], cells[1])
     if isinstance(reg, (int, float)):
         return (int(reg), 0)
     return None
@@ -109,6 +119,8 @@ def _get_reg(node) -> Optional[Tuple[int, int]]:
 
 def _get_irq(node) -> Optional[int]:
     val = node.properties.get("interrupts")
+    if isinstance(val, (list, tuple)) and val and isinstance(val[0], (list, tuple)):
+        val = val[0]  # multi-entry interrupts → first entry
     if isinstance(val, (int, float)):
         return int(val)
     if isinstance(val, (list, tuple)) and val:
@@ -156,9 +168,11 @@ def _device_defines(dev_name: str, node, prefix: str) -> List[str]:
     reg = _get_reg(node)
     if reg:
         base, size = reg
-        lines.append(f"#define {ident}_BASE       0x{base:08X}UL")
+        base_sfx = "ULL" if base > 0xFFFFFFFF else "UL"
+        lines.append(f"#define {ident}_BASE       0x{base:08X}{base_sfx}")
         if size > 0:
-            lines.append(f"#define {ident}_SIZE       0x{size:08X}UL")
+            size_sfx = "ULL" if size > 0xFFFFFFFF else "UL"
+            lines.append(f"#define {ident}_SIZE       0x{size:08X}{size_sfx}")
 
     irq = _get_irq(node)
     if irq is not None:
@@ -187,11 +201,11 @@ def _regulator_defines(model: SoC) -> List[str]:
         ident = _to_c_ident(name)
         if hasattr(reg, "voltage_min") and reg.voltage_min > 0:
             lines.append(
-                f"#define {ident}_MIN_UV  {int(reg.voltage_min * 1_000_000)}"
+                f"#define {ident}_MIN_UV  {round(reg.voltage_min * 1_000_000)}"
             )
         if hasattr(reg, "voltage_max") and reg.voltage_max > 0:
             lines.append(
-                f"#define {ident}_MAX_UV  {int(reg.voltage_max * 1_000_000)}"
+                f"#define {ident}_MAX_UV  {round(reg.voltage_max * 1_000_000)}"
             )
     return lines
 

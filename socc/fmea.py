@@ -93,6 +93,13 @@ def _regulator_subtree(soc: SoC, root: str) -> List[str]:
     seen: Set[str] = set()
     pt = soc.power_tree
 
+    # Precompute parent → children once (handles sparse edge population)
+    # instead of rescanning every regulator per BFS node.
+    parent_children: Dict[str, List[str]] = {}
+    for reg_name, reg in pt.nodes.items():
+        if reg.parent:
+            parent_children.setdefault(reg.parent, []).append(reg_name)
+
     while queue:
         cur = queue.pop(0)
         if cur in seen:
@@ -105,10 +112,10 @@ def _regulator_subtree(soc: SoC, root: str) -> List[str]:
             if child not in seen:
                 queue.append(child)
 
-        # children via parent pointer (handles sparse edge population)
-        for reg_name, reg in pt.nodes.items():
-            if reg.parent == cur and reg_name not in seen:
-                queue.append(reg_name)
+        # children via parent pointer
+        for child in parent_children.get(cur, []):
+            if child not in seen:
+                queue.append(child)
 
     return visited
 
@@ -196,6 +203,14 @@ def simulate_failure(soc: SoC, node_name: str) -> FMEAReport:
                     node_type = "device"
                     break
 
+    if node_type == "unknown":
+        # The node does not exist in the model (e.g. a typo'd rail name).
+        # Return an explicit NOT_FOUND report instead of a misleading "SAFE"
+        # verdict for a failure that was never actually simulated.
+        report = FMEAReport(failed_node=node_name, failed_node_type="unknown")
+        report.severity = "NOT_FOUND"
+        return report
+
     report = FMEAReport(failed_node=lookup, failed_node_type=node_type)
 
     # ── Power cascade ─────────────────────────────────────────────────────────
@@ -252,10 +267,11 @@ def render_fmea_report(report: FMEAReport, use_color: bool = True) -> str:
     import click   # only for styling
 
     sev_color = {
-        "FATAL":    ("red",     True),
-        "CRITICAL": ("red",     False),
-        "DEGRADED": ("yellow",  False),
-        "SAFE":     ("green",   False),
+        "FATAL":     ("red",     True),
+        "CRITICAL":  ("red",     False),
+        "DEGRADED":  ("yellow",  False),
+        "SAFE":      ("green",   False),
+        "NOT_FOUND": ("yellow",  True),
     }.get(report.severity, ("white", False))
 
     lines: List[str] = []
@@ -323,6 +339,11 @@ def render_fmea_report(report: FMEAReport, use_color: bool = True) -> str:
         "CRITICAL": "Failure in this supply is CRITICAL — major subsystems will go offline.",
         "DEGRADED": "Failure causes DEGRADED operation — some peripherals will stop working.",
         "SAFE":     "Failure is SAFE — no critical subsystems are affected.",
+        "NOT_FOUND": (
+            f"Node {report.failed_node!r} was NOT FOUND in the model — "
+            f"no failure was simulated. Check the spelling against the "
+            f"regulator and device names in the DTS."
+        ),
     }
     conclusion = conclusions.get(report.severity, "Unknown impact.")
     if use_color:

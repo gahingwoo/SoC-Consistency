@@ -9,11 +9,27 @@ use periphs-pinctrl.  Additionally some banks are 1.8V and must not be
 driven at 3.3V.
 """
 
-from typing import List
+from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
 from ..base import BaseRule, CheckContext
+
+
+def _iter_phandle_names(value) -> Iterator[str]:
+    """Yield phandle target names from a (possibly nested) property value.
+
+    ``'&ao_pinctrl'`` → ``'ao_pinctrl'``; nested lists are unwrapped.
+    """
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, (list, tuple)):
+            stack.extend(v)
+        elif isinstance(v, str):
+            name = v.lstrip("&").split(":", 1)[0]
+            if name:
+                yield name
 
 
 class ML201GPIOControllerMissing(BaseRule):
@@ -74,34 +90,58 @@ class ML202GPIOBankVoltageMismatch(BaseRule):
 
         for node_name, node in model.devices.items():
             name_lower = node_name.lower()
-            matched_bank = None
-            for bank in self._LOW_VOLTAGE_BANKS:
-                if bank in name_lower:
-                    matched_bank = bank.upper()
-                    break
-            if matched_bank is None:
-                continue
 
-            voltage = getattr(node, "voltage", None)
-            if voltage is not None and voltage > 1.98:
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            f"GPIO bank {matched_bank} is a 1.8V bank but is supplied "
-                            f"at {voltage:.1f}V."
-                        ),
-                        impact=(
-                            f"Overvoltage on {matched_bank} will cause permanent IO pad damage. "
-                            "Maximum safe voltage is 1.98V."
-                        ),
-                        suggestion=(
-                            f"Change the VDDIO supply for {matched_bank} to a 1.8V output. "
-                            "Verify the vcc-supply phandle in the pinctrl node."
-                        ),
-                        location=f"/soc/pinctrl/{matched_bank}",
-                        affected_nodes=[node_name],
-                    )
-                )
+            for prop_name, prop_val in node.properties.items():
+                if not prop_name.lower().endswith("-supply"):
+                    continue
+                prop_lower = prop_name.lower()
+
+                # Bank named in the supply property itself (e.g. vcc-gpioc-supply)
+                matched_bank = None
+                for bank in self._LOW_VOLTAGE_BANKS:
+                    if bank in prop_lower:
+                        # 'gpioa' must not match the AO bank (gpioao)
+                        if bank == "gpioa" and "gpioao" in prop_lower:
+                            continue
+                        matched_bank = bank
+                        break
+
+                # Otherwise: generic supply on a bank-named node (e.g. 'gpioc')
+                if matched_bank is None:
+                    for bank in self._LOW_VOLTAGE_BANKS:
+                        if bank in name_lower:
+                            if bank == "gpioa" and "gpioao" in name_lower:
+                                continue
+                            matched_bank = bank
+                            break
+                if matched_bank is None:
+                    continue
+                bank_label = matched_bank.upper()
+
+                for supply_name in _iter_phandle_names(prop_val):
+                    reg = model.power_tree.nodes.get(supply_name)
+                    if reg is None:
+                        continue
+                    voltage = reg.voltage_max
+                    if voltage > 1.98:
+                        violations.append(
+                            self._create_violation(
+                                message=(
+                                    f"GPIO bank {bank_label} is a 1.8V bank but is supplied "
+                                    f"at {voltage:.1f}V by {supply_name!r}."
+                                ),
+                                impact=(
+                                    f"Overvoltage on {bank_label} will cause permanent IO pad damage. "
+                                    "Maximum safe voltage is 1.98V."
+                                ),
+                                suggestion=(
+                                    f"Change the VDDIO supply for {bank_label} to a 1.8V output. "
+                                    "Verify the vcc-supply phandle in the pinctrl node."
+                                ),
+                                location=f"/soc/pinctrl/{bank_label}",
+                                affected_nodes=[node_name, supply_name],
+                            )
+                        )
 
         return violations
 
@@ -126,8 +166,9 @@ class ML203AOPinctrlCrossing(BaseRule):
             if "gpioao" not in name_lower and "ao_gpio" not in name_lower:
                 continue
 
-            pinctrl = getattr(node, "pinctrl_provider", "")
-            if pinctrl and "ao" not in pinctrl.lower():
+            for pinctrl in _iter_phandle_names(node.properties.get("pinctrl-0")):
+                if "ao" in pinctrl.lower():
+                    continue
                 violations.append(
                     self._create_violation(
                         message=(

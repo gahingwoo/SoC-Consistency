@@ -1,10 +1,27 @@
 """Allwinner pio (pin controller) rules."""
 
-from typing import List
+import re
+from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
 from ..base import BaseRule, CheckContext
+
+
+def _iter_phandle_names(value) -> Iterator[str]:
+    """Yield phandle target names from a (possibly nested) property value.
+
+    ``'&reg_dldo1'`` → ``'reg_dldo1'``; nested lists are unwrapped.
+    """
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, (list, tuple)):
+            stack.extend(v)
+        elif isinstance(v, str):
+            name = v.lstrip("&").split(":", 1)[0]
+            if name:
+                yield name
 
 
 # Allwinner SoCs use a unified "pio" pinctrl node that covers all GPIO banks
@@ -68,39 +85,42 @@ class AW202BankVoltageMismatch(BaseRule):
     # Banks known to be 1.8V on Allwinner sun50i (H616/H618/A64)
     _LOW_VOLTAGE_BANKS = {"pc", "pg"}
 
+    _SUPPLY_PROP_RE = re.compile(r"^vcc-(p[a-z])-supply$")
+
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
         for node_name, node in model.devices.items():
-            name_lower = node_name.lower()
-            bank = None
-            for b in self._LOW_VOLTAGE_BANKS:
-                if b in name_lower:
-                    bank = b.upper()
-                    break
-            if bank is None:
-                continue
+            for prop_name, prop_val in node.properties.items():
+                m = self._SUPPLY_PROP_RE.match(prop_name.lower())
+                if m is None or m.group(1) not in self._LOW_VOLTAGE_BANKS:
+                    continue
+                bank = m.group(1).upper()
 
-            voltage = getattr(node, "voltage", None)
-            if voltage is not None and voltage > 1.98:
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            f"GPIO bank P{bank} is a 1.8V bank but is supplied "
-                            f"at {voltage:.1f}V."
-                        ),
-                        impact=(
-                            f"Overvoltage on P{bank} may permanently damage the SoC IO pad. "
-                            "Maximum safe voltage for this bank is 1.98V."
-                        ),
-                        suggestion=(
-                            f"Change the VCC supply for P{bank} to a 1.8V regulator output. "
-                            "Verify the vcc-pb-supply / vcc-pc-supply phandle in your board DTS."
-                        ),
-                        location=f"/soc/pio/{bank}",
-                        affected_nodes=[node_name],
-                    )
-                )
+                for supply_name in _iter_phandle_names(prop_val):
+                    reg = model.power_tree.nodes.get(supply_name)
+                    if reg is None:
+                        continue
+                    voltage = reg.voltage_max
+                    if voltage > 1.98:
+                        violations.append(
+                            self._create_violation(
+                                message=(
+                                    f"GPIO bank {bank} is a 1.8V bank but is supplied "
+                                    f"at {voltage:.1f}V by {supply_name!r}."
+                                ),
+                                impact=(
+                                    f"Overvoltage on {bank} may permanently damage the SoC IO pad. "
+                                    "Maximum safe voltage for this bank is 1.98V."
+                                ),
+                                suggestion=(
+                                    f"Change the VCC supply for {bank} to a 1.8V regulator output. "
+                                    "Verify the vcc-pb-supply / vcc-pc-supply phandle in your board DTS."
+                                ),
+                                location=f"/soc/pio/{bank}",
+                                affected_nodes=[node_name, supply_name],
+                            )
+                        )
 
         return violations
 

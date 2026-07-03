@@ -95,9 +95,12 @@ _PROP_HINTS: Dict[str, Dict[Any, str]] = {
 def _fmt_value(key: str, value: Any) -> str:
     """Return a human-readable string for a property value."""
     hints = _PROP_HINTS.get(key, {})
-    if isinstance(value, list) and len(value) == 1:
+    while isinstance(value, list) and len(value) == 1:
         value = value[0]
-    hint = hints.get(value)
+    try:
+        hint = hints.get(value)
+    except TypeError:
+        hint = None  # unhashable value (multi-cell list) — no hint lookup
     if hint:
         return f"{value!r} ({hint})"
     if key in ("clock-frequency", "assigned-clock-rates") and isinstance(value, int):
@@ -113,10 +116,11 @@ def _fmt_value(key: str, value: Any) -> str:
 _PHANDLE_PROPS = frozenset({"phandle", "linux,phandle"})
 _LABEL_RE      = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*')
 _NODE_RE       = re.compile(r'^([A-Za-z0-9_,@+/-]+)\s*\{')
-_PROP_STR_RE   = re.compile(r'^([A-Za-z0-9_,./\-@#]+)\s*=\s*"((?:[^"\\]|\\.)*)"')
-_PROP_CELL_RE  = re.compile(r'^([A-Za-z0-9_,./\-@#]+)\s*=\s*<([^>]*)>')
+_PROP_ASSIGN_RE = re.compile(r'^([A-Za-z0-9_,./\-@#]+)\s*=\s*(.*?)\s*;?\s*$', re.DOTALL)
 _PROP_BOOL_RE  = re.compile(r'^([A-Za-z0-9_,./\-@#]+)\s*;')
-_PROP_BYTES_RE = re.compile(r'^([A-Za-z0-9_,./\-@#]+)\s*=\s*\[([0-9a-fA-F\s]+)\]')
+_CELL_GROUP_RE = re.compile(r'<([^>]*)>')
+_STR_GROUP_RE  = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_BYTES_RE      = re.compile(r'^\[([0-9a-fA-F\s]+)\]$')
 _CLOSE_RE      = re.compile(r'^\}')
 
 
@@ -147,6 +151,31 @@ def _parse_cells(raw: str) -> Any:
         except ValueError:
             vals.append(p)  # type: ignore[arg-type]
     return vals[0] if len(vals) == 1 else vals
+
+
+def _parse_prop_value(rhs: str) -> Any:
+    """
+    Parse the full right-hand side of a property assignment.
+
+    Handles multi-entry cell properties (``<a b>, <c d>``), string lists
+    (``"a", "b"``), byte arrays (``[00 ff]``), and single values.
+    """
+    rhs = rhs.strip().rstrip(';').strip()
+
+    cell_groups = _CELL_GROUP_RE.findall(rhs)
+    if cell_groups:
+        parsed = [_parse_cells(g) for g in cell_groups]
+        return parsed[0] if len(parsed) == 1 else parsed
+
+    str_groups = _STR_GROUP_RE.findall(rhs)
+    if str_groups:
+        return str_groups[0] if len(str_groups) == 1 else str_groups
+
+    m = _BYTES_RE.match(rhs)
+    if m:
+        return bytes(int(b, 16) for b in m.group(1).split())
+
+    return rhs
 
 
 def parse_dts_text(text: str, source: str = "<unknown>") -> DTSNode:
@@ -200,33 +229,27 @@ def parse_dts_text(text: str, source: str = "<unknown>") -> DTSNode:
 
         node = stack[-1]
 
-        # String property: key = "value";
-        m = _PROP_STR_RE.match(line)
-        if m:
-            key, val = m.group(1), m.group(2)
-            if key not in _PHANDLE_PROPS:
-                node.properties[key] = val
-            i += 1
-            continue
+        # Property assignment: key = <...>, <...>; / key = "a", "b"; / etc.
+        # Multi-entry values may continue on following lines up to the ';'.
+        consumed = 1
+        if '=' in line and '{' not in line:
+            if not line.rstrip().endswith(';'):
+                # Accumulate continuation lines until the terminating ';'
+                parts = [line]
+                j = i + 1
+                while j < len(lines) and not parts[-1].rstrip().endswith(';'):
+                    parts.append(lines[j])
+                    j += 1
+                line = ' '.join(parts)
+                consumed = j - i
 
-        # Cell property: key = <val val ...>;
-        m = _PROP_CELL_RE.match(line)
-        if m:
-            key = m.group(1)
-            val = _parse_cells(m.group(2))
-            if key not in _PHANDLE_PROPS:
-                node.properties[key] = val
-            i += 1
-            continue
-
-        # Byte array property: key = [00 ff ...];
-        m = _PROP_BYTES_RE.match(line)
-        if m:
-            key = m.group(1)
-            raw_bytes = bytes(int(b, 16) for b in m.group(2).split())
-            node.properties[key] = raw_bytes
-            i += 1
-            continue
+            m = _PROP_ASSIGN_RE.match(line)
+            if m:
+                key = m.group(1)
+                if key not in _PHANDLE_PROPS:
+                    node.properties[key] = _parse_prop_value(m.group(2))
+                i += consumed
+                continue
 
         # Boolean property: key;
         m = _PROP_BOOL_RE.match(line)
@@ -237,7 +260,7 @@ def parse_dts_text(text: str, source: str = "<unknown>") -> DTSNode:
             i += 1
             continue
 
-        i += 1
+        i += consumed
 
     return root
 

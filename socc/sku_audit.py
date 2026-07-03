@@ -143,7 +143,9 @@ _ABSENT = _AbsentType()
 def _canonical(val: Any) -> str:
     """Stable string representation for comparison."""
     if isinstance(val, (list, tuple)):
-        return repr(sorted(str(x) for x in val))
+        # Order matters for DTS properties (reg, interrupts, compatible
+        # priority) — do NOT sort, or reordered values are never flagged.
+        return repr([str(x) for x in val])
     return repr(val)
 
 

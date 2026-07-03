@@ -11,10 +11,52 @@ IMX-002  DRAM Power Before SoC Core
     order causes DRAM PHY calibration to fail and the SoC will not boot.
 """
 
-from typing import List
+from collections import deque
+from typing import Dict, List, Optional, Tuple
 
 from socc.model import SoC, Violation
 from ..base import BaseRule, CheckContext
+
+
+def _bfs_power_depths(power_tree) -> Dict[str, int]:
+    """Return per-regulator power-up depth derived from the supply tree.
+
+    Roots (regulators with no parent that supply at least one child) get
+    depth 0; each child is one level deeper than its deepest parent.
+    Regulators that participate in no edge at all are omitted — their
+    ordering is unknown.
+    """
+    depths: Dict[str, int] = {}
+    queue: deque = deque()
+    for name in power_tree.nodes:
+        has_parents = bool(power_tree.reverse_edges.get(name))
+        has_children = bool(power_tree.edges.get(name))
+        if not has_parents and has_children:
+            depths[name] = 0
+            queue.append(name)
+    while queue:
+        current = queue.popleft()
+        for child in power_tree.edges.get(current, []):
+            depth = depths[current] + 1
+            if depths.get(child, -1) < depth:
+                depths[child] = depth
+                queue.append(child)
+    return depths
+
+
+def _effective_order(reg, depths: Dict[str, int]) -> Tuple[Optional[int], bool]:
+    """Return (order, is_explicit) for a regulator.
+
+    An explicitly set ``sequence_order`` (anything other than the 999
+    default) wins; otherwise fall back to the BFS depth in the supply
+    tree.  ``(None, False)`` means the order cannot be determined.
+    """
+    if reg.sequence_order != 999:
+        return reg.sequence_order, True
+    depth = depths.get(reg.name)
+    if depth is not None:
+        return depth, False
+    return None, False
 
 # ─────────────────────────────────────────────────────────────────────────────
 # IMX-001  ARM PLL Frequency Limit
@@ -142,17 +184,29 @@ class IMX002DramBeforeSocCore(BaseRule):
             # Cannot validate — supply names not present in parsed model
             return violations
 
+        depths = _bfs_power_depths(model.power_tree)
+
         for dram_name, dram_reg in dram_regs.items():
             for core_name, core_reg in core_regs.items():
-                # sequence_order: lower = earlier.  DRAM must have lower order.
-                if dram_reg.sequence_order >= core_reg.sequence_order:
+                # Order: lower = earlier.  DRAM must have lower order.
+                dram_order, dram_explicit = _effective_order(dram_reg, depths)
+                core_order, core_explicit = _effective_order(core_reg, depths)
+                if dram_order is None or core_order is None:
+                    # No sequencing information available — cannot verify; skip.
+                    continue
+                # Equal explicit orders give no before/after guarantee → violation.
+                # Equal tree-derived depths (e.g. siblings) are indeterminate → skip.
+                inverted = dram_order > core_order or (
+                    dram_order == core_order and dram_explicit and core_explicit
+                )
+                if inverted:
                     violations.append(
                         self._create_violation(
                             message=(
                                 f"DRAM supply '{dram_name}' (sequence order "
-                                f"{dram_reg.sequence_order}) is not guaranteed to "
+                                f"{dram_order}) is not guaranteed to "
                                 f"power up before SoC core '{core_name}' (order "
-                                f"{core_reg.sequence_order}).  NXP AN13486 requires "
+                                f"{core_order}).  NXP AN13486 requires "
                                 "NVCC_DRAM stable BEFORE VDD_SOC."
                             ),
                             impact=(

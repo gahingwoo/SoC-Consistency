@@ -94,25 +94,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
         since_kernel="6.6",
         description="LED controller renamed when H618 diverged from H616",
     ),
-    "allwinner,sun8i-h3-emac": _BindingEntry(
-        replacement="allwinner,sun8i-h3-emac",
-        since_kernel="4.13",
-        description="Still correct for H3 but not A64; use sun50i-a64-emac for A64",
-    ),
     "allwinner,sun6i-a31-dma": _BindingEntry(
         replacement="allwinner,sun50i-h5-dma",
         since_kernel="5.4",
         description="H5 DMA is a separate IP; vendor BSP incorrectly reused A31",
-    ),
-    "allwinner,sun50i-h616-ccu": _BindingEntry(
-        replacement="allwinner,sun50i-h616-ccu",
-        since_kernel="5.13",
-        description="Correct binding — no change needed for mainline 5.13+",
-    ),
-    "allwinner,sun55i-a523-ppu": _BindingEntry(
-        replacement="allwinner,sun55i-a523-ppu",
-        since_kernel="6.9",
-        description="PPU binding landed in 6.9; use exact string (no vendor alias)",
     ),
     # Display
     "allwinner,sun4i-a10-tcon": _BindingEntry(
@@ -151,20 +136,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
 
     # ── Qualcomm ──────────────────────────────────────────────────────────────
 
-    "qcom,sdm845-camcc": _BindingEntry(
-        replacement="qcom,sdm845-camcc",
-        since_kernel="5.10",
-        description="Correct mainline binding — no change needed",
-    ),
     "qcom,msm-vidc": _BindingEntry(
         replacement="qcom,sm8250-venus",
         since_kernel="5.13",
         description="Venus video codec renamed per-SoC during upstreaming",
-    ),
-    "qcom,msm8998-mmcc": _BindingEntry(
-        replacement="qcom,msm8998-mmcc",
-        since_kernel="4.20",
-        description="Correct — no rename needed",
     ),
     "qcom,external-bus-interconnect": _BindingEntry(
         replacement="qcom,sdm845-qnoc",

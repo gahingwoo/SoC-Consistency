@@ -8,11 +8,26 @@ AO-domain devices must reference the AO clock controller; all others use the
 main CLKC.  Mixing the two is a hard error and causes incorrect suspend behavior.
 """
 
-from typing import List
+from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
 from ..base import BaseRule, CheckContext
+
+
+def _iter_clock_rates(value) -> Iterator[int]:
+    """Yield integer clock rates from an ``assigned-clock-rates`` value.
+
+    The parser may store the property as a scalar, a flat list, or a list
+    of lists; this unwraps all forms.
+    """
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, (list, tuple)):
+            stack.extend(v)
+        elif isinstance(v, int) and not isinstance(v, bool):
+            yield v
 
 
 class ML101CLKCMissing(BaseRule):
@@ -26,26 +41,41 @@ class ML101CLKCMissing(BaseRule):
     )
     severity = "error"
 
+    # Peripheral classes that always require a CLKC clock on Amlogic SoCs
+    _CLOCKED_PERIPHERALS = ("i2c", "spi", "uart", "mmc", "eth", "usb")
+
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for device_name, clocks in model.device_clocks.items():
-            if not clocks:
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            f"Device {device_name!r} has no clock assignment. "
-                            "Amlogic peripherals require a CLKC or AO-CLKC clock reference."
-                        ),
-                        impact=f"Driver {device_name!r} will fail with -ENOENT on clk_get().",
-                        suggestion=(
-                            "Add a 'clocks' property pointing to the meson CLKC phandle "
-                            "and the appropriate clock ID from dt-bindings/clock/meson*.h."
-                        ),
-                        location=f"/{device_name}",
-                        affected_nodes=[device_name],
-                    )
+        for device_name, node in model.devices.items():
+            dev_lower = device_name.lower()
+            if not any(p in dev_lower for p in self._CLOCKED_PERIPHERALS):
+                continue
+
+            status = node.properties.get("status", "okay")
+            if isinstance(status, (list, tuple)):
+                status = status[0] if status else "okay"
+            if status == "disabled":
+                continue
+
+            if "clocks" in node.properties:
+                continue
+
+            violations.append(
+                self._create_violation(
+                    message=(
+                        f"Device {device_name!r} has no clock assignment. "
+                        "Amlogic peripherals require a CLKC or AO-CLKC clock reference."
+                    ),
+                    impact=f"Driver {device_name!r} will fail with -ENOENT on clk_get().",
+                    suggestion=(
+                        "Add a 'clocks' property pointing to the meson CLKC phandle "
+                        "and the appropriate clock ID from dt-bindings/clock/meson*.h."
+                    ),
+                    location=f"/{device_name}",
+                    affected_nodes=[device_name],
                 )
+            )
 
         return violations
 
@@ -72,12 +102,8 @@ class ML102InvalidClockFrequency(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for device_name, clocks in model.device_clocks.items():
-            for clock in clocks:
-                freq = getattr(clock, "frequency", None)
-                if freq is None:
-                    continue
-
+        for device_name, node in model.devices.items():
+            for freq in _iter_clock_rates(node.properties.get("assigned-clock-rates")):
                 dev_lower = device_name.lower()
                 for prefix, (lo, hi) in self._BOUNDS.items():
                     if prefix in dev_lower:
@@ -125,7 +151,7 @@ class ML103AOClockCrossing(BaseRule):
                 continue
 
             for clock in clocks:
-                provider = getattr(clock, "provider", "")
+                provider = str(clock).split(":", 1)[0]
                 if provider and "ao" not in provider.lower():
                     violations.append(
                         self._create_violation(

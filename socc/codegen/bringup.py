@@ -49,6 +49,8 @@ def _is_enabled(node) -> bool:
 
 def _get_reg_addr(node) -> Optional[int]:
     reg = node.properties.get("reg")
+    if isinstance(reg, (list, tuple)) and reg and isinstance(reg[0], (list, tuple)):
+        reg = reg[0]  # multi-entry reg → first entry
     if isinstance(reg, (int, float)):
         return int(reg)
     if isinstance(reg, (list, tuple)) and reg:
@@ -162,11 +164,16 @@ def _test_uart(dev: str, label: str) -> str:
 
 def _test_regulator(name: str) -> str:
     safe = name.replace("'", "")
+    # NOTE: never use `... | read -r var` — the pipeline runs `read` in a
+    # subshell, leaving the variable unset and aborting under `set -u`.
     return (
         f"# Regulator: {safe}\n"
-        f"grep -rl \"{safe}\" /sys/class/regulator/*/name 2>/dev/null | head -1 | read -r rpath \\\n"
-        f"  && pass \"Regulator {safe!r} found in sysfs\" \\\n"
-        f"  || fail \"Regulator {safe!r} not found in /sys/class/regulator\"\n"
+        f"rpath=$(grep -rl \"{safe}\" /sys/class/regulator/*/name 2>/dev/null | head -1)\n"
+        f"if [ -n \"$rpath\" ]; then\n"
+        f"  pass \"Regulator {safe!r} found in sysfs\"\n"
+        f"else\n"
+        f"  fail \"Regulator {safe!r} not found in /sys/class/regulator\"\n"
+        f"fi\n"
     )
 
 
@@ -207,9 +214,12 @@ def _test_usb(dev_name: str) -> str:
 def _test_video(dev_name: str) -> str:
     return (
         f"# Video device: {dev_name}\n"
-        f"ls /dev/video* 2>/dev/null | head -1 | read -r vdev \\\n"
-        f"  && pass \"Video device found: $vdev\" \\\n"
-        f"  || fail \"No /dev/video* found (expected from {dev_name})\"\n"
+        f"vdev=$(ls /dev/video* 2>/dev/null | head -1)\n"
+        f"if [ -n \"$vdev\" ]; then\n"
+        f"  pass \"Video device found: $vdev\"\n"
+        f"else\n"
+        f"  fail \"No /dev/video* found (expected from {dev_name})\"\n"
+        f"fi\n"
     )
 
 
@@ -236,9 +246,12 @@ def _test_audio(dev_name: str) -> str:
 def _test_emmc(dev_name: str) -> str:
     return (
         f"# eMMC / SD: {dev_name}\n"
-        f"ls /dev/mmcblk* 2>/dev/null | head -1 | read -r mmcdev \\\n"
-        f"  && pass \"MMC block device found: $mmcdev\" \\\n"
-        f"  || fail \"No /dev/mmcblk* found (expected from {dev_name})\"\n"
+        f"mmcdev=$(ls /dev/mmcblk* 2>/dev/null | head -1)\n"
+        f"if [ -n \"$mmcdev\" ]; then\n"
+        f"  pass \"MMC block device found: $mmcdev\"\n"
+        f"else\n"
+        f"  fail \"No /dev/mmcblk* found (expected from {dev_name})\"\n"
+        f"fi\n"
     )
 
 

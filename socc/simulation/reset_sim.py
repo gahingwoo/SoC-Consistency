@@ -95,9 +95,13 @@ class ResetStateMachine:
             path = node.path or dev_name
             required_providers = self._requires_before_deassert(path)
 
-            # Check each required provider
+            # Check each required provider.  Ready-set entries are provider
+            # node names from the model (e.g. "cru", "usbdpphy0"); a required
+            # provider like "phy" is satisfied by any ready provider whose
+            # name contains it.
             for provider in required_providers:
-                if provider.lower() not in ready_set:
+                needle = provider.lower()
+                if not any(needle in ready for ready in ready_set):
                     violations.append(SimViolation(
                         code="RS-001",
                         severity="error",

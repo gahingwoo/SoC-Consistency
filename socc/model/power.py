@@ -14,6 +14,8 @@ class Regulator:
     voltage_max: float  # maximum voltage in V
     consumers: List[str] = field(default_factory=list)  # consumer phandle list
     parent: Optional[str] = None  # parent regulator name
+    always_on: bool = False  # regulator-always-on from DTS
+    boot_on: bool = False  # regulator-boot-on from DTS
     startup_delay_us: int = 0  # regulator-enable-ramp-delay from DTS (µs)
     ramp_delay_us: int = 0  # regulator-ramp-delay from DTS (µs)
     max_current_ma: int = 0  # max output current from YAML spec (mA); 0 = unspecified

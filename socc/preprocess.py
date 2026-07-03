@@ -73,12 +73,19 @@ def detect_unpreprocessed(content: str, path: str = "") -> Optional[str]:
 
     Returns ``None`` when the content looks like fully-preprocessed DTS.
     """
-    # Strip block and line comments before scanning.
-    cleaned = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
+    # Strip block and line comments before scanning.  Block comments are
+    # replaced by equal-length whitespace (newlines preserved) so match
+    # offsets still map to the correct source line.
+    cleaned = re.sub(
+        r"/\*.*?\*/",
+        lambda m: re.sub(r"[^\n]", " ", m.group(0)),
+        content,
+        flags=re.DOTALL,
+    )
     cleaned = re.sub(r"//[^\n]*", "", cleaned)
 
     def _line_of(pos: int) -> int:
-        return content[:pos].count("\n") + 1
+        return cleaned[:pos].count("\n") + 1
 
     for pattern, label in _CPP_PATTERNS:
         m = pattern.search(cleaned)

@@ -137,7 +137,7 @@ def _build_dts_snippet(dev_name: str, addr: Optional[int], props: Dict[str, Any]
         if val is None:
             continue
         if isinstance(val, (list, tuple)):
-            val_str = " ".join(f"<{v}>" if isinstance(v, int) else f'"{v}"' for v in val)
+            val_str = ", ".join(f"<{v}>" if isinstance(v, int) else f'"{v}"' for v in val)
         elif isinstance(val, int):
             val_str = f"<{val}>"
         else:

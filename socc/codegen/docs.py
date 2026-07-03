@@ -83,7 +83,7 @@ def _render_markdown(model: SoC, *, dts_path: str, soc_name: str) -> str:
         lines.append("| Clock ID | Rate |")
         lines.append("|----------|------|")        
         for clk in sorted(clocks.values(), key=lambda c: c.name):
-            rate = f"{clk.rate_hz / 1e6:.1f} MHz" if getattr(clk, "rate_hz", None) else "—"
+            rate = f"{clk.rate / 1e6:.1f} MHz" if getattr(clk, "rate", None) else "—"
             lines.append(f"| `{clk.name}` | {rate} |")
         lines.append("")
 
@@ -96,7 +96,18 @@ def _render_markdown(model: SoC, *, dts_path: str, soc_name: str) -> str:
         lines.append("| Domain | Voltage |")
         lines.append("|--------|---------|")
         for pd_name, pd in sorted(power_nodes.items()):
-            volt = f"{pd.voltage_uv / 1e6:.3f} V" if getattr(pd, "voltage_uv", None) else "—"
+            # Regulator stores volts in voltage_min / voltage_max (V → µV is * 1e6)
+            v_min = getattr(pd, "voltage_min", None) or 0
+            v_max = getattr(pd, "voltage_max", None) or 0
+            if v_max:
+                v_min_uv = round(v_min * 1e6)
+                v_max_uv = round(v_max * 1e6)
+                if v_min_uv == v_max_uv:
+                    volt = f"{v_max_uv / 1e6:.3f} V"
+                else:
+                    volt = f"{v_min_uv / 1e6:.3f}–{v_max_uv / 1e6:.3f} V"
+            else:
+                volt = "—"
             lines.append(f"| `{pd_name}` | {volt} |")
 
     lines.append("---")
@@ -180,10 +191,28 @@ def _categorise(name: str, compat: str) -> str:
 
 
 def _extract_first_addr(reg) -> str:
-    if not reg or reg == "—":
+    if reg is None or reg == "" or reg == "—":
         return "—"
+    # Parsed reg values are ints / lists of ints / list-of-lists — format the
+    # actual integer as hex (str() of an int list has no "0x" to regex for).
+    entry = reg
+    if isinstance(entry, (list, tuple)):
+        if not entry:
+            return "—"
+        if isinstance(entry[0], (list, tuple)):
+            entry = entry[0]        # multi-entry reg → first entry
+            if not entry:
+                return "—"
+        if all(isinstance(c, int) for c in entry):
+            if len(entry) >= 3:
+                # 2-cell address: <hi lo ...>
+                return f"0x{(entry[0] << 32) | entry[1]:x}"
+            return f"0x{entry[0]:x}"
+        entry = entry[0]
+    if isinstance(entry, int):
+        return f"0x{entry:x}"
     s = str(reg).strip()
-    # Extract first hex address
+    # Extract first hex address from string-typed reg
     import re
     m = re.search(r"0x[0-9a-fA-F]+", s)
     if m:

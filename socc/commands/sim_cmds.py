@@ -62,7 +62,8 @@ def sim_smoke(dts_file: str, soc: Optional[str], color: Optional[bool], output: 
         socc sim smoke board.dts --no-color -o casualty_report.txt
     """
     from socc.smoke import simulate_smoke as _sim_smoke, render_smoke_report
-    use_color = color if color is not None else True
+    # Never write ANSI colour codes into an -o FILE.
+    use_color = (color if color is not None else True) and output is None
     soc_name = soc or auto_detect_soc(Path(dts_file).name)
     try:
         model = parse_dts_file(dts_file, soc_name)
@@ -187,8 +188,9 @@ def sim_live_check(target: str, soc: str, output_format: str,
 # ── sim live-probe ────────────────────────────────────────────────────────────
 
 @sim_group.command("live-probe")
-@click.argument("dts_file")
-@click.option("--svd", required=True, help="CMSIS-SVD XML file for the SoC")
+@click.argument("dts_file", type=click.Path(exists=True))
+@click.option("--svd", required=True, type=click.Path(exists=True),
+              help="CMSIS-SVD XML file for the SoC")
 @click.option("--simulate/--no-simulate", default=True, show_default=True,
               help="Use boot-default register values instead of live JTAG")
 @click.option("--jtag-host", default="127.0.0.1", show_default=True)

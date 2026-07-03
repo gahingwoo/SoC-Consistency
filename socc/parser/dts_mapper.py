@@ -182,6 +182,8 @@ class DTSMapper:
     
     def _extract_power_nodes(self) -> None:
         """Extract power domain and regulator nodes from the DTS tree."""
+        self._regulator_nodes: List[tuple] = []  # (reg_name, dts_node)
+
         def traverse(node: Dict[str, Any]) -> None:
             node_type = node.get("type")
             if node_type not in ("node", "root"):
@@ -227,17 +229,37 @@ class DTSMapper:
             # recurse
             for child in node.get("children", []):
                 traverse(child)
-        
+
         traverse(self.dts_tree)
-    
+        self._link_regulator_parents()
+
+    def _link_regulator_parents(self) -> None:
+        """Resolve ``vin-supply`` phandles into parent links and supply edges.
+
+        Without this pass the power tree has no edges at all, so FMEA blast
+        radius, shell cascades and PS-003 all see a flat forest of roots.
+        """
+        for reg_name, node in self._regulator_nodes:
+            vin = node.get("properties", {}).get("vin-supply")
+            if vin is None:
+                continue
+            refs = self._parse_phandle_cell_refs(vin, None, 0)
+            if not refs:
+                continue
+            parent_name = refs[0].split(":", 1)[0]
+            if (parent_name in self.power_tree.nodes
+                    and reg_name in self.power_tree.nodes
+                    and parent_name != reg_name):
+                self.power_tree.nodes[reg_name].parent = parent_name
+                self.power_tree.add_edge(parent_name, reg_name)
+
     def _extract_regulator(self, node: Dict[str, Any]) -> None:
         """Extract a single regulator from a DTS node."""
         node_name = node.get("name", "regulator")
-        label = node.get("label", node_name)
         props = node.get("properties", {})
-        
+
         # prefer label as the regulator name
-        actual_name = label if label else node_name
+        actual_name = node.get("label") or node_name
         
         # extract voltage range
         voltage_min = 3.3
@@ -276,10 +298,13 @@ class DTSMapper:
             voltage_max=voltage_max,
             startup_delay_us=_get_int_prop(props, "regulator-enable-ramp-delay", 0),
             ramp_delay_us=_get_int_prop(props, "regulator-ramp-delay", 0),
+            always_on=bool(props.get("regulator-always-on", False)),
+            boot_on=bool(props.get("regulator-boot-on", False)),
         )
-        
+
         try:
             self.power_tree.add_regulator(reg)
+            self._regulator_nodes.append((actual_name, node))
         except ValueError:
             # already exists, skip
             pass
@@ -324,7 +349,7 @@ class DTSMapper:
     def _extract_clock_provider(self, node: Dict[str, Any]) -> None:
         """Extract a clock provider from a DTS node."""
         node_name = node.get("name", "clock")
-        label = node.get("label", node_name)
+        label = node.get("label") or node_name
         props = node.get("properties", {})
         
         # infer provider type from node name
@@ -402,6 +427,16 @@ class DTSMapper:
         """
         if not isinstance(cells_raw, list):
             cells_raw = [cells_raw]
+        # multi-entry properties (`clocks = <&cru 15>, <&pll 3>`) parse as a
+        # list of lists — flatten so every entry is visited
+        if any(isinstance(c, list) for c in cells_raw):
+            flat: List[Any] = []
+            for c in cells_raw:
+                if isinstance(c, list):
+                    flat.extend(c)
+                else:
+                    flat.append(c)
+            cells_raw = flat
 
         refs: List[str] = []
         i = 0
@@ -439,16 +474,36 @@ class DTSMapper:
                     # Unresolvable numeric phandle — skip it and its assumed cells
                     i += 1 + default_cells
             elif isinstance(cell, str) and cell.startswith("&"):
-                # Symbolic phandle reference (non-compiled DTS)
+                # Symbolic phandle reference (non-compiled DTS).  Consume the
+                # specifier cells that follow, otherwise a flat multi-entry
+                # list like <&cru 15 &cru 16> would misparse the specifier as
+                # the next phandle position.
                 provider_node = self.phandle_map.get(cell)
+                if cells_prop is not None and provider_node is not None:
+                    n_cells_val = provider_node.get("properties", {}).get(
+                        cells_prop, default_cells
+                    )
+                    if isinstance(n_cells_val, list):
+                        n_cells_val = n_cells_val[0] if n_cells_val else default_cells
+                    try:
+                        n_cells = int(n_cells_val)
+                    except (TypeError, ValueError):
+                        n_cells = default_cells
+                else:
+                    n_cells = default_cells if cells_prop is not None else 0
+
                 if provider_node is not None:
                     provider_name = (
                         provider_node.get("label")
                         or provider_node.get("name")
                         or cell[1:]
                     )
-                    refs.append(provider_name)
-                i += 1
+                    specifiers = cells_raw[i + 1: i + 1 + n_cells]
+                    spec_str = "_".join(str(s) for s in specifiers)
+                    refs.append(
+                        f"{provider_name}:{spec_str}" if spec_str else provider_name
+                    )
+                i += 1 + n_cells
             else:
                 i += 1
         return refs
@@ -493,31 +548,46 @@ class DTSMapper:
             "opp-table-gpu", "opp-table-npu",
         })
 
-        def traverse(node: Dict[str, Any], depth: int = 0, skip: bool = False) -> None:
+        def traverse(node: Dict[str, Any], parent_path: str = "",
+                     depth: int = 0, skip: bool = False,
+                     parent_ir: Optional[IRNode] = None) -> None:
             if node.get("type") not in ("node", "root"):
                 return
 
             node_name = node.get("name", "")
             props = node.get("properties", {})
+            if node.get("type") == "root" or node_name in ("", "/"):
+                node_path = ""
+            else:
+                node_path = f"{parent_path}/{node_name}"
 
             if skip:
                 # Inside a structural container: recurse but don't add as device.
                 for child in node.get("children", []):
-                    traverse(child, depth + 1, skip=True)
+                    traverse(child, node_path, depth + 1, skip=True,
+                             parent_ir=parent_ir)
                 return
 
             # skip root, "/" node, and clock/regulator/power nodes
+            child_parent_ir = parent_ir
             if node.get("type") == "node" and node_name != "/" and not any(
                 x in node_name.lower() for x in ["clock", "regulator", "power"]
             ):
-                # model as a generic IRNode device
+                # model as a generic IRNode device; on a name collision the
+                # full path becomes the key so same-named nodes under
+                # different parents don't overwrite each other
+                key = node_name if node_name not in self.devices else node_path
                 ir_node = IRNode(
                     name=node_name,
-                    path=f"/{node_name}",
+                    path=node_path or f"/{node_name}",
                     properties=dict(props),
                     source_line=node.get("line"),
+                    parent=parent_ir,
                 )
-                self.devices[node_name] = ir_node
+                if parent_ir is not None:
+                    parent_ir.children.append(ir_node)
+                self.devices[key] = ir_node
+                child_parent_ir = ir_node
 
                 # extract power-domain supply (phandle+specifier pair)
                 if "power-domains" in props:
@@ -525,7 +595,7 @@ class DTSMapper:
                         props["power-domains"], "#power-domain-cells", 1
                     )
                     if pd_refs:
-                        self.device_supplies[node_name] = pd_refs
+                        self.device_supplies[key] = pd_refs
 
                 # extract *-supply regulator references (single phandle, no specifier)
                 for prop_name, prop_val in props.items():
@@ -534,9 +604,9 @@ class DTSMapper:
                             prop_val, None, 0
                         )
                         if supply_refs:
-                            existing = self.device_supplies.get(node_name, [])
+                            existing = self.device_supplies.get(key, [])
                             existing.extend(supply_refs)
-                            self.device_supplies[node_name] = existing
+                            self.device_supplies[key] = existing
 
                 # extract clock references (phandle+specifier pairs)
                 if "clocks" in props:
@@ -544,12 +614,13 @@ class DTSMapper:
                         props["clocks"], "#clock-cells", 1
                     )
                     if clock_refs:
-                        self.device_clocks[node_name] = clock_refs
+                        self.device_clocks[key] = clock_refs
 
             # Determine whether children are inside a structural container
             skip_children = node_name.split("@")[0] in _SKIP_SUBTREES
             for child in node.get("children", []):
-                traverse(child, depth + 1, skip=skip_children)
+                traverse(child, node_path, depth + 1, skip=skip_children,
+                         parent_ir=child_parent_ir)
 
         traverse(self.dts_tree)
 

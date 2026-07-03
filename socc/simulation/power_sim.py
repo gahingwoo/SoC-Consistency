@@ -42,6 +42,13 @@ class PowerStateMachine:
         # Time at which each regulator became fully ON/stable
         self.stable_at: Dict[str, float] = {}
 
+        # Populated by simulate_suspend(): one entry per regulator disabled,
+        # in disable order, with a snapshot of device states at that moment.
+        # [(regulator_name, time_ms, {device: DeviceState, ...}), ...]
+        self.disable_log: List[Tuple[str, float, Dict[str, DeviceState]]] = []
+        # Device states at the end of the last simulate_suspend() run.
+        self.final_device_states: Dict[str, DeviceState] = {}
+
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _topo_order(self) -> List[str]:
@@ -198,25 +205,82 @@ class PowerStateMachine:
 
     # ── Suspend simulation ────────────────────────────────────────────────────
 
+    def _child_regulator_map(self) -> Dict[str, Set[str]]:
+        """Build a parent → children map from parent pointers and edge lists."""
+        child_map: Dict[str, Set[str]] = {n: set() for n in self.power_tree.nodes}
+        for name, reg in self.power_tree.nodes.items():
+            if reg.parent in child_map:
+                child_map[reg.parent].add(name)
+        for parent, kids in getattr(self.power_tree, "edges", {}).items():
+            if parent in child_map:
+                child_map[parent].update(
+                    k for k in kids if k in self.power_tree.nodes
+                )
+        return child_map
+
+    def _effective_always_on(self, child_map: Dict[str, Set[str]]) -> Set[str]:
+        """Regulators that must stay ON during suspend.
+
+        A regulator is kept on if it is marked regulator-always-on, or if any
+        descendant regulator is (a parent rail cannot be cut while an
+        always-on child still needs its input).
+        """
+        memo: Dict[str, bool] = {}
+
+        def _kept(name: str) -> bool:
+            if name in memo:
+                return memo[name]
+            memo[name] = False  # cycle guard
+            reg = self.power_tree.nodes[name]
+            kept = bool(getattr(reg, "always_on", False)) or any(
+                _kept(child) for child in sorted(child_map.get(name, ()))
+            )
+            memo[name] = kept
+            return kept
+
+        return {n for n in self.power_tree.nodes if _kept(n)}
+
     def simulate_suspend(
         self,
         device_supplies: Dict[str, List[str]],
         device_probe_order: List[str],
         device_suspend_ms: float = 2.0,
+        wakeup_devices: Optional[Set[str]] = None,
     ) -> Tuple[List[SimEvent], List[SimViolation]]:
         """Simulate system suspend sequence.
 
-        Devices suspend in reverse probe order.  After all devices are
-        suspended, regulators are disabled leaf → root.
+        Devices suspend one at a time in reverse probe order.  Device suspend
+        and regulator disable are interleaved on a single timeline: a
+        regulator is disabled as soon as all of its consumer devices have
+        completed their suspend callbacks and all of its child regulators are
+        already off (leaf → root ordering).  Regulators marked
+        regulator-always-on (or feeding an always-on descendant) stay ON.
+
+        After the device phase, any regulator still ON that is not always-on
+        is force-disabled (modelling the platform cutting the rail on suspend
+        entry).  At that moment the simulation snapshots which consumers have
+        *not* completed suspend — those produce PS-002.
 
         Violation PS-002:
             A regulator is powered off while one or more consumer devices
-            have not yet completed their suspend callback.
+            have not yet completed their suspend callback.  Devices listed in
+            *device_supplies* but absent from *device_probe_order* are
+            treated as never suspending (still active); devices in
+            *wakeup_devices* stay active by design (wakeup-source) and flag
+            PS-002 unless their rail is always-on.
+
+        Side effects:
+            ``self.disable_log`` records (regulator, time_ms, device-state
+            snapshot) for every disable, so callers can evaluate clock-gating
+            impact with the true per-device state at gate time.
+            ``self.final_device_states`` holds the end-of-scenario states.
 
         Args:
             device_supplies: mapping device_name → list of supply names.
             device_probe_order: ordered list of device names (boot probe order).
             device_suspend_ms: simulated time per device suspend() call.
+            wakeup_devices: device names that stay active during suspend
+                (e.g. nodes with a wakeup-source property).
 
         Returns:
             (events, violations)
@@ -226,12 +290,82 @@ class PowerStateMachine:
         violations: List[SimViolation] = []
         current_time: float = 0.0
 
+        wakeup = set(wakeup_devices or ())
+        self.disable_log = []
+
         device_states: Dict[str, DeviceState] = {
             d: DeviceState.ACTIVE for d in device_probe_order
         }
 
-        # ── Step 1: suspend devices in reverse probe order ────────────────────
+        child_map = self._child_regulator_map()
+        keep_on = self._effective_always_on(child_map)
+
+        # Deterministic consumer index: regulator → sorted consumer devices
+        consumers_map: Dict[str, List[str]] = {
+            reg: sorted(
+                dev for dev, supplies in device_supplies.items()
+                if reg in supplies
+            )
+            for reg in self.power_tree.nodes
+        }
+
+        def _unsuspended_consumers(reg_name: str) -> List[str]:
+            # A device with no recorded state (not in the probe order) never
+            # ran a suspend callback → still counts as active.
+            return [
+                dev for dev in consumers_map[reg_name]
+                if device_states.get(dev, DeviceState.ACTIVE)
+                != DeviceState.SUSPENDED
+            ]
+
+        def _disable(reg_name: str) -> None:
+            nonlocal current_time
+            self.disable_log.append((reg_name, current_time, dict(device_states)))
+            old_state = self.states[reg_name].value
+            self.states[reg_name] = RegulatorState.SUSPENDED
+            events.append(SimEvent(
+                time_ms=current_time,
+                component=reg_name,
+                component_type="regulator",
+                old_state=old_state,
+                new_state=RegulatorState.SUSPENDED.value,
+                triggered_by="suspend",
+            ))
+            current_time += 0.5
+
+        def _sweep_eligible() -> None:
+            """Disable every regulator whose consumers are all suspended and
+            whose child rails are already off (fixpoint, leaves first)."""
+            progressed = True
+            while progressed:
+                progressed = False
+                for reg_name in self._rev_topo_order():
+                    if self.states[reg_name] != RegulatorState.ON:
+                        continue
+                    if reg_name in keep_on:
+                        continue
+                    if any(self.states[c] == RegulatorState.ON
+                           for c in child_map.get(reg_name, ())
+                           if c not in keep_on):
+                        continue  # children first (leaf → root)
+                    if _unsuspended_consumers(reg_name):
+                        continue  # consumers not yet idle — wait
+                    _disable(reg_name)
+                    progressed = True
+
+        # ── Step 1: suspend devices in reverse probe order, disabling each
+        #            rail as soon as its last consumer has suspended ──────────
         for dev in reversed(device_probe_order):
+            if dev in wakeup:
+                events.append(SimEvent(
+                    time_ms=current_time,
+                    component=dev,
+                    component_type="device",
+                    old_state=DeviceState.ACTIVE.value,
+                    new_state=DeviceState.ACTIVE.value,
+                    triggered_by="wakeup-source",
+                ))
+                continue
             device_states[dev] = DeviceState.SUSPENDING
             current_time += device_suspend_ms
             device_states[dev] = DeviceState.SUSPENDED
@@ -242,16 +376,19 @@ class PowerStateMachine:
                 old_state=DeviceState.ACTIVE.value,
                 new_state=DeviceState.SUSPENDED.value,
             ))
+            _sweep_eligible()
 
-        # ── Step 2: disable regulators leaf → root ────────────────────────────
+        # ── Step 2: force-disable remaining rails (suspend entry) ─────────────
+        # Anything still ON here either has consumers that never suspended or
+        # was blocked behind them.  Cutting such a rail is a PS-002 violation
+        # for each still-active consumer, unless the rail is always-on.
         for reg_name in self._rev_topo_order():
-            # Determine which devices powered by this rail are still active
-            active_consumers = [
-                dev for dev, supplies in device_supplies.items()
-                if reg_name in supplies
-                and device_states.get(dev, DeviceState.OFFLINE) != DeviceState.SUSPENDED
-            ]
+            if self.states[reg_name] != RegulatorState.ON:
+                continue
+            if reg_name in keep_on:
+                continue  # regulator-always-on rails stay up in suspend
 
+            active_consumers = _unsuspended_consumers(reg_name)
             if active_consumers:
                 violations.append(SimViolation(
                     code="PS-002",
@@ -268,22 +405,15 @@ class PowerStateMachine:
                         f"Ensure the following devices complete their suspend "
                         f"callback before '{reg_name}' is powered down: "
                         f"{', '.join(active_consumers)}. "
-                        f"Check the regulator-off-in-suspend property ordering."
+                        f"Check the regulator-off-in-suspend property ordering, "
+                        f"or mark '{reg_name}' regulator-always-on if its "
+                        f"consumers must stay powered (e.g. wakeup sources)."
                     ),
                 ))
 
-            old_state = self.states[reg_name].value
-            self.states[reg_name] = RegulatorState.SUSPENDED
-            events.append(SimEvent(
-                time_ms=current_time,
-                component=reg_name,
-                component_type="regulator",
-                old_state=old_state,
-                new_state=RegulatorState.SUSPENDED.value,
-                triggered_by="suspend",
-            ))
-            current_time += 0.5
+            _disable(reg_name)
 
+        self.final_device_states = dict(device_states)
         return events, violations
 
     # ── Resume simulation ─────────────────────────────────────────────────────

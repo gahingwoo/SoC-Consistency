@@ -79,13 +79,12 @@ class TraceReport:
 def _load_model(dts_path: str, soc_name: str = "generic") -> Optional[SoC]:
     """Parse *dts_path* and return a SoC model, or None on failure."""
     try:
-        from socc.parser.dts_parser import DTSParser
-        from socc.parser.dts_mapper import DTSMapper
+        from socc.parser.dts_parser import parse_dts
+        from socc.parser.dts_mapper import dts_to_soc
         with open(dts_path, "r", encoding="utf-8") as fh:
             text = fh.read()
-        tokens = DTSParser().parse(text)
-        mapper = DTSMapper(soc_name=soc_name)
-        return mapper.map(tokens)
+        tree = parse_dts(text)
+        return dts_to_soc(tree, soc_name)
     except Exception:
         return None
 

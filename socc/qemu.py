@@ -34,6 +34,7 @@ correct physical addresses from the DTS.
 
 from __future__ import annotations
 
+import re
 import textwrap
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
@@ -112,11 +113,21 @@ def _is_enabled(node) -> bool:
 
 def _get_reg(node) -> Optional[Tuple[int, int]]:
     reg = node.properties.get("reg")
+    # Multi-entry reg parses as list-of-lists — use the first entry.
+    if isinstance(reg, (list, tuple)) and reg and isinstance(reg[0], (list, tuple)):
+        reg = reg[0]
     if isinstance(reg, (list, tuple)) and len(reg) >= 2:
         try:
-            return (int(reg[0]), int(reg[1]))
+            cells = [int(c) for c in reg]
         except (TypeError, ValueError):
-            pass
+            return None
+        if len(cells) == 4:
+            # 2-cell address + 2-cell size: <hi lo hi lo>
+            return ((cells[0] << 32) | cells[1], (cells[2] << 32) | cells[3])
+        if len(cells) == 3:
+            # 2-cell address + 1-cell size
+            return ((cells[0] << 32) | cells[1], cells[2])
+        return (cells[0], cells[1])
     if isinstance(reg, (int, float)):
         return (int(reg), 0)
     return None
@@ -124,6 +135,8 @@ def _get_reg(node) -> Optional[Tuple[int, int]]:
 
 def _get_first_int(node, key: str) -> Optional[int]:
     val = node.properties.get(key)
+    if isinstance(val, (list, tuple)) and val and isinstance(val[0], (list, tuple)):
+        val = val[0]  # multi-entry property → first entry
     if isinstance(val, (int, float)):
         return int(val)
     if isinstance(val, (list, tuple)) and val:
@@ -147,7 +160,16 @@ def _detect_cpu(model: SoC) -> Tuple[str, int]:
     cpu_compat = ""
 
     for name, node in model.devices.items():
-        if "cpu" in name.lower():
+        # Count only actual CPU nodes — not containers like /cpus or
+        # helpers like cpu-map / cpufreq.
+        dt = node.properties.get("device_type")
+        if isinstance(dt, (list, tuple)):
+            dt = dt[0] if dt else ""
+        is_cpu = (
+            str(dt).strip().lower() == "cpu"
+            or re.fullmatch(r"cpu(@[0-9a-fx]+)?", name.lower()) is not None
+        )
+        if is_cpu:
             num_cores += 1
             if not cpu_compat:
                 cpu_compat = _get_compat(node)
@@ -301,27 +323,36 @@ def render_qemu_command(spec: QEMUMachineSpec, kernel: str = "Image",
         "DTB=${DTB:-" + dtb + "}",
         "ROOTFS=${ROOTFS:-rootfs.ext4}",
         "",
+    ]
+
+    # Comments must NOT appear inside the line-continued qemu command —
+    # a '#'-line breaks the '\'-continuation and truncates the invocation.
+    # Emit all informational notes ABOVE the command instead.
+
+    # Memory placement (QEMU virt uses 0x40000000 by default; add note if different)
+    if spec.ram_base != 0x40000000:
+        lines.append(
+            f"# NOTE: DTS RAM base is 0x{spec.ram_base:x} "
+            f"(QEMU virt always maps DRAM at 0x40000000)"
+        )
+
+    if spec.uart_base:
+        irq_note = f"IRQ {spec.uart_irq}" if spec.uart_irq else "IRQ auto"
+        lines.append(
+            f"# Serial: {spec.uart_model} @ 0x{spec.uart_base:x} ({irq_note})"
+        )
+
+    lines.extend([
         "qemu-system-aarch64 \\",
         f"    -machine virt,gic-version=3 \\",
         f"    -cpu {spec.cpu_model} \\",
         f"    -smp {spec.num_cores} \\",
         f"    -m {spec.ram_size_mb}M \\",
-    ]
-
-    # Memory placement (QEMU virt uses 0x40000000 by default; add note if different)
-    if spec.ram_base != 0x40000000:
-        lines.append(
-            f"    # NOTE: DTS RAM base is 0x{spec.ram_base:x} "
-            f"(QEMU virt always maps DRAM at 0x40000000) \\"
-        )
+    ])
 
     # UART
     if spec.uart_base:
         lines.append(f"    -global virtio-mmio.force-legacy=false \\")
-        irq_note = f"IRQ {spec.uart_irq}" if spec.uart_irq else "IRQ auto"
-        lines.append(
-            f"    # Serial: {spec.uart_model} @ 0x{spec.uart_base:x} ({irq_note}) \\"
-        )
 
     # Serial console (always add for usability)
     lines.append("    -serial mon:stdio \\")

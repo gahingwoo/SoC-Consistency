@@ -152,17 +152,25 @@ def render_power_sequence(
     if not ticks or ticks[-1] < max_time:
         ticks.append(max_time)
 
-    ruler_top  = " " * name_w
-    ruler_mid  = " " * name_w
+    # Place each tick label/marker at the same column its time maps to on
+    # the bars, so ruler and bars share one linear scale.
+    width = name_w + _BAR_WIDTH + 12
+    top_cells = [" "] * width
+    mid_cells = [" "] * width
     for t in ticks:
-        col  = _time_to_col(t, max_time)
+        col   = name_w + _time_to_col(t, max_time)
         label = f"{t}"
-        # pad to next tick column
-        ruler_top += label.ljust(8)
-        ruler_mid += "|".ljust(8)
+        for j, ch in enumerate(label):
+            if col + j < width:
+                top_cells[col + j] = ch
+        if col < width:
+            mid_cells[col] = "|"
+    ruler_top = "".join(top_cells).rstrip()
+    ruler_mid = "".join(mid_cells).rstrip()
 
-    lines.append(_maybe_style("TIME (µs) →  " + ruler_top[len("TIME (µs) →  "):], use_color, dim=True))
-    lines.append(_maybe_style(" " * name_w + ruler_mid[name_w:], use_color, dim=True))
+    _prefix = "TIME (µs) →  "
+    lines.append(_maybe_style(_prefix + ruler_top[len(_prefix):], use_color, dim=True))
+    lines.append(_maybe_style(ruler_mid, use_color, dim=True))
     lines.append("")
 
     # ── per-rail rows ─────────────────────────────────────────────────────

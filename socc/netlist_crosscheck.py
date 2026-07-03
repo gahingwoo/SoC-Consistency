@@ -220,8 +220,12 @@ def crosscheck_netlist_vs_dts(
         if net_low in _IGNORE_NETS:
             continue
         # Is this a functional signal (I2C, SPI, UART, etc.) tied to GND?
+        # The functional-ness must be judged from the PIN name/function,
+        # while power-rail-ness is judged from the NET name — checking both
+        # on the net name is mutually exclusive and would never fire.
+        pin_low = (pin.pin or "").lower()
         is_functional = any(
-            kw in net_low
+            kw in pin_low
             for kw in ("sda", "scl", "mosi", "miso", "sck", "tx", "rx", "cs",
                         "can_", "can-", "uart", "spi", "i2c")
         )
@@ -230,11 +234,12 @@ def crosscheck_netlist_vs_dts(
             results.append(CrossCheckResult(
                 severity="FATAL",
                 rule_id="PCB-001",
-                dts_claim=f"Signal '{pin.net}' expected to carry data",
+                dts_claim=f"Signal '{pin.pin}' expected to carry data",
                 pcb_reality=f"Pin {pin.ref}/{pin.pin} is connected to '{pin.net}' (power/ground rail)",
                 description=(
-                    f"Functional signal '{pin.net}' is shorted to a power rail. "
-                    "Driving this pin from software will create a dead short."
+                    f"Functional signal '{pin.pin}' is shorted to power rail "
+                    f"'{pin.net}'. Driving this pin from software will create "
+                    "a dead short."
                 ),
                 fix=(
                     f"Check the PCB layout around {pin.ref} pin {pin.pin}. "

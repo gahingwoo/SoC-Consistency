@@ -306,11 +306,11 @@ def _check_regulator_reverse_supply(model: SoC) -> List[CasualtyEvent]:
     events: List[CasualtyEvent] = []
     tree = model.power_tree
 
-    # Collect disabled parents
+    # Collect parents that are neither always-on nor boot-on
     disabled_nodes = {
         name for name, reg in tree.nodes.items()
-        if getattr(reg, "regulator_always_on", False) is False
-        and getattr(reg, "regulator_boot_on", False) is False
+        if not getattr(reg, "always_on", False)
+        and not getattr(reg, "boot_on", False)
     }
 
     for name, reg in tree.nodes.items():
@@ -335,7 +335,7 @@ def _check_regulator_reverse_supply(model: SoC) -> List[CasualtyEvent]:
                 timeline=[
                     TimelineStep(0.0, f"Kernel enables '{name}'."),
                     TimelineStep(0.002, f"'{parent}' collapses — input dropout."),
-                    TimelineStep(0.005, "Output voltage of '{name}' falls below UVLO."),
+                    TimelineStep(0.005, f"Output voltage of '{name}' falls below UVLO."),
                     TimelineStep(0.010, "Connected device enters latch-up condition."),
                 ],
                 result=(

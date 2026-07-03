@@ -34,14 +34,14 @@ from typing import List, Optional, Sequence
 #           // socc-ignore: BND-001, GP-002
 #           /* socc-ignore: BND-001 — reason text */
 _INLINE_PATTERN = re.compile(
-    r'socc-ignore\s*:\s*([\w, -]+)',
+    r'socc-ignore\s*:\s*([\w*, -]+)',
     re.IGNORECASE,
 )
 
 # Matches:  /* socc-expect: PIN-202 */
 #           /* socc-expect: PIN-202, PD-001 -- fly-wire, confirmed */
 _EXPECT_PATTERN = re.compile(
-    r'socc-expect\s*:\s*([\w, -]+)',
+    r'socc-expect\s*:\s*([\w*, -]+)',
     re.IGNORECASE,
 )
 
@@ -163,7 +163,10 @@ def _build_inline_map(source_text: str) -> dict:
         m = _INLINE_PATTERN.search(line)
         if m:
             raw_codes = re.split(r'[\s,]+', m.group(1).strip())
-            codes = {c.upper() for c in raw_codes if _CODE_TOKEN_RE.match(c)}
+            codes = {
+                c.upper() for c in raw_codes
+                if c == "*" or _CODE_TOKEN_RE.match(c)
+            }
             if not codes:
                 continue
             result[i]     = codes        # same line
@@ -194,7 +197,10 @@ def _build_expect_map(source_text: str) -> dict:
         m = _EXPECT_PATTERN.search(line)
         if m:
             raw_codes = re.split(r'[\s,]+', m.group(1).strip())
-            codes = {c.upper() for c in raw_codes if _CODE_TOKEN_RE.match(c)}
+            codes = {
+                c.upper() for c in raw_codes
+                if c == "*" or _CODE_TOKEN_RE.match(c)
+            }
             if not codes:
                 continue
             result[i]     = codes
@@ -209,8 +215,14 @@ def _fill_missing_lines(violations: list, source_text: str) -> None:
     ``location`` field (e.g. ``/i2c@fe2b0000`` → look for ``i2c@fe2b0000 {``).
     Mutates violation objects in-place; has no effect if a line is already set.
     """
+    # Matches node declarations with or without a unit address, optionally
+    # preceded by a label:
+    #   i2c@fe2b0000 {        →  "i2c@fe2b0000"
+    #   backlight {           →  "backlight"
+    #   bl: backlight {       →  "backlight"
     _NODE_DECL = re.compile(
-        r'^\s*([A-Za-z0-9_,+/@-]+@[0-9a-fA-F]+(?:,[0-9a-fA-F]+)*)\s*\{'
+        r'^\s*(?:[A-Za-z_][\w-]*\s*:\s*)?'
+        r'([A-Za-z0-9_,+.-]+(?:@[0-9a-fA-F]+(?:,[0-9a-fA-F]+)*)?)\s*\{'
     )
     node_lines: dict = {}
     for idx, ln in enumerate(source_text.splitlines(), start=1):

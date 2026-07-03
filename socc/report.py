@@ -88,23 +88,29 @@ def _collect_report_data(
     peripherals = []
     for dev_name, node in sorted(soc.devices.items()):
         status = node.properties.get("status", "okay")
+        if isinstance(status, (list, tuple)):
+            status = status[0] if status else "okay"
+        status = str(status)
         compat = node.properties.get("compatible") or []
         if isinstance(compat, str):
             compat = [compat]
         reg = node.properties.get("reg")
         base = ""
         size = ""
-        if isinstance(reg, list) and len(reg) >= 2:
-            base = f"0x{reg[0]:08X}" if isinstance(reg[0], int) else str(reg[0])
-            size = f"0x{reg[1]:08X}" if isinstance(reg[1], int) else str(reg[1])
-        elif isinstance(reg, int):
-            base = f"0x{reg:08X}"
+        addr_size = _reg_addr_size(reg)
+        if addr_size:
+            addr, sz = addr_size
+            base = f"0x{addr:08X}"
+            if sz is not None:
+                size = f"0x{sz:08X}"
+        elif reg is not None:
+            base = str(reg)[:20]
         irq = node.properties.get("interrupts") or ""
         peripherals.append({
             "name": dev_name,
             "path": node.path,
             "status": status,
-            "compat": ", ".join(compat[:2]),
+            "compat": ", ".join(str(c) for c in compat[:2]),
             "base": base,
             "size": size,
             "irq": str(irq)[:30] if irq else "",
@@ -130,6 +136,29 @@ def _collect_report_data(
         mermaid_power=mermaid_power,
         mermaid_clock=mermaid_clock,
     )
+
+
+def _reg_addr_size(reg) -> Optional[tuple]:
+    """Return (addr, size_or_None) from a reg property.
+
+    Handles multi-entry list-of-lists (first entry taken) and 2-cell
+    address/size formats where 64-bit values are split into <hi lo> pairs.
+    """
+    if isinstance(reg, (list, tuple)) and reg and isinstance(reg[0], (list, tuple)):
+        reg = reg[0]
+    if isinstance(reg, (list, tuple)) and len(reg) >= 2:
+        try:
+            cells = [int(c) for c in reg]
+        except (TypeError, ValueError):
+            return None
+        if len(cells) == 4:
+            return ((cells[0] << 32) | cells[1], (cells[2] << 32) | cells[3])
+        if len(cells) == 3:
+            return ((cells[0] << 32) | cells[1], cells[2])
+        return (cells[0], cells[1])
+    if isinstance(reg, int):
+        return (reg, None)
+    return None
 
 
 def _mermaid_power(soc: SoC) -> str:
@@ -204,6 +233,10 @@ def _peripheral_rows(peripherals: List[Dict[str, Any]]) -> str:
     rows = []
     for p in peripherals:
         status = p["status"]
+        # Status may still arrive as a list from older callers — coerce to str.
+        if isinstance(status, (list, tuple)):
+            status = status[0] if status else ""
+        status = str(status)
         badge = _STATUS_BADGE.get(status, f'<span class="badge dis">{_h(status)}</span>')
         rows.append(
             f'<tr>'

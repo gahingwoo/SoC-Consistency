@@ -13,6 +13,7 @@ Empty lines and the header row are ignored.
 
 import csv
 import io
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -43,6 +44,30 @@ def _match_header(headers: List[str], candidates: List[str]) -> Optional[int]:
         if cand_norm in lower:
             return lower.index(cand_norm)
     return None
+
+
+# Words that mark a cell as a column label rather than data (e.g. "Pin Number",
+# "Net Name").  Real pin/net identifiers ("A14", "PIN_H14", "I2C0_SDA") always
+# contain digits, so digit-bearing cells are never treated as header-like.
+_HEADER_WORDS = frozenset({
+    "pin", "pins", "pad", "pads", "ball", "balls", "net", "nets", "name",
+    "number", "no", "signal", "function", "type", "ref", "reference",
+    "designator", "component", "label", "id",
+})
+
+
+def _cell_looks_like_header(cell: str) -> bool:
+    """True when *cell* reads as a column label, not a pin/net identifier."""
+    c = cell.strip().lower()
+    if not c or any(ch.isdigit() for ch in c):
+        return False
+    tokens = [t for t in re.split(r"[^a-z]+", c) if t]
+    return any(t in _HEADER_WORDS for t in tokens)
+
+
+def _looks_like_header_row(row: List[str]) -> bool:
+    """Heuristic: does this row look like an (unrecognised) header row?"""
+    return any(_cell_looks_like_header(c) for c in row[:2])
 
 
 def parse_netlist_csv(path: str) -> List[NetlistPin]:
@@ -90,7 +115,6 @@ def parse_netlist_csv(path: str) -> List[NetlistPin]:
             # Validate: first cell should look like a pin (alphanumeric, short)
             if len(rows) >= 1 and rows[0][0] and len(rows[0][0]) <= 20:
                 pin_col, net_col = 0, 1
-                # Don't skip header row since there is none
             else:
                 raise ValueError(
                     f"Cannot locate Pin and Net columns in {path}. "
@@ -99,7 +123,12 @@ def parse_netlist_csv(path: str) -> List[NetlistPin]:
         except IndexError:
             raise ValueError(f"Cannot parse netlist CSV: {path} appears empty or malformed.")
 
-        data_rows = rows          # no header to skip
+        # The first row may still be a header we simply didn't recognise
+        # (e.g. "Pin Number,Net Name").  Don't ingest it as a data pin.
+        if _looks_like_header_row(rows[0]):
+            data_rows = rows[1:]
+        else:
+            data_rows = rows      # genuinely header-less
     else:
         data_rows = rows[1:]      # skip the header row
 

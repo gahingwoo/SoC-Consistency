@@ -55,6 +55,13 @@ _I2C_KEYWORDS = {"i2c", "i2c0", "twi"}
 _SPI_KEYWORDS = {"spi", "ecspi", "qspi"}
 
 
+def _compat_to_str(compatible) -> str:
+    """Normalise a ``compatible`` value (string or list of strings) to a string."""
+    if isinstance(compatible, (list, tuple)):
+        return " ".join(str(c) for c in compatible)
+    return str(compatible) if compatible else ""
+
+
 def _classify_device(name: str, compatible: str) -> Optional[str]:
     """Return a category tag for a device, or None if not critical."""
     n = name.lower()
@@ -99,10 +106,12 @@ def _compare_devices(bl: SoC, kn: SoC) -> List[StageDiff]:
     diffs: List[StageDiff] = []
 
     bl_devs = {
-        name: node.get_property("compatible", "") for name, node in bl.devices.items()
+        name: _compat_to_str(node.get_property("compatible", ""))
+        for name, node in bl.devices.items()
     }
     kn_devs = {
-        name: node.get_property("compatible", "") for name, node in kn.devices.items()
+        name: _compat_to_str(node.get_property("compatible", ""))
+        for name, node in kn.devices.items()
     }
 
     all_names = set(bl_devs) | set(kn_devs)
@@ -302,7 +311,11 @@ def _compare_pinmux(bl: SoC, kn: SoC) -> List[StageDiff]:
             category="pinmux",
             item=pin,
             change_type=change,
-            severity="error" if "uart" in (bl_fn or "") or "uart" in (kn_fn or "") else "warning",
+            severity=(
+                "error"
+                if "uart" in (bl_fn or "").lower() or "uart" in (kn_fn or "").lower()
+                else "warning"
+            ),
             bl_value=bl_fn or "(not configured)",
             kn_value=kn_fn or "(not configured)",
             message=(

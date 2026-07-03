@@ -1,10 +1,25 @@
 """Allwinner CCU (Clock Control Unit) rules."""
 
-from typing import List
+from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
 from ..base import BaseRule, CheckContext
+
+
+def _iter_clock_rates(value) -> Iterator[int]:
+    """Yield integer clock rates from an ``assigned-clock-rates`` value.
+
+    The parser may store the property as a scalar, a flat list, or a list
+    of lists; this unwraps all forms.
+    """
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, (list, tuple)):
+            stack.extend(v)
+        elif isinstance(v, int) and not isinstance(v, bool):
+            yield v
 
 
 # Allwinner SoCs use a Central Clock Unit (CCU / R_CCU) to supply all
@@ -23,27 +38,42 @@ class AW101CCUClockProviderMissing(BaseRule):
     )
     severity = "error"
 
+    # Peripheral classes that always require a CCU clock on Allwinner SoCs
+    _CLOCKED_PERIPHERALS = ("i2c", "spi", "uart", "mmc", "emac", "usb")
+
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        # Check that devices which require clocks have at least one registered provider
-        for device_name, clocks in model.device_clocks.items():
-            if not clocks:
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            f"Device {device_name!r} has no clock assigned. "
-                            "On Allwinner SoCs every peripheral requires a CCU clock reference."
-                        ),
-                        impact=f"Driver for {device_name!r} will fail with -ENOENT on clk_get().",
-                        suggestion=(
-                            "Add a 'clocks' property referencing the CCU phandle and the "
-                            "correct clock ID (see allwinner,*-ccu binding documentation)."
-                        ),
-                        location=f"/{device_name}",
-                        affected_nodes=[device_name],
-                    )
+        # Devices which require clocks must declare a 'clocks' property
+        for device_name, node in model.devices.items():
+            dev_lower = device_name.lower()
+            if not any(p in dev_lower for p in self._CLOCKED_PERIPHERALS):
+                continue
+
+            status = node.properties.get("status", "okay")
+            if isinstance(status, (list, tuple)):
+                status = status[0] if status else "okay"
+            if status == "disabled":
+                continue
+
+            if "clocks" in node.properties:
+                continue
+
+            violations.append(
+                self._create_violation(
+                    message=(
+                        f"Device {device_name!r} has no clock assigned. "
+                        "On Allwinner SoCs every peripheral requires a CCU clock reference."
+                    ),
+                    impact=f"Driver for {device_name!r} will fail with -ENOENT on clk_get().",
+                    suggestion=(
+                        "Add a 'clocks' property referencing the CCU phandle and the "
+                        "correct clock ID (see allwinner,*-ccu binding documentation)."
+                    ),
+                    location=f"/{device_name}",
+                    affected_nodes=[device_name],
                 )
+            )
 
         return violations
 
@@ -71,12 +101,8 @@ class AW102InvalidClockFrequency(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for device_name, clocks in model.device_clocks.items():
-            for clock in clocks:
-                freq = getattr(clock, "frequency", None)
-                if freq is None:
-                    continue
-
+        for device_name, node in model.devices.items():
+            for freq in _iter_clock_rates(node.properties.get("assigned-clock-rates")):
                 dev_lower = device_name.lower()
                 for prefix, (lo, hi) in self._BOUNDS.items():
                     if prefix in dev_lower:
@@ -119,9 +145,12 @@ class AW103RCCURequired(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for device_name, clocks in model.device_clocks.items():
+        for device_name, node in model.devices.items():
             for prefix in self._R_CCU_NODES:
-                if device_name.lower().startswith(prefix) and not clocks:
+                if (
+                    device_name.lower().startswith(prefix)
+                    and "clocks" not in node.properties
+                ):
                     violations.append(
                         self._create_violation(
                             message=(

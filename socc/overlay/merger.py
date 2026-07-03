@@ -79,16 +79,43 @@ def _flatten_tree(node: dict, prefix: str = "/") -> Dict[str, Dict[str, object]]
 
     props = dict(node.get("properties", {}))
     if props:
-        flat[path] = props
+        flat.setdefault(path, {}).update(props)
 
     for child in node.get("children", []):
-        flat.update(_flatten_tree(child, path))
+        # merge per-path: multiple `/ { }` blocks (normal after include
+        # expansion) must accumulate properties, not replace them
+        for child_path, child_props in _flatten_tree(child, path).items():
+            flat.setdefault(child_path, {}).update(child_props)
 
     return flat
 
 
-def _parse_to_flat(dts_path: str) -> Dict[str, Dict[str, object]]:
-    """Parse a DTS/DTBO file and return its flat path→props map."""
+def _walk_deletions(node: dict, prefix: str = "/") -> Tuple[List[str], List[Tuple[str, str]]]:
+    """Collect ``/delete-node/`` and ``/delete-property/`` records from a tree.
+
+    Returns (deleted node paths, [(node path, deleted property name)]).
+    """
+    name = node.get("name", "")
+    path = "/" if name in ("", "/") or node.get("type") == "root" \
+        else f"{prefix.rstrip('/')}/{name}"
+
+    del_nodes: List[str] = []
+    del_props: List[Tuple[str, str]] = []
+    for dn in node.get("deleted_nodes", []):
+        del_nodes.append(f"{path.rstrip('/')}/{dn.lstrip('&')}")
+    for dp in node.get("deleted_properties", []):
+        del_props.append((path, dp))
+    for child in node.get("children", []):
+        child_nodes, child_props = _walk_deletions(child, path)
+        del_nodes.extend(child_nodes)
+        del_props.extend(child_props)
+    return del_nodes, del_props
+
+
+def _parse_to_flat(dts_path: str) -> Tuple[
+    Dict[str, Dict[str, object]], List[str], List[Tuple[str, str]]
+]:
+    """Parse a DTS/DTBO file; return (flat path→props map, node/prop deletions)."""
     from socc.parser.dts_parser import DTSParser, DTSTokenizer
 
     text = Path(dts_path).read_text(encoding="utf-8", errors="replace")
@@ -100,7 +127,8 @@ def _parse_to_flat(dts_path: str) -> Dict[str, Dict[str, object]]:
     tokens = tokenizer.tokenize()
     parser = DTSParser(tokens)
     tree = parser.parse()
-    return _flatten_tree(tree)
+    del_nodes, del_props = _walk_deletions(tree)
+    return _flatten_tree(tree), del_nodes, del_props
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -223,7 +251,7 @@ class OverlayMerger:
         """Parse *dts_path* and apply its flat nodes onto the merged tree."""
         src_name = Path(dts_path).name
         try:
-            flat = _parse_to_flat(dts_path)
+            flat, del_nodes, del_props = _parse_to_flat(dts_path)
         except Exception as e:
             # Parse failure — surface as a conflict record
             self._conflicts.append(ConflictRecord(
@@ -307,6 +335,14 @@ class OverlayMerger:
                         ))
                 else:
                     self._pin_index[pin] = (node_func, node_path, src_name)
+
+        # Apply /delete-node/ and /delete-property/ directives from this file
+        for deleted in del_nodes:
+            for merged_path in list(self._merged):
+                if merged_path == deleted or merged_path.startswith(deleted + "/"):
+                    del self._merged[merged_path]
+        for target_path, prop_name in del_props:
+            self._merged.get(target_path, {}).pop(prop_name, None)
 
 
 __all__ = ["OverlayMerger", "ConflictRecord"]

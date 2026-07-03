@@ -122,6 +122,31 @@ def _parse_interrupts(prop_val: Any) -> List[IRQClaim]:
     claims: List[IRQClaim] = []
     items = prop_val
 
+    # Multi-entry properties (``<a b c>, <d e f>``) parse as list-of-lists:
+    # each sub-list is exactly ONE interrupt specifier, whatever its cell
+    # count (3-cell GIC-v2, 4-cell GIC-v3, or phandle-prefixed
+    # interrupts-extended).  Use the cells directly — the flat-list stride
+    # heuristic below would misparse e.g. 3 entries of a 4-cell encoding.
+    if items and all(isinstance(x, list) for x in items):
+        for entry in items:
+            cells = [c for c in entry if isinstance(c, int)]
+            if len(cells) >= 3:
+                irq_type, irq_num, flags = cells[0], cells[1], cells[2]
+            elif len(cells) == 1:
+                irq_type, irq_num, flags = GIC_SPI, cells[0], 0
+            else:
+                continue
+            global_irq = (32 + irq_num) if irq_type == GIC_SPI else (16 + irq_num)
+            claims.append(IRQClaim(
+                node_name="",  # filled by caller
+                node_path="",
+                irq_type=irq_type,
+                irq_num=irq_num,
+                flags=flags,
+                global_irq=global_irq,
+            ))
+        return claims
+
     # Try 3-cell or 4-cell GIC encoding.
     # GIC-v2 uses 3 cells: <type  number  flags>
     # GIC-v3 may use 4 cells: <type  number  flags  phandle-or-affinity>
@@ -164,6 +189,39 @@ def _parse_interrupts(prop_val: Any) -> List[IRQClaim]:
     return claims
 
 
+# ── Reference helpers ─────────────────────────────────────────────────────────
+
+def _unwrap_scalar(val: Any) -> Any:
+    """Unwrap nested/single-element lists to the innermost scalar.
+
+    ``interrupt-parent = <&gic>;`` may arrive as ``[['&gic']]`` or
+    ``['&gic']`` depending on the parser; a bare ``&gic`` arrives as a
+    plain string.  Returns None for empty lists.
+    """
+    while isinstance(val, list):
+        if not val:
+            return None
+        val = val[0]
+    return val
+
+
+def _resolve_ref(ref: str, devices: Dict[str, IRNode]) -> Optional[str]:
+    """Resolve a ``&label``-style reference (``&`` stripped) to a devices key.
+
+    Matches the devices key exactly, or a node whose name (or key) equals
+    the ref up to the unit address ('@').  Returns None when nothing matches
+    — which may simply mean the ref is a label not preserved in soc.devices.
+    """
+    if ref in devices:
+        return ref
+    for key, node in devices.items():
+        if (node.name == ref
+                or node.name.split("@", 1)[0] == ref
+                or key.split("@", 1)[0] == ref):
+            return key
+    return None
+
+
 # ── Interrupt controller finder ───────────────────────────────────────────────
 
 def _find_interrupt_controllers(devices: Dict[str, IRNode]) -> Set[str]:
@@ -186,8 +244,10 @@ def check_irq(soc: SoC) -> IRQReport:
     int_ctrls = _find_interrupt_controllers(devices)
 
     # ── Stage 1: collect all claims from active nodes ────────────────────────
-    # key = (irq_type, irq_num)  →  list of IRQClaim
-    claim_map: Dict[Tuple[int, int], List[IRQClaim]] = defaultdict(list)
+    # key = (interrupt_domain, irq_type, irq_num)  →  list of IRQClaim
+    # The node's interrupt-parent identifies the interrupt domain: the same
+    # (type, num) pair under two different parents is NOT a collision.
+    claim_map: Dict[Tuple[str, int, int], List[IRQClaim]] = defaultdict(list)
 
     for name, node in devices.items():
         status = node.properties.get("status", "okay")
@@ -198,17 +258,20 @@ def check_irq(soc: SoC) -> IRQReport:
         if irq_val is None:
             continue
 
+        parent = _unwrap_scalar(node.properties.get("interrupt-parent"))
+        domain = str(parent).lstrip("&") if parent is not None else ""
+
         claims = _parse_interrupts(irq_val)
         for c in claims:
             c.node_name = name
             c.node_path = node.path
-            claim_map[(c.irq_type, c.irq_num)].append(c)
+            claim_map[(domain, c.irq_type, c.irq_num)].append(c)
 
     report.total_claims = sum(len(v) for v in claim_map.values())
     report.unique_lines = len(claim_map)
 
     # ── Stage 2: collision detection (IRQ-C01) ───────────────────────────────
-    for (irq_type, irq_num), claims in sorted(claim_map.items()):
+    for (domain, irq_type, irq_num), claims in sorted(claim_map.items()):
         if len(claims) < 2:
             continue
         type_str = "SPI" if irq_type == GIC_SPI else "PPI"
@@ -229,7 +292,7 @@ def check_irq(soc: SoC) -> IRQReport:
         ))
 
     # ── Stage 3: reserved PPI lines (IRQ-C02) ────────────────────────────────
-    for (irq_type, irq_num), claims in claim_map.items():
+    for (domain, irq_type, irq_num), claims in claim_map.items():
         if irq_type != GIC_PPI:
             continue
         if irq_num not in _RESERVED_PPI:
@@ -265,15 +328,21 @@ def check_irq(soc: SoC) -> IRQReport:
 
     # ── Stage 4: interrupt-parent mismatch (IRQ-C03) ─────────────────────────
     for name, node in devices.items():
-        ip = node.properties.get("interrupt-parent")
-        if ip is None:
+        ip = _unwrap_scalar(node.properties.get("interrupt-parent"))
+        if not isinstance(ip, str):
+            # absent, or numeric phandle — can't validate without phandle table
             continue
-        if isinstance(ip, str):
-            ip_ref = ip.lstrip("&")
-        else:
-            continue  # numeric phandle — can't validate without phandle table
+        ip_ref = ip.lstrip("&")
 
-        if ip_ref not in devices:
+        target = _resolve_ref(ip_ref, devices)
+        if target is None:
+            # `&label` references a node label, but soc.devices is keyed by
+            # node name/path and labels are not preserved.  If the tree has
+            # any plausible interrupt controller the label could belong to,
+            # we cannot prove the reference is dangling — skip rather than
+            # emit a false positive.
+            if int_ctrls:
+                continue
             report.issues.append(IRQIssue(
                 severity="ERROR",
                 rule_id="IRQ-C03",
@@ -289,7 +358,7 @@ def check_irq(soc: SoC) -> IRQReport:
                 irq_key=f"interrupt-parent=&{ip_ref}",
             ))
         else:
-            parent_node = devices[ip_ref]
+            parent_node = devices[target]
             parent_status = parent_node.properties.get("status", "okay")
             if str(parent_status).lower() not in ("okay", "ok"):
                 report.issues.append(IRQIssue(
@@ -310,13 +379,13 @@ def check_irq(soc: SoC) -> IRQReport:
     # ── Stage 5: missing #interrupt-cells on referenced controllers (IRQ-C04) ─
     referenced_ctrls: Set[str] = set()
     for name, node in devices.items():
-        ip = node.properties.get("interrupt-parent")
+        ip = _unwrap_scalar(node.properties.get("interrupt-parent"))
         if isinstance(ip, str) and ip.startswith("&"):
-            referenced_ctrls.add(ip[1:])
+            target = _resolve_ref(ip[1:], devices)
+            if target is not None:
+                referenced_ctrls.add(target)
 
-    for ctrl_name in referenced_ctrls:
-        if ctrl_name not in devices:
-            continue
+    for ctrl_name in sorted(referenced_ctrls):
         ctrl_node = devices[ctrl_name]
         if "#interrupt-cells" not in ctrl_node.properties:
             report.issues.append(IRQIssue(

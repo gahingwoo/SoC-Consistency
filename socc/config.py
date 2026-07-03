@@ -18,17 +18,26 @@ _SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 def load_config(cwd: Optional[str] = None) -> dict:
     """Load .socc.yaml from *cwd* (or CWD if None), merging with defaults."""
     search_dir = Path(cwd) if cwd else Path.cwd()
-    config_path = search_dir / ".socc.yaml"
-    if not config_path.exists():
-        # also check parent dirs up to home
+    home = Path.home()
+    config_path = None
+    if search_dir != search_dir.parent:  # never read /.socc.yaml
+        candidate = search_dir / ".socc.yaml"
+        if candidate.exists():
+            config_path = candidate
+    if config_path is None:
+        # also check parent dirs, stopping at $HOME (inclusive) or before the
+        # filesystem root — the walk never picks up /.socc.yaml, even when
+        # the current directory is outside the home directory.
         for parent in search_dir.parents:
+            if parent == parent.parent:  # filesystem root
+                break
             candidate = parent / ".socc.yaml"
             if candidate.exists():
                 config_path = candidate
                 break
-            if parent == Path.home():
+            if parent == home:  # do not ascend past $HOME
                 break
-        else:
+        if config_path is None:
             return dict(DEFAULT_CONFIG)
 
     try:
@@ -44,7 +53,7 @@ def load_config(cwd: Optional[str] = None) -> dict:
         config["ignore_rules"] = [str(r) for r in raw["ignore_rules"]]
     if "min_severity" in raw and raw["min_severity"] in _SEVERITY_ORDER:
         config["min_severity"] = raw["min_severity"]
-    if "format" in raw and raw["format"] in ("text", "json", "sarif"):
+    if "format" in raw and raw["format"] in ("text", "json", "sarif", "annotations"):
         config["format"] = raw["format"]
     return config
 
@@ -71,6 +80,6 @@ ignore_rules: []
 # Minimum severity to report (error | warning | info)
 min_severity: info
 
-# Default output format (text | json | sarif)
+# Default output format (text | json | sarif | annotations)
 format: text
 """

@@ -154,6 +154,16 @@ class PowerSimulator:
         for dev_name, supplies in self.model.device_supplies.items():
             if all(self.rail_state.get(s, False) for s in supplies):
                 self.device_state[dev_name] = True
+        # Re-enable clocks stopped by a previous turn_off whose consumer
+        # devices are all powered again (mirror of the _cascade_off rule).
+        for clk_name, clk in self.model.clock_tree.clocks.items():
+            if self.clock_state.get(clk_name, True):
+                continue  # already running
+            consumers = set(clk.consumers)
+            if consumers and all(
+                self.device_state.get(d, False) for d in consumers
+            ):
+                self.clock_state[clk_name] = True
 
     def _all_affected_by_off(self, rail: str) -> Dict[str, List[str]]:
         """Preview what would be affected if *rail* were turned off (no state change)."""

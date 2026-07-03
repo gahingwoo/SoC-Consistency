@@ -56,9 +56,19 @@ _BUS_COMPAT_KEYWORDS = [
 ]
 
 
+# Devices that merely *consume* a bus signal (e.g. pwm-leds, pwm-fan) are not
+# bus controllers and need no pinctrl of their own.
+_CONSUMER_KEYWORDS = (
+    "leds", "led", "backlight", "fan", "regulator", "beeper",
+    "buzzer", "vibrator", "ir-tx", "ir-receiver",
+)
+
+
 def _classify_bus(node_name: str, compatible: str) -> str | None:
     """Return a bus type keyword or None if the node is not a bus controller."""
     text = (node_name + " " + compatible).lower()
+    if any(kw in text for kw in _CONSUMER_KEYWORDS):
+        return None
     for kw in _BUS_COMPAT_KEYWORDS:
         if kw in text:
             # Normalise to the canonical key used in _BUS_REQUIRED_SIGNALS
@@ -68,6 +78,23 @@ def _classify_bus(node_name: str, compatible: str) -> str | None:
                 if bus_key in kw or bus_key == canonical:
                     return bus_key
     return None
+
+
+def _compatible_str(props) -> str:
+    compatible = props.get("compatible", "")
+    if isinstance(compatible, list):
+        compatible = " ".join(str(c) for c in compatible)
+    return str(compatible)
+
+
+def _is_bus_child(ir_node) -> bool:
+    """True if the node sits below a bus controller (i.e. it is a bus slave)."""
+    parent = getattr(ir_node, "parent", None)
+    while parent is not None:
+        if _classify_bus(parent.name, _compatible_str(parent.properties)):
+            return True
+        parent = getattr(parent, "parent", None)
+    return False
 
 
 # ── Rule class ────────────────────────────────────────────────────────────────
@@ -100,19 +127,26 @@ class PIN301PhantomPinmux(BaseRule):
         for node_name, ir_node in model.devices.items():
             props = ir_node.properties
 
-            # Only active (enabled) nodes
-            status = props.get("status", "")
+            # Only active (enabled) nodes.  Per the DT spec an absent
+            # status property means the node is enabled.
+            status = props.get("status", "okay")
+            if isinstance(status, (list, tuple)):
+                status = status[0] if status else "okay"
             if status not in ("okay", "ok"):
                 continue
 
             # Determine compatible string
-            compatible = props.get("compatible", "")
-            if isinstance(compatible, list):
-                compatible = " ".join(str(c) for c in compatible)
-            compatible_str = str(compatible)
+            compatible_str = _compatible_str(props)
 
-            bus_type = _classify_bus(node_name, compatible_str)
+            # Classify on the node's own name (the dict key may be a full
+            # path whose ancestors would false-match, e.g. /i2c@X/…/ports)
+            bus_type = _classify_bus(ir_node.name, compatible_str)
             if bus_type is None:
+                continue
+
+            # Bus slaves (e.g. a spi-nor flash under a SPI controller) get
+            # their signals routed by the controller, not by themselves.
+            if _is_bus_child(ir_node):
                 continue
 
             # Check for pinctrl binding

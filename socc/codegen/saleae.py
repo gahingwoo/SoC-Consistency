@@ -70,11 +70,21 @@ def _get_clock_hz(node) -> Optional[int]:
     """Try to extract a bus clock rate from DTS properties."""
     for key in ("clock-frequency", "max-frequency", "spi-max-frequency"):
         val = node.properties.get(key)
-        if val is not None:
-            try:
-                return int(val)
-            except (TypeError, ValueError):
-                pass
+        if val is None:
+            continue
+        # Parser returns cell values as lists, e.g. <400000> -> [400000]
+        # (and cell arrays as list-of-lists) — unwrap to the first scalar.
+        while isinstance(val, (list, tuple)):
+            if not val:
+                val = None
+                break
+            val = val[0]
+        if val is None:
+            continue
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            pass
     return None
 
 
