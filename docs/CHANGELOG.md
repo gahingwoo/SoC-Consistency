@@ -5,6 +5,23 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **`meta-socc` Yocto layer: BitBake 6.0 (Yocto 6.0 *wrynose*) compatibility.**
+  `LAYERSERIES_COMPAT` in `meta-socc/conf/layer.conf` now covers
+  `mickledore nanbield scarthgap styhead walnascar whinlatter wrynose`
+  (Yocto 4.2 → 6.0), so the layer passes BitBake's compatibility gate on
+  the `yocto-6.0.1` release instead of being rejected as "layer not
+  compatible". No other changes were needed: the `socc.bbclass` gate and the
+  recipe use only stable BitBake core APIs (`d.getVar`, `bb.utils.which`,
+  `bb.warn`/`bb.note`/`bb.fatal`, `addtask`), which are unchanged in 6.0.
+  socc itself is pure Python and does not depend on BitBake, so the tool is
+  unaffected.
+
+---
+
 ## [1.6.0] — 2026-07-03
 
 A full-codebase audit release: ~65 verified bugs fixed across the parser,
