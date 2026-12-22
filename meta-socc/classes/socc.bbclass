@@ -1,41 +1,48 @@
 # socc.bbclass — SoC-Consistency hardware constraint gate
 #
-# Add to your machine recipe or BSP layer with:
+# Inherit it in the recipe that builds the device tree, i.e. in a .bbappend of your
+# kernel (recipes-kernel/linux/linux-%.bbappend) or U-Boot recipe:
 #   inherit socc
 #
-# Required variables (set in your machine.conf or local.conf):
-#   SOCC_DTS_FILE     — path to the board DTS, relative to ${TOPDIR}
-#                       e.g. "${TOPDIR}/../sources/meta-bsp/recipes-bsp/u-boot/files/board.dts"
+# Required variable:
+#   SOCC_DTS_FILE     — path to the board DTS, e.g.
+#                       "${S}/arch/arm64/boot/dts/rockchip/my-board.dts"
 #
 # Optional variables:
-#   SOCC_SOC          — force SoC name (default: auto-detect from DTS filename)
-#   SOCC_SEVERITY     — minimum severity to fail: "info"|"warning"|"error"|"fatal"
-#                       (default: "error")
+#   SOCC_SOC          — force SoC name (default: auto-detect from the device tree)
+#   SOCC_SEVERITY     — minimum severity to fail: "warning"|"error" (default: "error")
+#   SOCC_PREPROCESS   — "1" (default) runs the C preprocessor first, which a raw
+#                       .dts with #include and macros needs; "0" for a finished one
+#   SOCC_INCLUDE_DIRS — directories for #include besides that of the DTS
+#                       (default: those of the kernel tree in ${S})
 #   SOCC_EXTRA_ARGS   — extra arguments forwarded to `socc check`
 #   SOCC_SKIP         — set to "1" to skip the check (not recommended in CI)
 #
 # Behaviour:
 #   A new task `do_socc_check` is injected BEFORE `do_configure`.
 #   If violations are found at or above SOCC_SEVERITY, BitBake reports
-#   a fatal error with the full socc output and halts the build.
+#   a fatal error with the full socc output and halts the build.  The build also
+#   stops if the file cannot be checked at all.
 #
 # SPDX-License-Identifier: MIT
 
-SOCC_DTS_FILE    ??= ""
-SOCC_SOC         ??= "auto"
-SOCC_SEVERITY    ??= "error"
-SOCC_EXTRA_ARGS  ??= ""
-SOCC_SKIP        ??= "0"
+SOCC_DTS_FILE     ??= ""
+SOCC_SOC          ??= "auto"
+SOCC_SEVERITY     ??= "error"
+SOCC_PREPROCESS   ??= "1"
+SOCC_INCLUDE_DIRS ??= "${S}/include ${S}/scripts/dtc/include-prefixes"
+SOCC_EXTRA_ARGS   ??= ""
+SOCC_SKIP         ??= "0"
 
-# Locate the socc executable (must be available on the build host PATH)
-SOCC_BIN = "${@bb.utils.which(d.getVar('PATH'), 'socc') or 'socc'}"
+# BitBake hides programs of the build host, so take the one this layer builds
+DEPENDS:append = " socc-native"
+SOCC_BIN ??= "${STAGING_BINDIR_NATIVE}/socc"
 
 python do_socc_check() {
-    import subprocess
     import os
+    import subprocess
 
-    skip = d.getVar('SOCC_SKIP')
-    if skip == "1":
+    if d.getVar('SOCC_SKIP') == "1":
         bb.warn("meta-socc: SOCC_SKIP=1, skipping hardware constraint check!")
         return
 
@@ -44,41 +51,35 @@ python do_socc_check() {
         bb.warn("meta-socc: SOCC_DTS_FILE not set — cannot run hardware check. "
                 "Set SOCC_DTS_FILE to the path of your board .dts file.")
         return
-
     if not os.path.exists(dts_file):
-        bb.warn("meta-socc: DTS file not found: %s — skipping check." % dts_file)
-        return
+        bb.fatal("meta-socc: DTS file not found: %s" % dts_file)
 
-    soc       = d.getVar('SOCC_SOC')
-    severity  = d.getVar('SOCC_SEVERITY')
-    extra     = d.getVar('SOCC_EXTRA_ARGS')
-    socc_bin  = d.getVar('SOCC_BIN')
+    severity = d.getVar('SOCC_SEVERITY')
+    if severity not in ("warning", "error"):
+        bb.fatal("meta-socc: SOCC_SEVERITY must be \"warning\" or \"error\", not \"%s\"" % severity)
 
-    cmd = [socc_bin, "check", dts_file,
-           "--soc", soc,
+    cmd = [d.getVar('SOCC_BIN'), "check", dts_file,
+           "--soc", d.getVar('SOCC_SOC'),
            "--min-severity", severity,
-           "--no-color"]
-    if extra:
-        cmd += extra.split()
+           "--no-cache", "--no-color"]
+    if severity == "warning":
+        cmd.append("--strict")  # without it only errors give an exit code
+    if d.getVar('SOCC_PREPROCESS') == "1":
+        cmd.append("--preprocess")
+        for directory in (d.getVar('SOCC_INCLUDE_DIRS') or "").split():
+            if os.path.isdir(directory):
+                cmd += ["--include", directory]
+    cmd += (d.getVar('SOCC_EXTRA_ARGS') or "").split()
 
     bb.note("meta-socc: Running hardware constraint check: %s" % " ".join(cmd))
-
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     except FileNotFoundError:
-        bb.warn("meta-socc: 'socc' not found on PATH. "
-                "Install with: pip install soc-consistency")
-        return
+        bb.fatal("meta-socc: %s not found; is socc-native built?" % cmd[0])
     except subprocess.TimeoutExpired:
-        bb.warn("meta-socc: socc check timed out after 120s.")
-        return
+        bb.fatal("meta-socc: socc check timed out after 120s.")
 
-    if result.returncode != 0:
+    if result.returncode in (2, 3) and result.stdout.strip():
         bb.fatal(
             "\n"
             "╔══════════════════════════════════════════════════════════════╗\n"
@@ -91,12 +92,25 @@ python do_socc_check() {
             "       DTS: %s\n"
             % (result.stdout + result.stderr, dts_file)
         )
-    else:
-        bb.note("meta-socc: Hardware constraint check PASSED. Build continues.")
-        if result.stdout.strip():
-            bb.note("meta-socc output:\n%s" % result.stdout)
+    elif result.returncode != 0:
+        bb.fatal("meta-socc: %s could not be checked (exit code %d):\n%s"
+                 % (dts_file, result.returncode, result.stderr or result.stdout))
+    bb.note("meta-socc: Hardware constraint check PASSED. Build continues.")
+    if result.stdout.strip():
+        bb.note("meta-socc output:\n%s" % result.stdout)
 }
 
-addtask do_socc_check before do_configure after do_fetch
-do_socc_check[nostamp] = "1"
+# After do_patch, as the DTS may come with the kernel source or a patch, and after the
+# task that installs socc-native for this recipe.
+addtask do_socc_check after do_patch do_prepare_recipe_sysroot before do_configure
+# A changed DTS runs the task again.  With [nostamp] do_configure and everything after it
+# would run in every build.
+do_socc_check[file-checksums] += "${@socc_checksum_file(d)}"
 do_socc_check[doc] = "Run SoC-Consistency hardware constraint validation on the board DTS"
+
+def socc_checksum_file(d):
+    """The DTS, unless it comes with the source that do_unpack already tracks."""
+    path = d.getVar('SOCC_DTS_FILE') or ""
+    if not path or path.startswith(d.getVar('TMPDIR')):
+        return ""
+    return "%s:%s" % (path, os.path.exists(path))

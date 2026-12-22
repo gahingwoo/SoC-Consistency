@@ -32,23 +32,26 @@ ERROR: meta-socc hardware constraint check failed.
 bitbake-layers add-layer /path/to/meta-socc
 ```
 
-### 2. Configure your machine
+### 2. Inherit the class where the device tree is built
 
-Add to `conf/local.conf` (or your machine `.conf`):
+In a `.bbappend` for your kernel (or U-Boot) recipe, e.g.
+`recipes-kernel/linux/linux-yocto_%.bbappend`:
 
 ```bitbake
-# Path to the board DTS file (required)
-SOCC_DTS_FILE = "${TOPDIR}/../sources/meta-bsp/files/my-board.dts"
+inherit socc
 
-# SoC name — "auto" detects from filename (optional)
+# Path to the board DTS file (required); it may come with the kernel source
+SOCC_DTS_FILE = "${S}/arch/arm64/boot/dts/rockchip/my-board.dts"
+
+# SoC name — "auto" detects it from the device tree (optional)
 SOCC_SOC = "rk3588"
 
-# Minimum severity to fail the build: "warning" | "error" | "fatal"
+# Minimum severity to fail the build: "warning" | "error"
 SOCC_SEVERITY = "error"
-
-# Inherit the class in your image or BSP recipe
-inherit socc
 ```
+
+`inherit` does not work in `conf/local.conf`.  Do not use `INHERIT += "socc"` there:
+the check would run for every recipe.
 
 ### 3. Build as usual
 
@@ -58,7 +61,7 @@ bitbake core-image-minimal
 
 If the DTS passes all checks, `do_socc_check` completes silently and the
 build proceeds.  If violations are found, the build is aborted with a
-detailed report.
+detailed report.  It also stops if the DTS does not exist or cannot be read.
 
 ## Configuration Variables
 
@@ -66,7 +69,9 @@ detailed report.
 |------------------|----------|-------------|
 | `SOCC_DTS_FILE`  | *(none)* | **Required.** Path to the board `.dts` file |
 | `SOCC_SOC`       | `auto`   | SoC name (`rk3588`, `imx8mp`, etc.) or `auto` |
-| `SOCC_SEVERITY`  | `error`  | Minimum severity that fails the build |
+| `SOCC_SEVERITY`  | `error`  | Minimum severity that fails the build, `error` or `warning` |
+| `SOCC_PREPROCESS`| `1`      | Run the C preprocessor first, as `#include` and macros need it |
+| `SOCC_INCLUDE_DIRS` | kernel tree in `${S}` | Directories for `#include`, separated by spaces |
 | `SOCC_EXTRA_ARGS`| *(none)* | Extra flags forwarded to `socc check` |
 | `SOCC_SKIP`      | `0`      | Set to `1` to skip the check (NOT recommended) |
 
@@ -83,20 +88,22 @@ detailed report.
 
 ## Requirements
 
-- **socc** must be installed on the build host:
-  ```bash
-  pip install soc-consistency
-  ```
-  Or use the included recipe to build it as a `native` package:
-  ```bash
-  bitbake socc-native
-  ```
+None on the build host: the class builds `socc-native` from the release on PyPI and uses
+that.  `python3-click` and `python3-pyyaml` come from openembedded-core; on 4.2
+(Mickledore) `python3-click` is in the `meta-python` layer.
+
+To use another version, rename `recipes-core/socc/socc_<version>.bb` and set the sha256 of
+its `.tar.gz` from <https://pypi.org/project/soc-consistency/#files>.
 
 ## Compatibility
 
 | Yocto Release | Codename    | Status  |
 |---------------|-------------|---------|
-| 5.0           | Scarthgap   | ✅ Tested |
-| 4.3           | Nanbield    | ✅ Tested |
-| 4.2           | Mickledore  | ✅ Tested |
+| 6.0           | Wrynose     | Layer, recipe and class parse with BitBake 2.18 |
+| 5.2           | Walnascar   | Layer, recipe and class parse with BitBake 2.12 |
+| 5.0           | Scarthgap   | Layer, recipe and class parse with BitBake 2.8 |
+| 5.3, 5.1, 4.3, 4.2 | Whinlatter, Styhead, Nanbield, Mickledore | Listed in `layer.conf`, not tried |
 | < 4.2         | —           | Not officially supported |
+
+No release has been tested with a complete build.  The check itself runs in the tests of
+this repository, without BitBake.
