@@ -123,7 +123,10 @@ def _is_bus_master(compat: str) -> bool:
     rk3576.dtsi has "rockchip,rk3576-npu-grf", "syscon" register files and a
     virtual "rockchip,display-subsystem", whose names contain "npu" and "isp".
     """
-    return "syscon" not in compat and "display-subsystem" not in compat
+    if "syscon" in compat or "display-subsystem" in compat:
+        return False
+    # rk3568.dtsi: "rockchip,rk3568-pcie3-phy" is the PHY of a counted port
+    return not any(c.endswith("-phy") for c in compat.split())
 
 
 # ── BW-101 ────────────────────────────────────────────────────────────────────

@@ -18,7 +18,8 @@ import re
 from typing import List
 
 from socc.model import SoC, Violation
-from socc.rules.base import BaseRule, CheckContext
+from socc.model.soc import _flatten
+from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 # Matches the hex suffix in a node name like "i2c@fe2b0000" or "spi@0,fe610000"
 # We take only the LAST hex segment (after the final comma or the @).
@@ -95,6 +96,9 @@ class RegNameMismatchRule(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
+        if model.nodes:
+            return self._check_tree(model)
+
         for dev_name, dev_node in model.devices.items():
             name_addr = _addr_from_name(dev_name)
             if name_addr is None:
@@ -132,6 +136,98 @@ class RegNameMismatchRule(BaseRule):
                 ))
 
         return violations
+
+
+    def _check_tree(self, model: SoC) -> List[Violation]:
+        """Decode reg with the cell sizes of the parent.
+
+        Basis: rk3399-base.dtsi, cpu@100 with ``reg = <0x0 0x100>`` under
+        ``#address-cells = <2>``, and rk356x-base.dtsi, video-codec@fdea0400
+        whose window <0xfdea0000 0x800> contains the unit address.
+        """
+        violations: List[Violation] = []
+        for node in model.nodes.values():
+            regions = reg_regions(node)
+            unit = node.name.partition("@")[2]
+            if not model.is_enabled(node):
+                continue
+            if not regions or not re.fullmatch(r"[0-9a-fA-F]+(,[0-9a-fA-F]+)*", unit):
+                continue
+            last = unit.split(",")[-1]
+            wanted = int(last, 16)
+            if last.isdigit() and any(start == int(last) for start, _ in regions):
+                # Same number written in decimal: `power-domain@RK3588_PD_GPU`
+                # in rk3588-base.dtsi expands to a decimal unit address.
+                continue
+            if any(
+                start <= address < start + max(size, 1)
+                for start, size in regions
+                for address in {wanted, (start >> 32 << 32) | wanted}
+            ):
+                continue
+            actual = regions[0][0]
+            if _has_other_convention(node, unit, wanted, regions):
+                continue
+            violations.append(self._create_violation(
+                message=(
+                    f"Node is named {node.name!r} (address 0x{wanted:08x}) but its reg "
+                    f"property declares base address 0x{actual:08x}."
+                ),
+                impact="One of the two addresses is wrong; Linux uses the one in reg.",
+                suggestion=(
+                    f"Rename the node to {node.name.split('@')[0]}@{actual:x}, or correct reg."
+                ),
+                location=node.path,
+                affected_nodes=[node.name],
+            ))
+        return violations
+
+
+def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
+    """Bindings whose unit address is not simply the first reg address."""
+    if "arm,gic-400" in iter_compatibles(node):
+        # rk3308.dtsi: interrupt-controller@ff580000 names the GIC aperture;
+        # the distributor in reg starts 4 KiB into it.
+        return regions[0][0] == wanted + 0x1000
+    if node.name.startswith("interface@"):
+        # USB interface@N[,config] with reg = <interface configuration>
+        # (rk3399-kobol-helios64.dts: interface@0 has reg = <0 1>)
+        return _flatten(node.properties["reg"])[0] == int(unit.split(",")[0], 16)
+    return False
+
+
+def reg_regions(node) -> list:
+    """Return ``(address, size)`` for each reg entry of *node*.
+
+    Empty if reg cannot be compared with the unit address: no parent, PCI
+    (reg encodes device and function) or unexpanded macros.
+    """
+    parent = node.parent
+    if parent is None or "reg" not in node.properties:
+        return []
+    cells = _flatten(node.properties["reg"])
+    n_addr = _cell_count(parent, "#address-cells", 2)
+    n_size = _cell_count(parent, "#size-cells", 1)
+    if (n_addr not in (1, 2) or parent.properties.get("device_type") == "pci"
+            or not all(type(c) is int for c in cells)):
+        return []
+    step = n_addr + n_size
+
+    def join(part):
+        value = 0
+        for cell in part:
+            value = value << 32 | cell & 0xFFFFFFFF
+        return value
+
+    return [
+        (join(cells[i:i + n_addr]), join(cells[i + n_addr:i + step]))
+        for i in range(0, len(cells) - step + 1, step)
+    ]
+
+
+def _cell_count(node, prop: str, default: int) -> int:
+    value = _flatten(node.properties.get(prop, default))
+    return value[0] if value and type(value[0]) is int else default
 
 
 def register_reg_rules(registry, soc_name: str = "common") -> None:

@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Dict, List, Tuple
 
 from socc.model import SoC, Violation
-from socc.rules.base import BaseRule, CheckContext
+from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 
 # ── Peripheral classification ─────────────────────────────────────────────────
@@ -97,6 +97,30 @@ def _is_bus_child(ir_node) -> bool:
     return False
 
 
+def _pads_need_no_pinctrl(model: SoC, node) -> bool:
+    """True where mainline boards rightly omit pinctrl-0.
+
+    * rk3399-base.dtsi, "rockchip,rk3399-sdhci-5.1": eMMC pads have no mux.
+    * i2c-mux-*: selects between buses with GPIOs, drives no SCL/SDA itself.
+    * the console UART of ``stdout-path`` (rk3562-evb2-v10.dts, uart0;
+      rk3368-px5-evb.dts, uart4): the boot loader already uses these pads.
+    """
+    compatibles = iter_compatibles(node)
+    if any(c == "rockchip,rk3399-sdhci-5.1" or c.startswith("i2c-mux-") for c in compatibles):
+        return True
+    chosen, aliases = model.nodes.get("/chosen"), model.nodes.get("/aliases")
+    if chosen is None:
+        return False
+    console = str(chosen.properties.get("stdout-path", "")).split(":")[0]
+    if console.startswith("serial"):
+        # rk3562.dtsi has no serialN alias; the number is that of the UART
+        alias = aliases.properties.get(console) if aliases is not None else None
+        console = alias or f"&uart{console[6:]}"
+        console = console[0] if isinstance(console, list) else console
+    target = model.nodes.get(console) if str(console).startswith("/") else model.resolve(str(console))
+    return target is not None and target.path == node.path
+
+
 # ── Rule class ────────────────────────────────────────────────────────────────
 
 
@@ -144,6 +168,9 @@ class PIN301PhantomPinmux(BaseRule):
             # path whose ancestors would false-match, e.g. /i2c@X/…/ports)
             bus_type = _classify_bus(ir_node.name, compatible_str)
             if bus_type is None:
+                continue
+
+            if _pads_need_no_pinctrl(model, ir_node):
                 continue
 
             # Bus slaves (e.g. a spi-nor flash under a SPI controller) get
