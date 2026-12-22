@@ -11,21 +11,18 @@ permissions:
 
 jobs:
   pytest:
-    name: pytest (Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
+    name: pytest (Python ${{ matrix.python-version }}, part ${{ matrix.part }})
+    runs-on: ${{ matrix.python-version == '3.8' && 'ubuntu-24.04' || 'ubuntu-26.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         # The declared minimum and the newest version in pyproject.toml.
-        # setup-python has no Python 3.8 build for ubuntu-26.04.  The two
-        # images also cover both dtc output styles: 1.7.0 decompiles string
-        # lists to "a\0b", 1.7.2 to "a", "b".
-        include:
-          - python-version: "3.8"
-            os: ubuntu-24.04
-          - python-version: "3.13"
-            os: ubuntu-26.04
+        # setup-python has no Python 3.8 build for ubuntu-26.04.  The images
+        # have different dtc versions (1.7.0 and 1.7.2).
+        python-version: ["3.8", "3.13"]
+        # Every fourth test file; the files do not depend on each other.
+        part: [0, 1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7
@@ -62,4 +59,4 @@ jobs:
           dtc --version
 
       - name: Run tests
-        run: python -m pytest -ra
+        run: python -m pytest -ra $(ls tests/test_*.py | awk "NR % 4 == ${{ matrix.part }}")

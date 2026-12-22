@@ -19,21 +19,16 @@ from socc.engine import Checker
 from socc.fdt import FdtError, dtb_to_dts
 from socc.model import IRNode, SoC, Violation
 from socc.parser import dts_to_soc, parse_dts
+from socc.rules._mainline import _DATA_FILE
 from socc.rules.base import iter_compatibles
 from socc.suppress import SuppressFilter
 
 # SoCs whose mainline boards socc has been run on, each remaining error looked
 # up in the kernel source.  On others a finding may just as well be a mistake
 # of socc, and a program that shows findings to people should say so.
-TESTED_SOCS = frozenset({
+TESTED_SOCS = frozenset(_DATA_FILE) | {
     "px30", "rk3308", "rk3326", "rk3328", "rk3368", "rk3399", "rk3528", "rk3562", "rk3566",
-    "rk3568", "rk3576", "rk3588",
-    "sun50i-a64", "sun50i-h6", "sun50i-h616", "sun55i-a523", "sun55i-a527", "sun8i-h2-plus",
-    "sun8i-h3",
-    "meson-g12a", "meson-g12b", "meson-gxbb", "meson-gxl", "meson-sm1",
-    "imx8mp",
-    "qcs6490", "sc7180", "sdm845", "sm8250",
-})
+    "rk3568", "rk3576", "rk3588"}
 # Vendor of the root compatible -> how the names of its SoCs start in socc
 _VENDORS = {
     "rockchip": ("rk", "px30"), "allwinner": ("sun",), "amlogic": ("meson", "amlogic"),
