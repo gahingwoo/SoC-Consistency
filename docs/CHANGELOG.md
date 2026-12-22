@@ -5,7 +5,18 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.9.0] — 2026-12-23
+
+`check` finds twice as many mistakes in a test with injected ones, and `analyze` is usable on the trees of
+vendor kernels.
+
+### Upgrade notes
+
+- `check` can report errors on boards that passed, see the new rules below: seven of the
+  1,234 mainline boards get one.
+- `analyze irq`: external chips on one edge-triggered pin (IRQ-C01) are a warning, no longer
+  critical, and do not change the exit code. Some boards do it on purpose, such as
+  `imx8mp-hummingboard-iiot.dts`.
 
 ### Added
 

@@ -1,6 +1,6 @@
 """socc — SoC device-tree consistency checker."""
 
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 from .model import (
     IRNode,

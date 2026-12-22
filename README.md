@@ -543,6 +543,7 @@ else:
 
 | Version | Highlights |
 |---------|-----------|
+| **v1.9.0** | New rules on references between nodes (REF-101 to REF-104, GEN-403, THM-006; PIN-201 for all vendors): `check` finds 77 % of about 3,000 injected mistakes, before 39 %; `analyze memory` / `analyze irq` usable on vendor kernels; `--preprocess` for all commands that read a board |
 | **v1.8.0** | 92 more SoCs (TI, MediaTek, NVIDIA, Raspberry Pi, CIX, Layerscape …); boards of patched and vendor kernels, `--skip-missing`; `--preprocess` for nearly all commands, kernel headers found by themselves; error messages name your own source line; security fix for `--preprocess` |
 | **v1.7.1** | `analyze memory` / `analyze irq` no longer fail on correct boards; every command tested on mainline boards; 24 more SoCs (i.MX 8M/93/95, SM8150–SM8450, SC7280, Allwinner H5/D1, Amlogic A1–T7 …); parser matches `dtc`; `.dtb` files without `dtc`; `socc board`; `fix` never changes voltages |
 | **v1.7.0** | `socc check` verified on every mainline board of the supported Rockchip, Allwinner, Amlogic, i.MX 8M Plus and Qualcomm SoCs with a data file: no errors on the 64 RK3588/RK3576 boards (was 46–91 each); SoC addresses generated from mainline Linux; new rules PD-010/011/012, PIN-203/204, BUS-404; `check --constraints`; pinmap lists the pads a board uses; exit code 1 when a rule crashes |
