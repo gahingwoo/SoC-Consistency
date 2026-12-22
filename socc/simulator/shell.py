@@ -34,6 +34,8 @@ from __future__ import annotations
 import shlex
 from typing import Dict, List, Optional, Set
 
+from socc import dt
+
 try:
     import click
     _HAS_CLICK = True
@@ -84,13 +86,16 @@ class PowerSimulator:
         self.model = model
         self.soc_name = soc_name
 
-        # Initial state: all rails ON, all devices ENABLED
-        self.rail_state: Dict[str, bool] = {
-            name: True for name in model.power_tree.nodes
-        }
+        # Initial state: everything that the device tree enables is ON
+        self.rail_state: Dict[str, bool] = {}
+        for name in model.power_tree.nodes:
+            node = dt.regulator_node(model, name)
+            self.rail_state[name] = node is None or model.is_enabled(node)
+        enabled = {name for name, _ in dt.devices(model)}
         self.device_state: Dict[str, bool] = {
-            name: True for name in model.devices
+            name: name in enabled for name in model.devices
         }
+        self.disabled = set(model.devices) - enabled
         self.clock_state: Dict[str, bool] = {
             name: True for name in model.clock_tree.clocks
         }
@@ -105,21 +110,9 @@ class PowerSimulator:
           'devices' — list of devices now without power
           'clocks'  — list of clocks that stopped
         """
-        # BFS to collect all downstream rails
-        turned_off_rails: List[str] = []
-        queue = [rail]
-        visited: Set[str] = set()
-        while queue:
-            current = queue.pop(0)
-            if current in visited:
-                continue
-            visited.add(current)
-            if current in self.rail_state:
-                self.rail_state[current] = False
-                turned_off_rails.append(current)
-            # add children
-            for child in self.model.power_tree.edges.get(current, []):
-                queue.append(child)
+        turned_off_rails, _ = dt.failed_rails(self.model, [rail])
+        for name in turned_off_rails:
+            self.rail_state[name] = False
 
         # Devices powered by any of the turned-off rails
         off_set = set(turned_off_rails)
@@ -152,7 +145,8 @@ class PowerSimulator:
         self.rail_state[rail] = True
         # Re-enable devices that depend ONLY on now-on rails
         for dev_name, supplies in self.model.device_supplies.items():
-            if all(self.rail_state.get(s, False) for s in supplies):
+            if dev_name not in self.disabled and all(
+                    self.rail_state.get(s, False) for s in supplies):
                 self.device_state[dev_name] = True
         # Re-enable clocks stopped by a previous turn_off whose consumer
         # devices are all powered again (mirror of the _cascade_off rule).
@@ -167,28 +161,12 @@ class PowerSimulator:
 
     def _all_affected_by_off(self, rail: str) -> Dict[str, List[str]]:
         """Preview what would be affected if *rail* were turned off (no state change)."""
-        # Temporary simulation without mutating state
-        temp_rails = dict(self.rail_state)
-        temp_devices = dict(self.device_state)
-        temp_clocks = dict(self.clock_state)
-
-        queue = [rail]
-        visited: Set[str] = set()
-        pred_rails: List[str] = []
-        while queue:
-            current = queue.pop(0)
-            if current in visited:
-                continue
-            visited.add(current)
-            if current in temp_rails:
-                pred_rails.append(current)
-            for child in self.model.power_tree.edges.get(current, []):
-                queue.append(child)
+        pred_rails, _ = dt.failed_rails(self.model, [rail])
 
         off_set = set(pred_rails)
         pred_devices: List[str] = []
         for dev_name, supplies in self.model.device_supplies.items():
-            if any(s in off_set for s in supplies):
+            if dev_name not in self.disabled and any(s in off_set for s in supplies):
                 pred_devices.append(dev_name)
 
         off_dev_set = set(pred_devices)
@@ -213,8 +191,7 @@ class PowerSimulator:
 
         self._print(_bold("\n── Power Rail Status ──────────────────────────"))
         for r in on_rails:
-            reg = self.model.power_tree.nodes[r]
-            v = f"{reg.voltage_min:.1f}–{reg.voltage_max:.1f}V"
+            v = dt.voltage_text(self.model, r)
             self._print(f"  {_ok('ON ')}  {r:<28} {v}")
         for r in off_rails:
             self._print(f"  {_err('OFF')}  {_c(r, 'red')}")
@@ -242,8 +219,7 @@ class PowerSimulator:
                 return
             visited.add(name)
             state = _ok("▶ ON ") if self.rail_state.get(name, True) else _err("■ OFF")
-            reg = self.model.power_tree.nodes.get(name)
-            v = f"{reg.voltage_min:.1f}V" if reg else ""
+            v = dt.voltage_text(self.model, name) if name in self.model.power_tree.nodes else ""
             prefix = "  " * indent + ("└─ " if indent else "")
             self._print(f"  {prefix}{state} {name:<28} {v}")
             for child in self.model.power_tree.edges.get(name, []):
@@ -311,6 +287,11 @@ class PowerSimulator:
             return
         if self.rail_state[rail]:
             self._print(_warn(f"Rail '{rail}' is already ON."))
+            return
+
+        parent = self.model.power_tree.nodes[rail].parent
+        if parent and not self.rail_state.get(parent, True):
+            self._print(_warn(f"Rail '{rail}' has no input: turn on '{parent}' first."))
             return
 
         self._cascade_on(rail)
@@ -401,38 +382,40 @@ class PowerSimulator:
                 print("\nExiting simulator.")
                 break
 
-            raw = raw.strip()
-            if not raw:
-                continue
-
-            try:
-                parts = shlex.split(raw)
-            except ValueError as e:
-                self._print(_err(f"Parse error: {e}"))
-                continue
-
-            cmd = parts[0].lower()
-            args = parts[1:]
-
-            if cmd in {"quit", "exit", "q"}:
+            if not self.do(raw):
                 print("Exiting simulator.")
                 break
-            elif cmd == "help":
-                self._cmd_help()
-            elif cmd == "status":
-                self._show_status()
-            elif cmd == "tree":
-                self._show_tree()
-            elif cmd == "turn_off":
-                self._cmd_turn_off(args)
-            elif cmd == "turn_on":
-                self._cmd_turn_on(args)
-            elif cmd == "affected":
-                self._cmd_affected(args)
-            elif cmd == "check":
-                self._cmd_check()
-            else:
-                self._print(_warn(f"Unknown command: '{cmd}'.  Type 'help' for usage."))
+
+    def do(self, line: str) -> bool:
+        """Run one simulator command; return False if it asks to quit."""
+        try:
+            parts = shlex.split(line)
+        except ValueError as e:
+            self._print(_err(f"Parse error: {e}"))
+            return True
+        if not parts:
+            return True
+
+        cmd, args = parts[0].lower(), parts[1:]
+        if cmd in {"quit", "exit", "q"}:
+            return False
+        if cmd == "help":
+            self._cmd_help()
+        elif cmd == "status":
+            self._show_status()
+        elif cmd == "tree":
+            self._show_tree()
+        elif cmd == "turn_off":
+            self._cmd_turn_off(args)
+        elif cmd == "turn_on":
+            self._cmd_turn_on(args)
+        elif cmd == "affected":
+            self._cmd_affected(args)
+        elif cmd == "check":
+            self._cmd_check()
+        else:
+            self._print(_warn(f"Unknown command: '{cmd}'.  Type 'help' for usage."))
+        return True
 
 
 __all__ = ["PowerSimulator"]

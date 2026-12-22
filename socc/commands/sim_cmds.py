@@ -28,21 +28,19 @@ def sim_group():
 def sim_failure(node_name: str, dts_file: str, soc: Optional[str], color: Optional[bool]):
     """Simulate a hardware failure and compute FMEA blast radius.
 
+    NODE_NAME is a label, node name, path or regulator-name. Exits with 1 for a
+    FATAL or CRITICAL result and if the node does not exist.
+
     \b
     Examples:
         socc sim failure vcc_3v3_sys board.dts
-        socc sim failure /soc/i2c@fe2b0000/pmic@1b board.dts
+        socc sim failure /spi@feb20000/pmic@0 board.dts
     """
     from socc.fmea import simulate_failure, render_fmea_report
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     report = simulate_failure(model, node_name)
     click.echo(render_fmea_report(report, use_color=color))
-    if report.severity in ("FATAL", "CRITICAL"):
+    if report.severity in ("FATAL", "CRITICAL", "NOT_FOUND"):
         raise SystemExit(1)
 
 
@@ -91,7 +89,8 @@ def sim_shell(dts_file: Optional[str], soc: Optional[str], demo: bool):
 
     \b
     Shell commands: status, tree, turn_off <rail>, turn_on <rail>,
-                    check, help, quit
+                    affected <rail>, check, help, quit
+    With IPython installed they are run as sim.do("turn_off <rail>").
     """
     from socc.simulator.shell import PowerSimulator
     if demo:
@@ -101,20 +100,19 @@ def sim_shell(dts_file: Optional[str], soc: Optional[str], demo: bool):
         if not dts_file:
             click.echo("Error: specify a DTS file or use --demo", err=True)
             raise SystemExit(1)
-        soc_name = soc if (soc and soc != "auto") else auto_detect_soc(Path(dts_file).name)
-        try:
-            model = parse_dts_cached(dts_file, soc_name)
-        except Exception as e:
-            click.echo(f"Error: {e}", err=True)
-            raise SystemExit(1)
+        model = load_model(dts_file, soc)
+        soc_name = model.name
 
     banner = (
         f"\n[socc shell] SoC model loaded: {soc_name!r}\n"
         "  model   → full SoC model        power   → power tree\n"
         "  clock   → clock tree            devices → IRNode dict\n"
         "  pins    → pinmux_config dict    check() → re-run rules\n"
+        "  sim.do('turn_off <rail>')       → simulator command, see sim.do('help')\n"
         "\nType quit() or Ctrl-D to exit.\n"
     )
+
+    simulator = PowerSimulator(model, soc_name)
 
     # Try IPython first; fall back to PowerSimulator REPL
     try:
@@ -126,6 +124,7 @@ def sim_shell(dts_file: Optional[str], soc: Optional[str], demo: bool):
             "clock":   model.clock_tree,
             "devices": model.devices,
             "pins":    model.pinmux_config,
+            "sim":     SimpleNamespace(do=lambda line: simulator.do(line) and None),
             "check":   lambda: Checker(build_registry()).check(model, soc_name),
         }
         IPython.start_ipython(argv=[], user_ns=ns, banner1=banner, display_banner=True)
@@ -134,7 +133,7 @@ def sim_shell(dts_file: Optional[str], soc: Optional[str], demo: bool):
         click.echo(click.style(
             "[INFO] Install IPython for an enhanced shell: pip install ipython",
             fg="cyan"))
-        PowerSimulator(model, soc_name).run()
+        simulator.run()
 
 
 # ── sim live-check ────────────────────────────────────────────────────────────
