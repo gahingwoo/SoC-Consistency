@@ -22,6 +22,7 @@ from typing import Iterator, List, Optional, Tuple
 from socc.model import IRNode, SoC, Violation
 from socc.model.soc import _flatten
 from socc.rules._mainline import mainline_data
+from socc.rules._vendor_tree import is_like_mainline
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 from socc.rules.common._classifiers import (
     compat_str as _compat_str,
@@ -77,10 +78,13 @@ def _is_covered(node: IRNode) -> bool:
 def unprotected_masters(model: SoC, soc_name: str) -> List[IRNode]:
     """Devices that should be behind an IOMMU of this SoC but are not.
 
-    Shared by DMA-001 and SEC-201.  Without data for the SoC the devices are
-    recognised by their compatible.
+    Shared by DMA-001 and SEC-201.  Without `iommu_masters` for the SoC the devices are
+    recognised by their compatible, but not on a SoC that mainline data does not cover
+    or in a vendor tree: many masters have no IOMMU by design (gpu@53100000 in NXP's
+    imx8qm.dtsi, usb@200000 behind the PCIe of the BCM2712).
     """
-    if model.is_partial:
+    if model.is_partial or not (
+            model.is_built_on("rockchip") or is_like_mainline(model, soc_name)):
         return []
     if "iommu_masters" in mainline_data(soc_name):
         return list(detached_masters(model, soc_name))

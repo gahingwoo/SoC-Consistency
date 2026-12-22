@@ -14,10 +14,11 @@ THM-005  On-die zone has a passive trip but nothing to cool with
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from socc.model import SoC, ThermalTrip, ThermalZone, Violation
 from socc.rules._mainline import mainline_data
+from socc.rules._vendor_tree import is_like_mainline
 from socc.rules._scmi import SENSOR, is_scmi_protocol
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
@@ -66,15 +67,15 @@ _TJ_MAX_MC: Dict[str, int] = {
 }
 
 
-def _tj_max(soc_name: str) -> int:
-    """Return the Tj_MAX (millicelsius) for *soc_name*, defaulting to 125 °C."""
+def _tj_max(soc_name: str, default: Optional[int] = _TJ_MAX_MC["_default"]) -> Optional[int]:
+    """Return the Tj_MAX (millicelsius) for *soc_name*, else *default*."""
     # Try exact match, then prefix match
     if soc_name in _TJ_MAX_MC:
         return _TJ_MAX_MC[soc_name]
     for key, val in _TJ_MAX_MC.items():
         if key != "_default" and soc_name.startswith(key):
             return val
-    return _TJ_MAX_MC["_default"]
+    return default
 
 
 def _sensors(model: SoC, zone_name: str) -> list:
@@ -152,6 +153,17 @@ def uncooled_trips(model: SoC, data: Dict[str, Any]) -> Dict[str, List[str]]:
     return trips
 
 
+def _another_zone_protects(model: SoC, data: Dict[str, Any], trip_type: str) -> bool:
+    """True if some on-die zone has a critical trip or a cooled passive one.
+
+    Used where mainline does not tell which zones the SoC .dtsi leaves without: there a
+    sensor of a secondary block, such as aoss0-thermal in sm8550.dtsi or fman-thermal in
+    fsl-ls1043a.dtsi, is a choice of the SoC if the CPU zone does the job.
+    """
+    return any(trip.trip_type == trip_type and (trip_type == "critical" or zone.cooling_devices)
+               for zone, trip in on_die_trips(model, data))
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -161,7 +173,8 @@ class THM001CriticalTripOverTjMax(BaseRule):
     The limit is the highest trip that any mainline board of the SoC uses for an
     on-die sensor (`max_trip` in the data file), e.g. 110 °C critical in
     sun50i-h616.dtsi and 115 °C in sun50i-h6.dtsi.  SoCs without that value are
-    compared with the Tj_MAX table above.
+    compared with the Tj_MAX table above; a SoC that is not in it has no known limit
+    (the 125 °C critical trip of mt7986a.dtsi is what its maker chose).
     """
 
     code = "THM-001"
@@ -198,6 +211,8 @@ class THM001CriticalTripOverTjMax(BaseRule):
                     ))
             return violations
 
+        if model.nodes and _tj_max(context.soc_name, None) is None:
+            return violations
         tj_max = _tj_max(context.soc_name)
 
         for zone, trip in on_die_trips(model, data):
@@ -252,12 +267,12 @@ class THM002MissingCriticalTrip(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
         data = mainline_data(context.soc_name)
-        # what THM-001 accepts
-        highest = data.get("max_trip", {}).get("millicelsius", _tj_max(context.soc_name) - 10_000)
+        designed = (not is_like_mainline(model, context.soc_name)
+                    and _another_zone_protects(model, data, "critical"))
         for zone_name, zone in model.thermal_zones.items():
             if not zone.trips:
                 continue  # empty zone — THM-003 may catch it
-            if zone_name in data.get("zones_without_critical", ()):
+            if zone_name in data.get("zones_without_critical", ()) or designed:
                 continue
             if model.is_partial and not zone.has_sensor:
                 continue
@@ -276,9 +291,9 @@ class THM002MissingCriticalTrip(BaseRule):
                     ),
                     suggestion=(
                         "Add a critical trip point below the junction limit in the "
-                        "datasheet, e.g.:\n"
+                        "datasheet:\n"
                         "  cpu_crit: cpu_crit {\n"
-                        f"      temperature = <{highest}>;\n"
+                        "      temperature = <...>;  // millidegrees Celsius\n"
                         "      hysteresis = <0>;\n"
                         "      type = \"critical\";\n"
                         "  };"
@@ -365,11 +380,8 @@ class THM004MissingThermalSensor(BaseRule):
                         "will never fire."
                     ),
                     suggestion=(
-                        "Add a thermal-sensors property pointing to the SoC's "
-                        "temperature sensor, e.g.:\n"
-                        f"  &{zone_name} {{\n"
-                        "      thermal-sensors = <&tsadc 0>;\n"
-                        "  }};"
+                        "Name the sensor that the zone reads:\n"
+                        "  thermal-sensors = <&label_of_the_sensor channel>;"
                     ),
                     location=f"/thermal-zones/{zone_name}",
                     affected_nodes=[zone_name],
@@ -410,6 +422,9 @@ class THM005MissingCoolingDevice(BaseRule):
             return violations  # cooling-maps may be in the base tree
         data = mainline_data(context.soc_name)
         known = data.get("zones_without_cooling", {})
+        if (not is_like_mainline(model, context.soc_name)
+                and _another_zone_protects(model, data, "passive")):
+            return violations
         for zone_name, trips in uncooled_trips(model, data).items():
             if not set(trips) <= set(known.get(zone_name, ())):
                 violations.append(self._create_violation(
@@ -418,17 +433,16 @@ class THM005MissingCoolingDevice(BaseRule):
                         "no cooling-device bindings in cooling-maps."
                     ),
                     impact=(
-                        "Passive throttling will never activate — the zone "
-                        "reaches critical temperature with no intermediate "
-                        "cooling step."
+                        "Nothing is throttled at the passive trip; the zone may go on "
+                        "heating up to its critical trip."
                     ),
                     suggestion=(
-                        "Add a cooling-maps section that maps the passive trip "
-                        "to a DVFS CPU/GPU node, e.g.:\n"
+                        "Map the passive trip to a device that can slow down or cool, "
+                        "such as the CPUs, the GPU or a fan:\n"
                         "  cooling-maps {\n"
                         "      map0 {\n"
-                        "          trip = <&cpu_alert0>;\n"
-                        "          cooling-device = <&cpu0 THERMAL_NO_LIMIT 4>;\n"
+                        "          trip = <&label_of_the_trip>;\n"
+                        "          cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;\n"
                         "      };\n"
                         "  };"
                     ),

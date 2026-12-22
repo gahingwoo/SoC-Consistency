@@ -12,6 +12,7 @@ from typing import List
 
 from socc.model import SoC, Violation
 
+from .._vendor_tree import is_vendor_tree
 from ..base import BaseRule, CheckContext
 
 
@@ -78,8 +79,8 @@ class ML002MissingVDDAO(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        if not model.power_tree.nodes or model.is_partial:
-            return violations
+        if not model.power_tree.nodes or model.is_partial or is_vendor_tree(model):
+            return violations  # Amlogic's kernel boards do not describe the rail (kvim4.dts)
 
         # A compiled DTB has no labels; meson-g12b-odroid-go-ultra.dts names
         # DCDC_REG4 of its PMIC "vddao_3v3" in regulator-name only.

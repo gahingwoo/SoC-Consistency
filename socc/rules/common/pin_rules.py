@@ -23,7 +23,7 @@ from typing import Dict, Iterator, List, Tuple
 
 from socc.model import SoC, IRNode, Violation
 from socc.rules._mainline import mainline_data
-from socc.rules._vendor_tree import is_vendor_tree
+from socc.rules._vendor_tree import is_like_mainline
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -296,9 +296,8 @@ class PIN301PhantomPinmux(BaseRule):
         violations: List[Violation] = []
         if model.is_partial:
             return violations  # pinctrl-0 may be set in the base tree
-        data = mainline_data(context.soc_name)
-        without_pins = data.get("uarts_without_pins", ())
-        comparable = (data or model.is_built_on("rockchip")) and not is_vendor_tree(model)
+        without_pins = mainline_data(context.soc_name).get("uarts_without_pins", ())
+        comparable = is_like_mainline(model, context.soc_name)
 
         for node_name, ir_node in model.devices.items():
             props = ir_node.properties
@@ -335,7 +334,7 @@ class PIN301PhantomPinmux(BaseRule):
             if _is_bus_child(ir_node):
                 continue
 
-            if model.nodes and not comparable and not _tree_routes_pads(
+            if not comparable and not _tree_routes_pads(
                     model, model.nodes.get(ir_node.path, ir_node)):
                 continue
 

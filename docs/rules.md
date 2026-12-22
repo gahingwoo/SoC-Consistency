@@ -11,6 +11,24 @@ socc ships two categories of rules:
 Run `socc rules` to list all active registry rules with their current
 descriptions.
 
+### Boards that are not in mainline
+
+Several rules compare a board with the mainline boards of its SoC.  A vendor kernel
+(BSP) has its own `.dtsi`, bindings and drivers, so there the comparison says nothing.
+socc recognises such a tree by at least six compatible strings of SoC blocks that no
+mainline board uses (`socc/rules/_vendor_tree.py`), and does the same for a SoC that it
+has no data for.  In such a tree
+
+- COMP-101, SEC-202, PD-005, GEN-401, ML-002 and, on Rockchip, BUS-404 do not apply;
+- PIN-301, THM-002 and THM-005 compare the board with itself: is every other bus of
+  this kind given pins, does any zone have a critical trip or a cooling device;
+- PD-011 reports a supply only if its whole range is outside that of mainline, and
+  PIN-201 and PIN-203 accept parts of which one is fitted (two touch controllers on
+  one bus with the same interrupt and reset line).
+
+`socc check --skip-missing` reads a board whose tree lacks labels, files or macros.  Its
+report begins with SE-002, which lists them.
+
 ---
 
 ## Quick Reference — Registry Rules
@@ -25,7 +43,7 @@ descriptions.
 | PD-003     | E   | Power       | Circular dependency in regulator supply chain             |
 | PD-004     | W   | Power       | Regulator output voltage outside allowed range            |
 | PD-005     | W   | Power       | Regulator feeds more nodes than on any mainline board     |
-| PD-006     | I   | Power       | Regulator defined but not consumed by any device          |
+| PD-006     | I   | Power       | Rail without a user that Linux switches off, or that is named after a peripheral |
 | PD-007     | W   | Power       | IO rail fed by a core rail, or core rail without input    |
 | PD-008     | W   | Power       | PMIC channel current over-committed                       |
 | PD-009     | E   | Power       | `power-domain-names` and `power-domains` differ in length |
@@ -34,8 +52,8 @@ descriptions.
 | CK-103     | W   | Clock       | Clock frequency outside SoC specification                 |
 | CK-104     | I   | Clock       | Clock provider has no consumers                           |
 | CK-105     | E   | Clock       | Clock divider value is invalid                            |
-| CK-106     | W   | Clock       | Multiple consumers contend on the same clock source       |
-| CK-107     | W   | Clock       | Rate-critical device without `assigned-clock-rates`       |
+| CK-106     | W   | Clock       | Two devices assign different rates to one clock           |
+| CK-107     | W   | Clock       | Device without any clock, or `assigned-clocks` without rates |
 | PIN-201    | E   | GPIO        | GPIO pin claimed by more than one device                  |
 | PIN-202    | E   | GPIO        | GPIO voltage domain mismatch                              |
 | PIN-203    | E   | GPIO        | Pad selected by two enabled devices (Rockchip)            |
@@ -56,14 +74,14 @@ descriptions.
 | THM-003    | W   | Thermal     | Passive zone not polled, sensor has no interrupt          |
 | THM-004    | E   | Thermal     | Thermal zone without `thermal-sensors`                    |
 | BW-101     | W   | Bandwidth   | Sum of high-BW peripheral budgets saturates DDR           |
-| BW-102     | I   | Bandwidth   | High-BW peripheral enabled without QoS configuration      |
+| BW-102     | I   | Bandwidth   | No node for DRAM frequency or bus priorities              |
 | SEC-201    | E   | Security    | DMA master may access secure memory carveout              |
 | SEC-202    | W   | Security    | Security block enabled that mainline reserves             |
 | SEC-203    | I   | Security    | Debug/trace components enabled (one finding per board)    |
 | NET-601    | E   | Netlist     | DTS pinmux assignment differs from EDA netlist            |
 | NET-602    | W   | Netlist     | Netlist pin has no matching DTS pinctrl entry             |
 | COMP-101   | W   | Compat      | Deprecated vendor BSP compatible string                   |
-| GEN-401    | I   | General     | Node defined but never referenced                         |
+| GEN-401    | I   | General     | Device node without registers or any reference            |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
 | PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
 | AW-001     | E   | Allwinner   | AXP PMIC supply missing                                   |
@@ -371,11 +389,10 @@ of the connected peripheral.
 
 A bus controller (I2C, SPI, UART, PWM, CAN, SD/MMC) is enabled
 (`status = "okay"`) but has no `pinctrl-0` binding.  The driver probes
-and creates the `/dev` entry, but the pads remain in GPIO state — the
-peripheral is electrically disconnected.
+and creates the `/dev` entry, but reaches its devices only if the boot loader has
+set up the pads.
 
-Not reported: nodes without `compatible`, `i2c-gpio` buses (the GPIOs select the
-pads), controllers inside a PMIC on SPMI, the eMMC of a Rockchip SoC
+Not reported: nodes without `compatible` or registers (`i2c-gpio`, `spi-gpio`), controllers inside a PMIC on SPMI, the eMMC of a Rockchip SoC
 (`non-removable`; the boot loader has used its pads), and UARTs that no mainline board of
 the SoC gives pins (`uarts_without_pins`, generated from mainline): the boot
 loader has already set up the pads of these consoles.

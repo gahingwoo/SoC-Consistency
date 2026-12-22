@@ -37,7 +37,7 @@ def vendor_blocks(vendor="rockchip"):
     return "/ { " + "".join(
         'v%d@%x { compatible = "%s,vendor-block-%d"; reg = <0x%x 0x100>; }; ' % (
             i, 0xE0000000 + i * 0x10000, vendor, i, 0xE0000000 + i * 0x10000)
-        for i in range(4)) + "};\n"
+        for i in range(6)) + "};\n"
 
 
 # ── the source tree lacks something ──────────────────────────────────────────
@@ -246,3 +246,205 @@ def test_wrong_unit_address(body, name):
 def test_missing_cell_sizes_are_named():
     found = check("/ { sfc { flash@0 { reg = <0>; }; }; };")["findings"]
     assert "'sfc' has no #address-cells and #size-cells" in found[0]["message"]
+
+
+# ── rules that compare with mainline, on trees that are not from there ───────
+
+def found(body, soc, severity=("error", "warning")):
+    return [c for c in codes(check(body, soc)) if c not in ("SE-002",)
+            and any(f["code"] == c and f["severity"] in severity for f in check(body, soc)["findings"])]
+
+
+THERMAL = """/ { ts: sensor@100 { reg = <0x100 4>; #thermal-sensor-cells = <1>; };
+fan: fan { compatible = "a,fan"; #cooling-cells = <2>; };
+thermal-zones { cpu-thermal { thermal-sensors = <&ts 0>; trips {
+    c0: c0 { type = "passive"; temperature = <95000>; }; c1 { type = "critical"; temperature = <125000>; }; };
+    %s };
+  nss-thermal { thermal-sensors = <&ts 1>; trips { t0 { type = "passive"; temperature = <95000>; }; }; }; }; };"""
+COOLED = "cooling-maps { map0 { trip = <&c0>; cooling-device = <&fan 0 1>; }; };"
+
+
+def test_thermal_zones_of_an_unknown_soc():
+    # 125 degrees in mt7986a.dtsi and ipq6018.dtsi: no limit of these SoCs is known
+    assert found(THERMAL % COOLED, "mediatek,mt7986a") == []
+    # nothing cools any zone, or none has a critical trip
+    assert found(THERMAL % "", "mediatek,mt7986a") == ["THM-005"] * 2
+    assert "THM-002" in found((THERMAL % COOLED).replace('"critical"', '"passive"'), "mediatek,mt7986a")
+    # with data for the SoC each zone counts
+    assert {"THM-001", "THM-002", "THM-005"} <= set(found(THERMAL % COOLED, "allwinner,sun50i-a64"))
+
+
+@pytest.mark.parametrize("body,soc,code", [
+    # rng@fe378000 of rk3588s.dtsi has another binding in Rockchip's kernel
+    ('/ { crypto@fe370000 { compatible = "rockchip,rk3588-crypto"; reg = <0xfe370000 0x100>; }; };',
+     "rockchip,rk3588", "SEC-202"),
+    ('/ { r@1000 { compatible = "rockchip,rga2"; reg = <0x1000 0x100>; }; };', "rockchip,rk3568", "COMP-101"),
+    # icm_acc@68 and icm_gyro@68, rk3576-evb1-v10.dtsi: one chip, two drivers
+    ("/ { i2c@1000 { #address-cells = <1>; #size-cells = <0>; a@68 { reg = <0x68>; }; b@68 { reg = <0x68>; }; }; };",
+     "rockchip,rk3576", "BUS-404"),
+    # px30-evb-ddr3-v10.dtsi allows 0.85 V, mainline boards start at 0.95 V
+    ('/ { cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { device_type = "cpu"; reg = <0>; '
+     'compatible = "arm,cortex-a35"; cpu-supply = <&v>; }; }; v: v { regulator-name = "vdd_arm"; '
+     "regulator-min-microvolt = <850000>; regulator-max-microvolt = <1350000>; }; };", "rockchip,px30", "PD-011"),
+    # kvim4.dts of Khadas
+    ('/ { r { compatible = "regulator-fixed"; regulator-name = "5v"; }; };', "amlogic,meson-g12b", "ML-002"),
+])
+def test_vendor_tree_is_not_compared_with_mainline(body, soc, code):
+    assert code in found(body, soc)
+    assert code not in found(vendor_blocks() + body, soc)
+
+
+def test_vendor_tree_with_a_voltage_no_board_uses():
+    body = ('/ { cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { device_type = "cpu"; reg = <0>; '
+            'compatible = "arm,cortex-a35"; cpu-supply = <&v>; }; }; v: v { regulator-name = "vdd_arm"; '
+            "regulator-min-microvolt = <3300000>; regulator-max-microvolt = <3300000>; }; };")
+    assert "PD-011" in found(vendor_blocks() + body, "rockchip,px30")
+
+
+# rk3576-evb1-v10.dtsi: two touch controllers for one connector
+TOUCH = """/ { gpio0: gpio@100 { compatible = "rockchip,gpio-bank"; reg = <0x100 1>; #gpio-cells = <2>; };
+pinctrl { g: g { rockchip,pins = <0 21 0 &n>, <0 24 0 &n>; }; n: n { }; };
+i2c@1000 { compatible = "rockchip,rk3399-i2c"; pinctrl-0 = <&n>; reg = <0x1000 1>; #address-cells = <1>; #size-cells = <0>;
+  gt1x@14 { compatible = "a,t"; reg = <0x14>; pinctrl-0 = <&g>; irq-gpios = <&gpio0 21 8>; %s };
+  hynitron@5a { compatible = "b,t"; reg = <0x5a>; pinctrl-0 = <&g>; irq-gpios = <&gpio0 21 8>; reset-gpios = <&gpio0 24 0>; }; }; };"""
+
+
+def test_second_source_parts_of_a_vendor_board():
+    both, one = TOUCH % "reset-gpios = <&gpio0 24 0>;", TOUCH % ""
+    assert found(vendor_blocks() + both, "rockchip,rk3576") == []
+    # one shared pin is a mistake, and mainline describes the parts that are fitted
+    assert "PIN-201" in found(vendor_blocks() + one, "rockchip,rk3576")
+    assert {"PIN-201", "PIN-203"} <= set(found(both, "rockchip,rk3576"))
+
+
+def test_pins_that_linux_does_not_request():
+    # rk3399-sapphire-excavator.dtsi: pinctrl-0 inside a key; rk3399-box.dtsi: pins for the firmware
+    body = """/ { gpio0: gpio@100 { compatible = "rockchip,gpio-bank"; reg = <0x100 1>; #gpio-cells = <2>; };
+    pinctrl { g: g { rockchip,pins = <0 5 0 &n>; }; n: n { }; };
+    gpio-keys { compatible = "gpio-keys"; pinctrl-0 = <&g>; key-power { pinctrl-0 = <&g>; gpios = <&gpio0 5 1>; }; };
+    rockchip-suspend { compatible = "rockchip,pm-rk3399"; rockchip,power-ctrl-gpios = <&gpio0 5 1>; }; };"""
+    assert found(body, "rockchip,rk3399") == []
+
+
+# ── BUS-401 and IRQ-501: one block, several nodes ────────────────────────────
+
+GIC = ('/ { interrupt-parent = <&gic>; gic: i@1 { compatible = "arm,gic-400"; reg = <1 1>; '
+       '#interrupt-cells = <3>; }; };')
+
+
+def block(name, reg, extra=""):
+    return '/ { %s { compatible = "a,%s"; reg = <%s>; clocks = <0>; %s }; };' % (
+        name, name.partition("@")[0].split()[-1], reg, extra)
+
+
+@pytest.mark.parametrize("body,expected", [
+    # rk3588s.dtsi of Rockchip's 6.1 kernel
+    (block("rga@fdb60000", "0xfdb60000 0x1000", "iommus = <&m>;")
+     + block("m: iommu@fdb60f00", "0xfdb60f00 0x100", "#iommu-cells = <0>;"), []),
+    (block("rga@fdb60000", "0xfdb60000 0x1000")
+     + block("m: iommu@fdb60f00", "0xfdb60f00 0x100", "#iommu-cells = <0>;"), ["DMA-001", "BUS-401"]),
+    # rk3568.dtsi: the PHY lists the registers of the DSI host
+    (block("dsi@fe060000", "0xfe060000 0x10000")
+     + block("phy@fe850000", "0xfe850000 0x10000>, <0xfe060000 0x10000"), []),
+    # rv1126b-fastboot-emmc.dtsi
+    (block("mmc@21470000", "0x21470000 0x4000") + block("thunder-boot-mmc", "0x21470000 0x4000"), []),
+    (block("mmc@21470000", "0x21470000 0x4000") + block("spi@21470000", "0x21470000 0x4000"), ["BUS-401"]),
+    # rk3568.dtsi: channels of one PWM controller
+    (GIC + block("pwm@fe6e0000", "0xfe6e0000 0x10", "interrupts = <0 83 4>;")
+     + block("pwm@fe6e0010", "0xfe6e0010 0x10", "interrupts = <0 83 4>;"), []),
+    # rk3576.dtsi of Rockchip's 6.12 kernel: the CCI PMU has the error line of pcie0
+    (GIC + block("pcie@2a200000", "0x2a200000 0x1000", "interrupts = <0 283 4>, <0 278 4>;")
+     + block("pmu@10000", "0x10000 0x1000", "interrupts = <0 271 4>, <0 278 4>;"), ["IRQ-501"]),
+])
+def test_registers_and_interrupts_of_one_block(body, expected):
+    assert sorted(found(vendor_blocks() + body, "rockchip,rk3568")) == sorted(expected)
+
+
+# ── clocks ───────────────────────────────────────────────────────────────────
+
+def test_clock_rules_on_vendor_nodes():
+    # rk3568.dtsi of Rockchip's kernel: the wrapper of a "snps,dwc3" has the clocks; a DSI panel has none
+    body = """/ { usbdrd { compatible = "rockchip,rk3568-dwc3"; clocks = <&c>; #address-cells = <1>; #size-cells = <1>;
+        usb@fcc00000 { compatible = "snps,dwc3"; reg = <0xfcc00000 0x1000>; }; };
+    dsi@1000 { reg = <0x1000 0x100>; #address-cells = <1>; #size-cells = <0>;
+        panel@0 { compatible = "simple-panel-dsi"; reg = <0>; }; };
+    c: c { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <24000000>; };
+    u1 { compatible = "a,u"; clocks = <&c>; }; u2 { compatible = "a,u"; clocks = <&c>; };
+    u3 { compatible = "a,u"; clocks = <&c>; }; };"""
+    assert found(body, "rockchip,rk3568") == []
+    alone = "/ { usb@fcc00000 { compatible = \"snps,dwc3\"; reg = <0xfcc00000 0x1000>; }; };"
+    assert found(alone, "rockchip,rk3568") == ["CK-107"]
+
+
+def test_two_rates_for_one_clock():
+    body = """/ { cru: cru { compatible = "a,cru"; #clock-cells = <1>;
+        assigned-clocks = <&cru 5>; assigned-clock-rates = <1000>; };
+    a { compatible = "a,a"; clocks = <&cru 5>; assigned-clocks = <&cru 5>; assigned-clock-rates = <2000>; };
+    b { compatible = "a,b"; clocks = <&cru 5>; assigned-clocks = <&cru 4>, <&cru 5>; assigned-clock-rates = <0>, <%d>; }; };"""
+    assert found(body % 2000, "rockchip,rk3568") == []
+    result = check(body % 3000, "rockchip,rk3568")
+    assert [f["message"] for f in result["findings"] if f["code"] == "CK-106"] == [
+        "Clock 'cru 5' is assigned different rates: a (2000 Hz), b (3000 Hz)."]
+
+
+# ── ML-203 ───────────────────────────────────────────────────────────────────
+
+def test_ao_signals_on_pads_of_the_other_domain():
+    # meson-axg.dtsi, uart_ao_b_z_pins, used by meson-axg-amper-gateway-am-gz80x.dts of Armbian
+    body = """/ { bus@ff800000 { compatible = "simple-bus"; reg = <0xff800000 0x100000>; ranges;
+      #address-cells = <1>; #size-cells = <1>;
+      c@0 { compatible = "amlogic,meson-axg-aoclkc"; reg = <0 1>; };
+      serial@4000 { compatible = "amlogic,meson-gx-uart"; reg = <0x4000 0x18>; clocks = <&g>; pinctrl-0 = <&g>; }; };
+    pinctrl { compatible = "amlogic,meson-axg-periphs-pinctrl"; g: g { mux { function = "%s"; }; }; }; };"""
+    assert "ML-203" not in found(body % "uart_ao_b_z", "amlogic,meson-axg")
+    assert "ML-203" in found(body % "uart_a", "amlogic,meson-axg")
+
+
+# ── advice for rails and nodes without a user ────────────────────────────────
+
+RAIL = '/ { x-regulator { compatible = "regulator-fixed"; regulator-name = "%s"; %s }; };'
+SWITCH = "gpios = <1 2>; enable-active-high;"
+
+
+@pytest.mark.parametrize("name,props,code,words", [
+    # regulator_late_cleanup() in drivers/regulator/core.c
+    ("vcc3v3_x", SWITCH, "PD-006", "switches it off about 30 seconds after boot"),
+    # nothing is odd: it feeds a part without a node, and cannot be switched or is kept on
+    ("vcc3v3_x", "", None, None),
+    ("vcc_ddr", "regulator-always-on;", None, None),
+    ("vcc3v3_x", SWITCH + "regulator-always-on;", None, None),
+    # the name says which device should name it
+    ("vcc_wifi", "", "PD-006", "as its supply"),
+    ("vcc_wifi", SWITCH + "regulator-always-on;", "PWR-101", "no device names it as its supply"),
+])
+def test_rail_without_a_user(name, props, code, words):
+    findings = check(RAIL % (name, props))["findings"]
+    assert [f["code"] for f in findings if f["code"] in ("PD-006", "PWR-101")] == ([code] if code else [])
+    assert all(f["severity"] == "info" for f in findings)
+    assert code is None or words in findings[0]["message"]
+
+
+def test_switched_rail_of_a_peripheral():
+    body = (RAIL % ("vcc_sd", SWITCH + "regulator-always-on;")).replace("x-reg", "x: x-reg")
+    body += '/ { mmc@1000 { compatible = "a,b"; reg = <0x1000 1>; vmmc-supply = <&x>; }; };'
+    finding, = [f for f in check(body)["findings"] if f["code"] == "PWR-101"]
+    assert finding["severity"] == "warning" and "mmc@1000" in finding["message"]
+    assert finding["suggestion"].startswith("Keep the property if")
+
+
+def test_unconnected_node():
+    lone = '/ { zz { compatible = "a,b"; }; osc { compatible = "fixed-clock"; #clock-cells = <0>; }; };'
+    result = check(lone)
+    assert [f["message"].split("'")[1] for f in result["findings"] if f["code"] == "GEN-401"] == ["zz"]
+    assert "GEN-401" not in codes(check(vendor_blocks() + lone))
+
+
+def test_no_rule_calls_a_description_dead_code():
+    from pathlib import Path
+
+    import socc.rules
+    for path in Path(socc.rules.__file__).parent.rglob("*.py"):
+        text = path.read_text(encoding="utf-8").lower()
+        for words in ("dead code", "maintenance burden", "short-circuit", "remove the unused",
+                      "remove the orphaned", "signal quality"):
+            assert words not in text, (path.name, words)

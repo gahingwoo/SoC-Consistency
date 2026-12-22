@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 from socc.model import SoC, Violation
+from socc.rules._vendor_tree import is_vendor_tree
 from socc.rules.base import BaseRule, CheckContext
 
 
@@ -206,6 +207,8 @@ class COMP101DeprecatedVendorBinding(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        if is_vendor_tree(model):
+            return violations  # its kernel has these drivers, and much more is unknown to mainline
 
         for node_name, ir_node in model.devices.items():
             for compat in _iter_compatibles(ir_node):

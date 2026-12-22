@@ -5,6 +5,7 @@ from typing import Dict, List
 
 from socc.model import SoC, IRNode, Violation
 
+from .._vendor_tree import is_vendor_tree
 from ..base import BaseRule, CheckContext, iter_compatibles
 
 # Flag bits of an I2C reg cell (dt-bindings/i2c/i2c.h: I2C_TEN_BIT_ADDRESS,
@@ -24,6 +25,11 @@ class BUS404DuplicateI2cAddress(BaseRule):
     Basis: rk3588-rock-5b-5bp-5t.dtsi, where &i2c1 has
     ``vdd_npu_s0: regulator@42`` with ``reg = <0x42>``.  On all mainline
     RK3588 / RK3576 boards the enabled devices of a bus have distinct addresses.
+
+    Rockchip's kernel registers any number of clients at one address
+    (i2c_check_addr_ex() in its drivers/i2c/i2c-core-base.c).  Its boards use that for
+    a chip with two functions (icm_acc@68 and icm_gyro@68) and for parts of which one
+    is fitted (os04a10@36 and ov5695@36), so there it is no error.
     """
 
     code = "BUS-404"
@@ -34,6 +40,8 @@ class BUS404DuplicateI2cAddress(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Compare reg of the enabled children of every enabled I2C bus."""
         violations: List[Violation] = []
+        if is_vendor_tree(model):
+            return violations
         for bus in model.nodes.values():
             if not _is_i2c_bus(bus) or not model.is_enabled(bus):
                 continue
