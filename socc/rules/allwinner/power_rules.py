@@ -4,7 +4,7 @@ from typing import List
 
 from socc.model import SoC, Violation
 
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 # Allwinner uses a unified PMU (AXP series) connected over RSB or TWI.
@@ -13,7 +13,13 @@ from ..base import BaseRule, CheckContext
 
 
 class AW001PMICSupplyMissing(BaseRule):
-    """AW-001: Required PMIC supply not defined in device tree."""
+    """AW-001: Required PMIC supply not defined in device tree.
+
+    Basis: axp803.dtsi, whose ``regulators`` children are the supplies, and
+    sun50i-a64-bananapi-m64.dts, ``usb0_vbus_power-supply = <&usb_power_supply>``,
+    which names a power supply ("x-powers,axp803-usb-power-supply") that reports
+    VBUS and is no regulator.
+    """
 
     code = "AW-001"
     name = "PMIC Supply Missing"
@@ -26,29 +32,45 @@ class AW001PMICSupplyMissing(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for device_name, supplies in model.device_supplies.items():
-            for supply in supplies:
-                if supply not in model.power_tree.nodes:
-                    violations.append(
-                        self._create_violation(
-                            message=(
-                                f"Device {device_name!r} references supply {supply!r} "
-                                f"which is not declared (AXP PMIC output missing)."
-                            ),
-                            impact=(
-                                f"Device {device_name!r} will not receive power; "
-                                "driver probe will fail with regulator_get error."
-                            ),
-                            suggestion=(
-                                f"Add regulator node {supply!r} under the AXP PMIC node "
-                                "in your board DTS file."
-                            ),
-                            location=f"/{device_name}",
-                            affected_nodes=[device_name, supply],
-                        )
-                    )
+        for node in model.nodes.values():
+            for prop, value in node.properties.items():
+                if not prop.endswith("-supply"):
+                    continue
+                for ref, target, _ in model.phandle_args(value, None):
+                    if target is None:
+                        if model.is_overlay:
+                            continue  # defined in the base tree
+                        problem = "is not declared"
+                    elif not _is_supply(target):
+                        problem = f"is {target.path}, not a regulator"
+                    else:
+                        continue
+                    supply = model.ref_name(ref, target)
+                    violations.append(self._create_violation(
+                        message=f"Device {node.name!r}: {prop} references {supply!r}, which {problem}.",
+                        impact=(
+                            f"Device {node.name!r} cannot obtain this supply; its driver "
+                            "may fail to probe."
+                        ),
+                        suggestion=(
+                            f"Define regulator {supply!r}, e.g. under the AXP PMIC node in "
+                            "your board DTS file, or fix the reference."
+                        ),
+                        location=node.path,
+                        affected_nodes=[node.name, supply],
+                    ))
 
         return violations
+
+
+def _is_supply(node) -> bool:
+    compatibles = iter_compatibles(node)
+    return (
+        any(p.startswith("regulator-") for p in node.properties)
+        or any(c.startswith("regulator-") or c.endswith("-power-supply") for c in compatibles)
+        # an output without constraints of its own
+        or (node.parent is not None and node.parent.name == "regulators")
+    )
 
 
 class AW002RegulatorVoltageOutOfRange(BaseRule):
