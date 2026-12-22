@@ -125,7 +125,8 @@ class SEC201SecureMemoryLeakage(BaseRule):
         secure_nodes = [
             (name, node)
             for name, node in (
-                ((n.name, n) for n in model.nodes.values()) if model.nodes
+                ((n.name, n) for n in model.nodes.values()
+                 if n.parent is not None and n.parent.name == "reserved-memory") if model.nodes
                 else model.devices.items()
             )
             if "reg" in node.properties and (
@@ -222,9 +223,10 @@ def _is_normal_world_block(node) -> bool:
     """Rockchip RNG and OTP blocks that mainline drives from Linux.
 
     rk3588-base.dtsi (rng@fe378000, efuse@fecc0000) and rk3576.dtsi
-    (rng@2a410000, otp@2a580000) enable them for every board.
+    (rng@2a410000, otp@2a580000) enable them for every board, and so do
+    rk3399-base.dtsi and rk3328.dtsi with their crypto engines.
     """
-    return any(re.fullmatch(r"rockchip,[a-z0-9]+-(rng|otp|efuse)", c)
+    return any(re.fullmatch(r"rockchip,([a-z0-9]+-(rng|otp|efuse)|rk3(399|328)-crypto)", c)
                for c in iter_compatibles(node))
 
 

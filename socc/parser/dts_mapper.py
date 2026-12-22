@@ -184,7 +184,7 @@ class DTSMapper:
                 name=zone_name,
                 polling_delay=_get_int_prop(props, "polling-delay", 1_000),
                 polling_delay_passive=_get_int_prop(props, "polling-delay-passive", 250),
-                has_sensor="thermal-sensors" in props,
+                has_sensor=self._has_live_reference(props.get("thermal-sensors")),
             )
             # scan children for trips{} and cooling-maps{}
             for child in zone_node.get("children", []):
@@ -222,6 +222,14 @@ class DTSMapper:
 
         traverse(self.dts_tree)
         return zones
+
+    def _has_live_reference(self, value: Any) -> bool:
+        """True if *value* starts with a phandle that resolves."""
+        while isinstance(value, list) and value:
+            value = value[0]
+        if isinstance(value, str):
+            return value in self.phandle_map or bool(self.dts_tree.get("plugin"))
+        return type(value) is int and value in self.numeric_phandle_map
 
     def _collect_phandles(self, node: Dict[str, Any], path: str = "") -> None:
         """Walk the DTS tree to build the phandle -> node map."""

@@ -8,8 +8,8 @@ from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 # Clocks described entirely by the device tree (rk3588-base.dtsi and rk3576.dtsi
-# have fixed clocks; boards such as rk3588-rock-5b-5bp-5t.dtsi add
-# "pcie_refclk_gen" as "gated-fixed-clock").  Their parent is their `clocks`.
+# have fixed clocks; rk3588-tiger.dtsi adds pcie_refclk, a
+# "gated-fixed-clock").  Their parent is their `clocks`.
 _DERIVED_CLOCKS = {"fixed-factor-clock", "gpio-gate-clock", "gpio-mux-clock",
                    "gated-fixed-clock", "pwm-clock"}
 

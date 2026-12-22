@@ -102,22 +102,41 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
 
     * rk3399-base.dtsi, "rockchip,rk3399-sdhci-5.1": eMMC pads have no mux.
     * i2c-mux-*: selects between buses with GPIOs, drives no SCL/SDA itself.
-    * the console UART of ``stdout-path`` (rk3562-evb2-v10.dts, uart0;
-      rk3368-px5-evb.dts, uart4): the boot loader already uses these pads.
+    * the console UART (``stdout-path``) of a Rockchip SoC whose dtsi gives its
+      UARTs no default pins: rk3562.dtsi and rk3368.dtsi, used by
+      rk3562-evb2-v10.dts (uart0) and rk3368-px5-evb.dts (uart4).  The boot
+      loader already uses these pads.  rk3588-base.dtsi and rk3576.dtsi set
+      pinctrl-0 on every UART, so there a missing one was removed.
     """
     compatibles = iter_compatibles(node)
     if any(c == "rockchip,rk3399-sdhci-5.1" or c.startswith("i2c-mux-") for c in compatibles):
         return True
+    if not model.is_built_on("rockchip") or not any(c.endswith("-uart") for c in compatibles):
+        return False
+    dtsi_sets_no_pins = any(
+        other is not node and "pinctrl-0" not in other.properties
+        and not model.is_enabled(other) and compatibles[0] in iter_compatibles(other)
+        for other in model.nodes.values()
+    )
+    return dtsi_sets_no_pins and _is_console(model, node)
+
+
+def _is_console(model: SoC, node) -> bool:
     chosen, aliases = model.nodes.get("/chosen"), model.nodes.get("/aliases")
     if chosen is None:
         return False
     console = str(chosen.properties.get("stdout-path", "")).split(":")[0]
     if console.startswith("serial"):
-        # rk3562.dtsi has no serialN alias; the number is that of the UART
         alias = aliases.properties.get(console) if aliases is not None else None
+        if alias is None and not model.labels:
+            # rk3562.dtsi has no serialN alias and a DTB has no labels, so
+            # the console cannot be told from other UARTs.
+            return True
         console = alias or f"&uart{console[6:]}"
         console = console[0] if isinstance(console, list) else console
-    target = model.nodes.get(console) if str(console).startswith("/") else model.resolve(str(console))
+    if not isinstance(console, str) or not console:
+        return False
+    target = model.nodes.get(console) if console.startswith("/") else model.resolve(console)
     return target is not None and target.path == node.path
 
 
@@ -180,8 +199,9 @@ class PIN301PhantomPinmux(BaseRule):
 
             # Check for pinctrl binding
             has_pinctrl = (
-                "pinctrl-0" in props
-                or "pinctrl-names" in props
+                props.get("pinctrl-0") not in (None, True, [], "")
+                # hand-built models may only carry the names
+                or (not model.nodes and "pinctrl-names" in props)
             )
             if has_pinctrl:
                 continue   # binding present — pass

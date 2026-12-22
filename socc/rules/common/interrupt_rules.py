@@ -4,7 +4,7 @@ Constraint-metadata driven and SoC-agnostic; fires only when the caller
 supplies ``interrupt_allocation`` / ``interrupt_priority`` keys.
 """
 
-from typing import List, Dict, Set
+from typing import List, Dict, Optional, Set
 from socc.model import SoC, IRNode
 from socc.model.soc import _flatten
 from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
@@ -77,19 +77,12 @@ class IRQ501DuplicateInterrupt(BaseRule):
         """
         users: Dict[int, List] = {}
         for node in model.nodes.values():
-            if "interrupts" not in node.properties or not model.is_enabled(node):
+            if not model.is_enabled(node):
                 continue
-            gic = model.interrupt_parent(node)
-            if gic is None or "arm,gic" not in " ".join(iter_compatibles(gic)):
-                continue
-            count = _flatten(gic.properties.get("#interrupt-cells", 0))[0]
-            cells = _flatten(node.properties["interrupts"])
-            if type(count) is not int or count < 3:
-                continue
-            for i in range(0, len(cells) - count + 1, count):
-                if cells[i] == 0 and type(cells[i + 1]) is int:  # GIC_SPI
-                    line = users.setdefault(cells[i + 1], [])
-                    if node not in line:
+            for cells in _gic_interrupts(model, node):
+                if len(cells) >= 2 and cells[0] == 0 and type(cells[1]) is int:  # GIC_SPI
+                    line = users.setdefault(cells[1], [])
+                    if not any(user is node for user in line):
                         line.append(node)
         violations: List[Violation] = []
         for number, nodes in users.items():
@@ -109,20 +102,47 @@ class IRQ501DuplicateInterrupt(BaseRule):
         return violations
 
 
-def _is_just_above(device: IRNode, iommu: IRNode) -> bool:
-    """rga@fdb60000 / iommu@fdb60f00: an IOMMU sits in its device's block."""
-    try:
-        low, high = (int(n.name.partition("@")[2], 16) for n in (device, iommu))
-    except ValueError:
-        return False
-    return device.parent is iommu.parent and 0 < high - low < 0x10000
+def _gic_interrupts(model: SoC, node: IRNode) -> List[list]:
+    """Interrupt specifiers of *node* that go to the GIC."""
+    def is_gic(target) -> bool:
+        return target is not None and "arm,gic" in " ".join(iter_compatibles(target))
+
+    if "interrupts-extended" in node.properties:
+        return [args for _, target, args in model.phandle_args(
+            node.properties["interrupts-extended"], "#interrupt-cells") if is_gic(target)]
+    if "interrupts" not in node.properties:
+        return []
+    gic = model.interrupt_parent(node)
+    if not is_gic(gic):
+        return []
+    size = _flatten(gic.properties.get("#interrupt-cells"))
+    if not size or type(size[0]) is not int or size[0] < 1:
+        return []
+    cells = _flatten(node.properties["interrupts"])
+    return [cells[i:i + size[0]] for i in range(0, len(cells), size[0])]
+
+
+def _node_below(iommu: IRNode) -> Optional[IRNode]:
+    """The device an IOMMU sits on: rga@fdb60000 for iommu@fdb60f00."""
+    def address(node) -> int:
+        try:
+            return int(node.name.partition("@")[2], 16)
+        except ValueError:
+            return -1
+
+    top = address(iommu)
+    siblings = [n for n in (iommu.parent.children if iommu.parent else [])
+                if "#iommu-cells" not in n.properties and top - 0x10000 < address(n) < top
+                and address(n) >= 0]
+    return max(siblings, key=address, default=None)
 
 
 def _share_by_design(model: SoC, a: IRNode, b: IRNode) -> bool:
     if a.parent is b or b.parent is a:
         return True
     for device, iommu in ((a, b), (b, a)):
-        if "#iommu-cells" in iommu.properties and _is_just_above(device, iommu):
+        if ("#iommu-cells" in iommu.properties and "#iommu-cells" not in device.properties
+                and _node_below(iommu) is device):
             return True  # its own IOMMU, even if `iommus` is missing (DMA-001)
         for _, target, _ in model.phandle_args(
             device.properties.get("iommus", []), "#iommu-cells"

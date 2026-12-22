@@ -147,20 +147,37 @@ class RegNameMismatchRule(BaseRule):
         """
         violations: List[Violation] = []
         for node in model.nodes.values():
-            regions = reg_regions(node)
-            unit = node.name.partition("@")[2]
             if not model.is_enabled(node):
                 continue
+            if (model.is_overlay and node.parent is not None
+                    and "#address-cells" not in node.parent.properties):
+                continue  # the cell sizes are in the base tree
+            leftover = _incomplete_reg(node)
+            if leftover:
+                violations.append(self._create_violation(
+                    message=f"reg of {node.name!r} {leftover}.",
+                    impact="The address or size is decoded from the wrong cells.",
+                    suggestion="Give every address and size the number of cells the parent bus defines.",
+                    location=node.path,
+                    affected_nodes=[node.name],
+                ))
+                continue
+            regions = reg_regions(node)
+            unit = node.name.partition("@")[2]
             if not regions or not re.fullmatch(r"[0-9a-fA-F]+(,[0-9a-fA-F]+)*", unit):
                 continue
             last = unit.split(",")[-1]
             wanted = int(last, 16)
-            if last.isdigit() and any(start == int(last) for start, _ in regions):
-                # Same number written in decimal: `power-domain@RK3588_PD_GPU`
-                # in rk3588-base.dtsi expands to a decimal unit address.
+            decimal = node.name.startswith("power-domain@") or node.parent.name.startswith("mdio")
+            if decimal and last.isdigit() and any(start == int(last) for start, _ in regions):
+                # `power-domain@RK3588_PD_GPU` in rk3588-base.dtsi expands to a
+                # decimal unit address; MDIO addresses are decimal by habit
+                # (rk3582-radxa-e54c.dts, ethernet-switch@29).
                 continue
+            # A unit address a little above the base is fine, a whole other
+            # block that a too large size happens to cover is not.
             if any(
-                start <= address < start + max(size, 1)
+                start <= address < start + min(max(size, 1), 0x1000)
                 for start, size in regions
                 for address in {wanted, (start >> 32 << 32) | wanted}
             ):
@@ -189,10 +206,15 @@ def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
         # rk3308.dtsi: interrupt-controller@ff580000 names the GIC aperture;
         # the distributor in reg starts 4 KiB into it.
         return regions[0][0] == wanted + 0x1000
-    if node.name.startswith("interface@"):
-        # USB interface@N[,config] with reg = <interface configuration>
-        # (rk3399-kobol-helios64.dts: interface@0 has reg = <0 1>)
-        return _flatten(node.properties["reg"])[0] == int(unit.split(",")[0], 16)
+    if (_cell_count(node.parent, "#address-cells", 2) == 2
+            and _cell_count(node.parent, "#size-cells", 1) == 0):
+        # Two independent numbers, the first of which is the unit address:
+        # USB interface@0 with <interface configuration>
+        # (rk3399-kobol-helios64.dts), SPMI pmic@2 with <slave type>.
+        # A first cell of 0 may also be the high half of an address (cpu@100).
+        first = _flatten(node.properties["reg"])[0]
+        return first == int(unit.split(",")[0], 16) and (
+            first != 0 or node.name.startswith("interface@"))
     return False
 
 
@@ -223,6 +245,19 @@ def reg_regions(node) -> list:
         (join(cells[i:i + n_addr]), join(cells[i + n_addr:i + step]))
         for i in range(0, len(cells) - step + 1, step)
     ]
+
+
+def _incomplete_reg(node) -> str:
+    """Describe a reg whose length does not fit the parent's cell sizes."""
+    reg = node.properties.get("reg")
+    if node.parent is None or not isinstance(reg, list):
+        return ""
+    step = (_cell_count(node.parent, "#address-cells", 2)
+            + _cell_count(node.parent, "#size-cells", 1))
+    count = len(_flatten(reg))
+    if step and count and count % step:
+        return f"has {count} cells, but each entry needs {step}"
+    return ""
 
 
 def _cell_count(node, prop: str, default: int) -> int:

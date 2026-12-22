@@ -168,6 +168,10 @@ class BW101DDRBandwidthSaturation(BaseRule):
                 # would cause pinctrl subnodes (e.g. sdmmc-bus4, sdmmc-clk)
                 # to be counted as independent bandwidth consumers.
                 if kw in compat and _is_bus_master(compat):
+                    if kw == "vop" and any(c[1] == label for c in active_consumers):
+                        # rk3399-pinephone-pro.dts enables both vopb and vopl
+                        # for its single DSI panel; only one scans out.
+                        break
                     total_bw += peak_mb
                     active_consumers.append((dev_name, label, peak_mb))
                     break  # only count once per device

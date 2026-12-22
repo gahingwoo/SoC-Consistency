@@ -21,12 +21,20 @@ from .interrupt_rules import register_common_interrupt_rules
 from .memory_rules import register_common_memory_rules
 
 
-def _is_connected(node, referenced) -> bool:
-    """True if *node* or a node below it refers to others or is referred to."""
-    return node.path in referenced or any(
-        isinstance(cell, str) and cell.startswith("&")
-        for value in node.properties.values() for cell in _flatten(value)
-    ) or any(_is_connected(child, referenced) for child in node.children)
+def _is_connected(node, referenced, phandles) -> bool:
+    """True if *node* or a node below it refers to others or is referred to.
+
+    *phandles* are the numeric phandles of a decompiled DTB.  A plain number
+    may equal one by chance, which only hides an informational finding.
+    """
+    return (
+        node.path in referenced or "phandle" in node.properties
+        or any(
+            cell in phandles if type(cell) is int
+            else isinstance(cell, str) and cell.startswith("&")
+            for value in node.properties.values() for cell in _flatten(value))
+        or any(_is_connected(child, referenced, phandles) for child in node.children)
+    )
 
 
 class GEN401OrphanedNode(BaseRule):
@@ -84,7 +92,7 @@ class GEN401OrphanedNode(BaseRule):
             node = model.nodes.get(device.path)
             if node is not None and (
                 node.parent is None or node.parent.path != "/"  # part of its parent
-                or "reg" in node.properties or _is_connected(node, referenced)
+                or "reg" in node.properties or node.name == "soc" or _is_connected(node, referenced, model.phandles)
             ):
                 continue
 

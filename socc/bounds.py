@@ -204,7 +204,8 @@ def _gpio_interrupts(soc: SoC, node: IRNode) -> List[Tuple[str, Any, str, int]]:
     if "interrupts-extended" in node.properties:
         value = node.properties["interrupts-extended"]
         for ref, target, args in soc.phandle_args(value, "#interrupt-cells"):
-            if target is not None and args and _is_rockchip_bank(target):
+            if (target is not None and args and type(args[0]) is int
+                    and _is_rockchip_bank(target)):
                 found.append(("interrupts-extended", value, soc.ref_name(ref, target), args[0]))
     elif "interrupts" in node.properties:
         bank = soc.interrupt_parent(node)

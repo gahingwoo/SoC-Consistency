@@ -194,10 +194,10 @@ def _pad_name(bank: int, pin: int) -> str:
 #
 # rk3588-base-pinctrl.dtsi has one `pmic-pins` group with all six PMIC_SLEEP
 # outputs; every board PMIC takes the whole group, whichever outputs are wired.
-# rk3588-edgeble-neu6a-common.dtsi uses the PMIC_SLEEP4 pad (GPIO0_C2) for its
-# LED.  The group therefore does not prove that a PMIC_SLEEP pad is in use.
-# Its GPIO entry (pmic_int_l, function 0) is still checked.
-_OPTIONAL_SIGNAL_GROUPS = {"rk3588": {"pmic-pins"}}
+# An rk806 has three control inputs (rk806_dvs1..3 in every pmic@N node), so
+# PMIC_SLEEP4-6 are spare: rk3588-edgeble-neu6a-common.dtsi uses the
+# PMIC_SLEEP4 pad (GPIO0_C2) for its LED.  Pads as (bank, pin).
+_OPTIONAL_PADS = {"rk3588": {"pmic-pins": {(0, 18), (0, 19), (0, 30)}}}
 
 
 class PIN203PadConflict(BaseRule):
@@ -219,7 +219,7 @@ class PIN203PadConflict(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Report every pad with more than one enabled owner."""
-        optional = _OPTIONAL_SIGNAL_GROUPS.get(context.soc_name, set())
+        optional = _OPTIONAL_PADS.get(context.soc_name, {})
         optional_pads: Dict[Tuple[int, int], Dict[str, str]] = {}
         functions: Dict[Tuple[int, int, str], Any] = {}  # pad, node path -> function
         owners: Dict[Tuple[int, int], Dict[str, str]] = {}  # pad -> node path -> group
@@ -241,7 +241,7 @@ class PIN203PadConflict(BaseRule):
                     if not (isinstance(bank, int) and isinstance(pin, int)):
                         continue
                     functions.setdefault((bank, pin, node.path), func)
-                    if group.name in optional and func != 0:
+                    if (bank, pin) in optional.get(group.name, ()):
                         optional_pads.setdefault((bank, pin), {})[node.path] = group.name
                         continue
                     owners.setdefault((bank, pin), {}).setdefault(node.path, group.name)
@@ -287,7 +287,19 @@ class PIN204InvalidPad(BaseRule):
         violations: List[Violation] = []
         for node in model.nodes.values():
             cells = _flatten(node.properties.get("rockchip,pins", []))
-            for i in range(0, len(cells) - 3, 4):
+            if len(cells) % 4:
+                violations.append(self._create_violation(
+                    message=(
+                        f"Pinctrl group {node.name}: rockchip,pins has {len(cells)} cells; "
+                        f"each entry needs 4 (bank pin function &config)."
+                    ),
+                    impact="The group cannot be parsed, so its device does not get its pads.",
+                    suggestion="Complete the rockchip,pins entry.",
+                    location=node.path,
+                    affected_nodes=[node.name],
+                ))
+                continue
+            for i in range(0, len(cells), 4):
                 bank, pin, func = cells[i:i + 3]
                 if not all(type(c) is int for c in (bank, pin, func)):
                     problem = f"<{bank} {pin} {func}> is not numeric; run the C preprocessor first"

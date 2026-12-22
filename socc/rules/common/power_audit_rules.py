@@ -19,6 +19,7 @@ PWR-102 — A PMIC node that is the primary system power controller must be
 
 from __future__ import annotations
 
+import re
 from typing import Dict, FrozenSet, List, Set
 
 from socc.model import SoC, Violation
@@ -85,6 +86,12 @@ def _has_keyword(text: str, keywords: FrozenSet[str]) -> bool:
     return any(kw in text for kw in keywords)
 
 
+def _is_critical(text: str) -> bool:
+    """Match critical keywords at the end of a word: vdd_cpu_lit and vddcpu
+    count, vcc5v0_usb_socket ("soc") does not."""
+    return any(re.search(rf"{re.escape(kw)}(?![a-z])", text) for kw in _CRITICAL_KEYWORDS)
+
+
 # ── Reverse supply map helper ─────────────────────────────────────────────────
 
 
@@ -117,10 +124,21 @@ def _regulator_of(model: SoC, node):
     return None
 
 
+def _has_no_switch(node) -> bool:
+    """True for a fixed rail without an enable line.
+
+    regulator-always-on then only states a fact, as for vcc5v0_sys in
+    rk3588-rock-5b-5bp-5t.dtsi; software could not turn it off.
+    """
+    compatible = _get_compatible_str(node.properties)
+    return "regulator-fixed" in compatible and not any(
+        prop in ("gpio", "gpios", "enable-gpio", "enable-gpios") for prop in node.properties)
+
+
 def _suspend_state_is_set(model: SoC, path: str) -> bool:
     """True if ``regulator-state-mem`` says what the rail does in suspend.
 
-    rk3588-rock-5b-5bp-5t.dtsi marks e.g. vcc_1v1_nldo_s3 always-on together
+    rk3588-rock-5b-5bp-5t.dtsi marks e.g. vdd2_ddr_s3 always-on together
     with regulator-on-in-suspend, and vdd_log_s0 with regulator-off-in-suspend:
     the board author has already answered the question this rule asks.
     """
@@ -169,7 +187,9 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
         violations: List[Violation] = []
         consumers_map = _build_consumers_map(model)
 
-        for node_name, ir_node in model.devices.items():
+        # model.devices leaves out nodes named *regulator*, i.e. most rails
+        rails = ((n.name, n) for n in model.nodes.values()) if model.nodes else model.devices.items()
+        for node_name, ir_node in rails:
             props = ir_node.properties
 
             # Only look at regulator nodes with always-on flag
@@ -177,7 +197,9 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
                 continue
 
             regulator = _regulator_of(model, ir_node)
-            if regulator is not None and _suspend_state_is_set(model, regulator.path):
+            if model.nodes and _has_no_switch(ir_node):
+                continue
+            if _suspend_state_is_set(model, ir_node.path):
                 continue
 
             # Exclude the node itself if it looks like a core/critical resource
@@ -186,7 +208,7 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
             # `dcdc-reg7` says nothing; its regulator-name (vdd_ddr_s0) does
             combined = f"{node_lower} {compat} {props.get('regulator-name', '')}".lower()
 
-            if _has_keyword(combined, _CRITICAL_KEYWORDS):
+            if _is_critical(combined):
                 continue  # legitimately always-on (CPU rail, DDR rail, etc.)
 
             # Gather this regulator's known consumers
@@ -197,7 +219,8 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
             if regulator is not None:
                 # ... and other regulators may be fed from it (vin-supply)
                 consumers = consumers + model.power_tree.edges.get(regulator.name, [])
-                consumers = consumers + _tree_consumers(model, regulator.path)
+                consumers = consumers + _tree_consumers(model, ir_node.path)
+            consumers = list(dict.fromkeys(consumers))
 
             if not consumers:
                 # No consumer data → raise informational finding
@@ -230,7 +253,7 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
             peripheral_consumers: List[str] = []
             for c in consumers:
                 c_lower = c.lower()
-                if _has_keyword(c_lower, _CRITICAL_KEYWORDS):
+                if _is_critical(c_lower):
                     critical_consumers.append(c)
                 elif _has_keyword(c_lower, _PERIPHERAL_KEYWORDS):
                     peripheral_consumers.append(c)

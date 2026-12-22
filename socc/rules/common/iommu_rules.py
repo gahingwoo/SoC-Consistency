@@ -83,7 +83,9 @@ class DMA001MissingIommuBinding(BaseRule):
         if not iommu_controllers:
             return violations  # SoC has no IOMMU — rule is N/A
 
-        if model.nodes:
+        if model.is_built_on("rockchip"):
+            # Rockchip has one IOMMU per device; elsewhere (arm,smmu) devices
+            # share one, so each has to be judged by itself, as below.
             return self._check_unused_iommus(model)
 
         for dev_name, dev_node in model.devices.items():
