@@ -1024,29 +1024,64 @@ def bootstrap(src_dir: str, soc: Optional[str], output_dir: Optional[str], verbo
 
 # ── install-hook ──────────────────────────────────────────────────────────────
 
+_HOOK_MARKER = "installed by 'socc install-hook'"
+
+# {files} prints the paths to check, one per line, relative to the repository.
 _HOOK_SCRIPT = """\
 #!/bin/sh
-# socc pre-commit hook — installed by 'socc install-hook'
-# Checks only DTS files that are staged for commit.
-set -e
-
-DTS_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\\.(dts|dtsi)$' || true)
-if [ -z "$DTS_FILES" ]; then
-    exit 0
+# socc {name} hook — installed by 'socc install-hook'
+# Checks the working-tree copy of the board files (.dts) in the {what}.
+if ! command -v socc >/dev/null 2>&1; then
+    echo "[socc] {name} hook: socc is not on PATH; use --no-verify to skip the check." >&2
+    exit 1
 fi
 
-echo "[socc] Checking $(echo "$DTS_FILES" | wc -l | tr -d ' ') staged DTS file(s)…"
+FILES=$({files})
+if printf '%s\\n' "$FILES" | grep -q '\\.dtsi$'; then
+    echo "[socc] A .dtsi is not checked on its own; run 'socc check' on a board that includes it."
+fi
+
+# Header directories of a kernel tree, for source that still needs cpp
+set --
+for d in include scripts/dtc/include-prefixes; do
+    [ -d "$d" ] && set -- "$@" --include "$d"
+done
+
 FAILED=0
-for f in $DTS_FILES; do
-    socc check "$f" --no-color --min-severity warning || FAILED=1
+set -f
+IFS='
+'
+for f in $(printf '%s\\n' "$FILES" | grep '\\.dts$' | sort -u); do
+    [ -f "$f" ] || continue
+    echo "[socc] Checking $f"
+    socc check "$f" --yes --no-color --min-severity warning "$@" || FAILED=1
 done
 
 if [ "$FAILED" -ne 0 ]; then
     echo ""
-    echo "[socc] Commit blocked: fix the violations above, or use --no-verify to skip."
+    echo "[socc] {verb} blocked: fix the errors above, or use --no-verify to skip."
     exit 1
 fi
 """
+
+_HOOKS = {
+    "pre-commit": _HOOK_SCRIPT.format(
+        name="pre-commit", what="commit", verb="Commit",
+        files="git -c core.quotePath=off diff --cached --name-only --diff-filter=ACMR"),
+    # git passes "<local ref> <local sha> <remote ref> <remote sha>" lines on
+    # stdin and the remote name as $1; an all-zero sha means "does not exist".
+    "pre-push": _HOOK_SCRIPT.format(
+        name="pre-push", what="commits being pushed", verb="Push",
+        files="""while read -r _ new _ old; do
+    case $new in (*[!0]*) ;; (*) continue ;; esac
+    case $old in
+        (*[!0]*) git -c core.quotePath=off diff --name-only --diff-filter=ACMR "$old" "$new" ;;
+        (*) git -c core.quotePath=off log --name-only --diff-filter=ACMR --format= "$new" \\
+               --not --remotes="$1" ;;
+    esac
+done"""),
+}
+
 
 @click.command("install-hook")
 @click.option("--hook", "hook_name",
@@ -1056,15 +1091,15 @@ fi
 @click.option("--force", is_flag=True,
               help="Overwrite an existing hook file.")
 @click.option("--uninstall", is_flag=True,
-              help="Remove the socc hook.")
+              help="Remove the hook, if socc installed it.")
 def install_hook(hook_name: str, force: bool, uninstall: bool):
-    """Install (or remove) a git hook that runs socc on staged DTS files.
+    """Install (or remove) a git hook that runs socc on changed board files.
 
     \b
     Examples:
-        socc install-hook               # installs .git/hooks/pre-commit
-        socc install-hook --pre-push    # installs .git/hooks/pre-push
-        socc install-hook --uninstall   # removes the hook
+        socc install-hook                    # installs .git/hooks/pre-commit
+        socc install-hook --hook pre-push    # installs .git/hooks/pre-push
+        socc install-hook --uninstall        # removes the hook
     """
     import stat as _stat
     import subprocess
@@ -1086,15 +1121,17 @@ def install_hook(hook_name: str, force: bool, uninstall: bool):
     hooks_dir = Path(result.stdout.strip())
     if not hooks_dir.is_absolute():
         hooks_dir = Path.cwd() / hooks_dir
-    hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / hook_name
 
     if uninstall:
-        if hook_path.exists():
+        if not hook_path.exists():
+            click.echo(f"No hook found at {hook_path}.")
+        elif _HOOK_MARKER not in hook_path.read_text(errors="replace"):
+            click.echo(f"Error: {hook_path} was not installed by socc; left as it is.", err=True)
+            raise SystemExit(1)
+        else:
             hook_path.unlink()
             click.echo(click.style(f"Removed {hook_path}", fg="yellow"))
-        else:
-            click.echo(f"No hook found at {hook_path}.")
         return
 
     if hook_path.exists() and not force:
@@ -1104,14 +1141,16 @@ def install_hook(hook_name: str, force: bool, uninstall: bool):
         )
         raise SystemExit(1)
 
-    hook_path.write_text(_HOOK_SCRIPT)
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook_path.write_text(_HOOKS[hook_name], encoding="utf-8")
     # Make executable
     current = hook_path.stat().st_mode
     hook_path.chmod(current | _stat.S_IXUSR | _stat.S_IXGRP | _stat.S_IXOTH)
 
+    action = "commit" if hook_name == "pre-commit" else "push"
     click.echo(click.style(f"[socc] Installed {hook_name} hook → {hook_path}", fg="green", bold=True))
-    click.echo("Staged DTS files will now be checked on every commit.")
-    click.echo("Use 'git commit --no-verify' to bypass.")
+    click.echo(f"Changed board files (.dts) will now be checked on every {action}.")
+    click.echo(f"Use 'git {action} --no-verify' to bypass.")
 
 
 # ── _git_changed_files (internal helper) ─────────────────────────────────────
