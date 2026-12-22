@@ -193,6 +193,7 @@ def render_trace_report(report: TraceReport, use_color: bool = True) -> str:
     interesting = [
         t for t in report.traces
         if any(c.is_changed for c in t.changes)
+        or t.changes[0].layer_index > 0  # added by an overlay
         or t.property_name in ("status", "compatible", "reg", "clocks", "pinctrl-0")
     ]
     if not interesting:
