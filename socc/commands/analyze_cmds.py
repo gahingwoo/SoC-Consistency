@@ -5,6 +5,7 @@ from __future__ import annotations
 import click
 
 from socc.commands._shared import (
+    ALL_SOC_CHOICES, FuzzySoCType, input_options, load_board,
     parse_dts_file, Path, Optional,
 )
 
@@ -148,22 +149,24 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str):
 
 @analyze_group.command("gc")
 @click.argument("dts_file", type=click.Path(exists=True))
-@click.option("--soc", default=None, help="SoC name (e.g. rk3588)")
+@click.option("--soc", default=None, help="SoC name (informational).")
 @click.option("--format", "fmt", default="text", type=click.Choice(["text", "json"]),
               show_default=True)
-@click.option("--threshold", default=1, show_default=True,
-              help="Minimum zombie count before non-zero exit.")
+@click.option("--threshold", default=None, type=click.IntRange(min=1), metavar="N",
+              help="Exit 1 if there are at least N such nodes (default: always exit 0).")
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
-def analyze_gc(dts_file: str, soc: str, fmt: str,
-               threshold: int, color: bool, output: str):
-    """Find and report unreferenced (zombie) DTS nodes.
+@input_options
+def analyze_gc(dts_file: str, soc: str, fmt: str, threshold: Optional[int],
+               color: bool, output: str, do_preprocess: bool, include_paths: tuple):
+    """List disabled DTS nodes that nothing in use refers to.
 
-    Nodes that are disabled AND not transitively referenced by any
-    enabled node.  Safe to delete to reduce DTB size and boot time.
+    They only cost DTB size.  Most boards have some: a SoC .dtsi describes
+    every controller and the board enables those it uses.  Keep a node that a
+    bootloader or an overlay enables.
     """
     from socc.gc import run_gc, render_gc_text, render_gc_json
-    model = parse_dts_file(dts_file, soc or "generic")
+    model = load_board(dts_file, soc, do_preprocess, include_paths)
     report = run_gc(model)
     text = (render_gc_json(report) if fmt == "json"
             else render_gc_text(report, use_color=color and output is None))
@@ -172,5 +175,5 @@ def analyze_gc(dts_file: str, soc: str, fmt: str,
         click.echo(f"[INFO] GC report written to {output}")
     else:
         click.echo(text)
-    if report.zombie_count >= threshold:
+    if threshold is not None and report.zombie_count >= threshold:
         raise SystemExit(1)

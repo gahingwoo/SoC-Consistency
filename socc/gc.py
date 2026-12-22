@@ -2,37 +2,32 @@
 DTS Zombie-Node Garbage Collector
 ===================================
 
-Identifies DTS nodes that are *dead code*: they are disabled and not
-transitively referenced by any enabled node via phandle, ``clocks``,
-``xxx-supply``, ``pinctrl-*``, ``interrupt-parent``, ``iommus``, etc.
+Lists the nodes that are *disabled* and that nothing in use refers to.  Such a
+node costs DTB size only.  It is a candidate for removal, not an error: a
+bootloader or an overlay may still enable it.
 
 The analyser:
-  1. Builds a bi-directional reference graph from the flat devices dict.
-  2. Seeds a live set with nodes whose ``status`` is ``"okay"`` or ``"ok"``.
-  3. Walks all phandle-style string/list properties to follow references.
-  4. Marks everything reachable from the live seed as alive.
-  5. Anything left over is a zombie — disabled AND unreachable.
-
-Typical zombie sources:
-  - Rockchip/Allwinner vendor BSPs that include every possible camera,
-    display, and industrial interface even when not populated.
-  - Copy-paste board files that forget to delete unused devices.
+  1. Takes every enabled node as live.
+  2. Follows the references of live nodes (labels, paths and, in a DTB,
+     phandles).  A reference into a disabled node keeps that whole node.
+  3. Reports each remaining ``status = "disabled"`` node once, together with
+     its children.  Other states ("reserved": in use by firmware) are kept.
 
 CLI entry:
-  socc gc board.dts
-  socc gc board.dts --format text|json
-  socc gc board.dts --threshold 4   # only warn when >= 4 zombies
+  socc analyze gc board.dts
+  socc analyze gc board.dts --format text|json
+  socc analyze gc board.dts --threshold 4   # exit 1 when >= 4 are found
 """
 
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Set
+from typing import Any, Dict, Iterator, List
 
 from socc.model import SoC, IRNode
+from socc.model.soc import _flatten
+from socc.refs import references
 
 
 # ── Data classes ──────────────────────────────────────────────────────────────
@@ -41,9 +36,9 @@ from socc.model import SoC, IRNode
 class ZombieNode:
     name:      str
     path:      str
-    status:    str   # "disabled" | "" | "fail" | ...
-    ref_count: int   # how many live nodes point to this one
-    # Estimated byte size of the compiled node (heuristic: ~64 bytes + props)
+    status:    str
+    ref_count: int   # references from other unused nodes
+    # Estimated size of the compiled node with its children
     est_bytes: int = 0
 
 
@@ -59,170 +54,77 @@ class GCReport:
         return self.zombie_count == 0
 
 
-# ── Heuristic node size estimator ────────────────────────────────────────────
+# ── Node size estimator ──────────────────────────────────────────────────────
+
+def _value_bytes(value: Any) -> int:
+    if value is True:
+        return 0
+    return sum(len(v.encode("utf-8", "replace")) + 1
+               if isinstance(v, str) and not v.startswith("&") else 4
+               for v in _flatten(value))
+
 
 def _estimate_node_bytes(node: IRNode) -> int:
+    """Size of *node* in the structure block of a flattened device tree.
+
+    A node takes a begin token, its name and an end token, a property three
+    header cells and its value, all padded to 4 bytes.  Property names are
+    shared by all nodes and not counted.
     """
-    Very rough DTB-encoded size estimate.
-    Each node header ≈ 12 bytes, each property ≈ 8 + name_len + value_len bytes.
-    """
-    size = 12  # FDT_BEGIN_NODE + FDT_END_NODE overhead
-    for k, v in node.properties.items():
-        size += 8 + len(k.encode()) + 1   # FDT_PROP header + name
-        if isinstance(v, str):
-            size += len(v.encode()) + 1
-        elif isinstance(v, list):
-            size += len(v) * 4
-        elif isinstance(v, int):
-            size += 4
-        elif isinstance(v, bytes):
-            size += len(v)
-        else:
-            size += 4
-    return size
+    def pad(size: int) -> int:
+        return (size + 3) & ~3
 
-
-# ── Phandle-reference extractor ───────────────────────────────────────────────
-
-# Property names that commonly carry phandle references (name → target).
-# We look for these plus any property ending in -supply, -gpios, clocks,
-# interrupt-parent, iommus, assigned-clocks, pinctrl-*, etc.
-_PHANDLE_PROP_PATTERNS = re.compile(
-    r"(supply$|gpios?$|clocks?$|interrupt-parent|iommus?|"
-    r"power-domains?|resets?$|dmas?$|assigned-clocks?|"
-    r"pinctrl-\d+$|port$|ports$|remote-endpoint|phy-handle|"
-    r"nvmem-cells?|thermal-sensors?|cooling-device)"
-)
-
-
-def _extract_phandle_names(node: IRNode) -> Set[str]:
-    """
-    Return a set of node *names* that this node references via phandle
-    properties.
-
-    We look for values of the form ``"&some_label"`` (string phandles as
-    emitted by some parsers) or bare label strings starting with ``&``.
-    """
-    refs: Set[str] = set()
-
-    def _scan(val: Any) -> None:
-        if isinstance(val, str):
-            if val.startswith("&"):
-                refs.add(val[1:].split()[0])  # strip trailing junk
-        elif isinstance(val, list):
-            for item in val:
-                _scan(item)
-
-    for prop_name, prop_val in node.properties.items():
-        # Always scan any property that looks phandle-ish
-        if _PHANDLE_PROP_PATTERNS.search(prop_name):
-            _scan(prop_val)
-        # Also scan all properties for &label strings
-        _scan(prop_val)
-
-    return refs
-
-
-# ── Reference graph builder ───────────────────────────────────────────────────
-
-def _build_ref_graph(
-    devices: Dict[str, IRNode]
-) -> Dict[str, Set[str]]:
-    """
-    Build {node_name: {set of node_names it references}} from the devices dict.
-
-    We also build a reverse map  (referenced_by) to count incoming refs.
-    Returns forward adjacency only; callers can invert as needed.
-    """
-    forward: Dict[str, Set[str]] = {n: set() for n in devices}
-
-    # Fallback index for label-style refs, built ONCE: exact node name (and
-    # devices key) up to the unit address ('@') → devices key.  A prefix
-    # startswith() match would wrongly resolve "&gpio1" to "gpio10@...".
-    base_index: Dict[str, str] = {}
-    for dev_name, dev_node in devices.items():
-        base_index.setdefault(dev_node.name.split("@", 1)[0], dev_name)
-        base_index.setdefault(dev_name.split("@", 1)[0], dev_name)
-
-    for name, node in devices.items():
-        raw_refs = _extract_phandle_names(node)
-        for ref in raw_refs:
-            if ref in devices:
-                forward[name].add(ref)
-            else:
-                # e.g. ref="cru" matches node "cru@fd7c0000" exactly up to '@'
-                target = base_index.get(ref)
-                if target is not None:
-                    forward[name].add(target)
-
-    return forward
-
-
-def _compute_live_set(
-    devices: Dict[str, IRNode],
-    forward: Dict[str, Set[str]],
-) -> Set[str]:
-    """
-    BFS/DFS from all enabled nodes; return set of all reachable node names.
-    """
-    # Seed: all nodes with status okay/ok, plus the root node
-    live: Set[str] = set()
-    for name, node in devices.items():
-        status = node.properties.get("status", "okay")
-        if str(status).lower() in ("okay", "ok"):
-            live.add(name)
-
-    # Expand: follow forward references transitively
-    queue = list(live)
-    while queue:
-        current = queue.pop()
-        for neighbour in forward.get(current, set()):
-            if neighbour not in live:
-                live.add(neighbour)
-                queue.append(neighbour)
-
-    return live
+    return (8 + pad(len(node.name) + 1)
+            + sum(12 + pad(_value_bytes(v)) for v in node.properties.values()))
 
 
 # ── Main entry point ──────────────────────────────────────────────────────────
 
+def _subtree(node: IRNode) -> Iterator[IRNode]:
+    yield node
+    for child in node.children:
+        yield from _subtree(child)
+
+
 def run_gc(soc: SoC) -> GCReport:
-    """
-    Run the dead-code GC on a SoC model.
+    """Return the disabled nodes that no node in use refers to."""
+    # Every node that is not enabled, mapped to its topmost disabled ancestor.
+    owner: Dict[str, str] = {}
+    for node in soc.nodes.values():
+        if not soc.is_enabled(node):
+            top = node
+            while top.parent is not None and not soc.is_enabled(top.parent):
+                top = top.parent
+            owner[node.path] = top.path
 
-    Returns a GCReport listing zombie nodes and estimated byte savings.
-    """
-    devices = soc.devices
-    if not devices:
-        return GCReport(alive_count=0, zombie_count=0)
-
-    forward = _build_ref_graph(devices)
-    live = _compute_live_set(devices, forward)
-
-    # Build reverse ref-count map
-    ref_count: Dict[str, int] = {n: 0 for n in devices}
-    for src, dsts in forward.items():
-        for dst in dsts:
-            if dst in ref_count:
-                ref_count[dst] += 1
+    targets = {path: [ref.path for _, ref in references(soc, node) if ref.path]
+               for path, node in soc.nodes.items()}
+    kept = set()
+    queue = [path for path in soc.nodes if path not in owner]
+    while queue:
+        for target in targets[queue.pop()]:
+            top = owner.get(target)
+            if top is not None and top not in kept:
+                kept.add(top)
+                queue += [n.path for n in _subtree(soc.nodes[top])]
 
     report = GCReport()
-    report.alive_count = 0
-
-    for name, node in sorted(devices.items()):
-        if name in live:
-            report.alive_count += 1
-        else:
-            status = node.properties.get("status", "")
-            est = _estimate_node_bytes(node)
-            report.zombie_nodes.append(ZombieNode(
-                name=name,
-                path=node.path,
-                status=str(status),
-                ref_count=ref_count.get(name, 0),
-                est_bytes=est,
-            ))
-
+    unused = set()
+    for path in sorted(set(owner.values()) - kept):
+        node = soc.nodes[path]
+        if _flatten(node.properties.get("status"))[0] != "disabled":
+            continue
+        members = {n.path: n for n in _subtree(node)}
+        unused.update(members)
+        report.zombie_nodes.append(ZombieNode(
+            name=node.name,
+            path=path,
+            status="disabled",
+            ref_count=sum(t in members for source, refs in targets.items()
+                          if source not in members for t in refs),
+            est_bytes=sum(_estimate_node_bytes(n) for n in members.values()),
+        ))
+    report.alive_count = len(soc.nodes) - len(unused)
     report.zombie_count = len(report.zombie_nodes)
     report.est_saved_bytes = sum(z.est_bytes for z in report.zombie_nodes)
     return report
@@ -252,7 +154,7 @@ def render_gc_text(report: GCReport, use_color: bool = True) -> str:
     lines.append(f"  Alive nodes   : {C['BOLD']}{report.alive_count}{C['RESET']}")
     lines.append(
         f"  Zombie nodes  : "
-        f"{C['RED'] if report.zombie_count else C['OK']}"
+        f"{C['WARN'] if report.zombie_count else C['OK']}"
         f"{report.zombie_count}{C['RESET']}"
     )
     if report.est_saved_bytes:
@@ -267,23 +169,23 @@ def render_gc_text(report: GCReport, use_color: bool = True) -> str:
         lines.append(f"{C['OK']}[✓] No zombie nodes found.{C['RESET']}")
     else:
         lines.append(
-            f"{C['WARN']}[CLEANUP] Found {report.zombie_count} unreferenced zombie nodes!{C['RESET']}"
+            f"{C['WARN']}[CLEANUP] Found {report.zombie_count} disabled nodes "
+            f"that nothing in use refers to.{C['RESET']}"
         )
         for z in sorted(report.zombie_nodes, key=lambda n: n.path):
-            s_color = C["DIM"] if z.status == "disabled" else C["RED"]
             lines.append(
                 f"  {C['DIM']}•{C['RESET']} {z.path}"
             )
             lines.append(
-                f"    {s_color}Status: {z.status or '(none)'}{C['RESET']}  "
+                f"    {C['DIM']}Status: {z.status}{C['RESET']}  "
                 f"{C['DIM']}refs: {z.ref_count}  "
                 f"~{z.est_bytes} bytes{C['RESET']}"
             )
         lines.append("")
         lines.append(
-            f"  {C['DIM']}💡 Remove these nodes to reduce DTB size by "
-            f"~{report.est_saved_bytes / 1024:.1f} KiB "
-            f"and speed up kernel boot.{C['RESET']}"
+            f"  {C['DIM']}💡 Removing them makes the DTB about "
+            f"{report.est_saved_bytes / 1024:.1f} KiB smaller. Keep a node that a "
+            f"bootloader or an overlay enables.{C['RESET']}"
         )
 
     lines.append(f"{C['BOLD']}{'─' * 60}{C['RESET']}")
