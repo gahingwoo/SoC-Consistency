@@ -248,19 +248,22 @@ socc analyze bounds board.dts --soc rk3588
 
 #### socc analyze irq
 
-Detects two active devices sharing the same non-shared GIC SPI line:
+Detects two active devices on the same interrupt line that the device tree does
+not relate, and lists the lines that are shared by design:
 
 ```bash
 socc analyze irq board.dts
 ```
 
 ```text
-[CRITICAL] IRQ-C01  GIC SPI IRQ 45 claimed by spi0 and uart0 simultaneously.
+[CRITICAL] IRQ-C01  GIC SPI IRQ 333
+    Interrupt GIC SPI IRQ 333 is claimed by 2 enabled nodes, and the device tree does not relate them.
 ```
 
 #### socc analyze memory
 
-O(n log n) sweep-line detects every class of `reg` address-space collision:
+Translates every `reg` through `ranges` to a CPU address and reports enabled
+nodes that collide.  Like `analyze irq`, it accepts a preprocessed DTS or a DTB:
 
 | Rule | Description |
 |------|-------------|
@@ -269,6 +272,7 @@ O(n log n) sweep-line detects every class of `reg` address-space collision:
 | `MM-003` | Partial overlap — silent memory corruption |
 | `MM-004` | Zero-size region |
 | `MM-005` | Suspiciously large region (> 512 MiB) |
+| `MM-007` | Outside the `ranges` of its bus |
 
 #### socc analyze deps
 

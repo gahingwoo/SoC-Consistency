@@ -113,6 +113,7 @@ These rules are reported by the dedicated diagnostic subcommands.
 | MM-003 | E   | Two MMIO regions partially overlap                 |
 | MM-004 | W   | `reg` entry has zero size                          |
 | MM-005 | W   | Single mapping larger than 512 MiB                 |
+| MM-007 | E   | Window outside the `ranges` of its bus             |
 
 ### `socc check-deps`
 
@@ -137,10 +138,10 @@ These rules are reported by the dedicated diagnostic subcommands.
 
 | Code    | Sev      | Description                                                     |
 |---------|----------|-----------------------------------------------------------------|
-| IRQ-C01 | critical | Two active nodes share the same non-shared GIC SPI/PPI line     |
+| IRQ-C01 | critical | Two unrelated active nodes claim the same interrupt line        |
 | IRQ-C02 | E        | Device bound to architecturally reserved PPI (SGI/FIQ/timer)   |
 | IRQ-C03 | E        | `interrupt-parent` points to a missing or disabled controller   |
-| IRQ-C04 | W        | Interrupt controller missing `#interrupt-cells` property        |
+| IRQ-C04 | W / E    | Controller without `#interrupt-cells` / `interrupts` does not fit it |
 
 ---
 
@@ -632,6 +633,21 @@ this sequence causes DRAM PHY calibration failure and a non-bootable board.
 The scanner builds a sorted list of all `reg` windows from enabled nodes and
 runs a sweep-line algorithm to detect every class of address-space collision.
 
+Addresses are CPU addresses: each `reg` is translated through the `ranges` of
+all buses above the node.  Windows that no `ranges` leads to (I2C, SPI, MDIO,
+flash partitions, offsets inside a syscon) are counted, not compared, and so
+are the windows of disabled nodes, which are often a second description of a
+block that is in use.
+
+These overlaps are part of the design and are not reported: a node inside its
+parent; the window of a `simple-bus`; a region of `/reserved-memory` in
+`/memory`, and a device in memory reserved for it; a `syscon` with another
+syscon, with a few registers, or with an additional `reg` entry of another
+device; a few registers that a clock, reset or interrupt provider, or an
+additional `reg` entry, has in a larger block; and a block that covers a node it
+refers to (a GMU and its clock controller).  Two nodes whose first windows start
+at the same address are always reported.
+
 | Code   | Description                                                                  |
 |--------|------------------------------------------------------------------------------|
 | MM-001 | Two nodes declare exactly the same base address and size (duplicate node).   |
@@ -639,6 +655,7 @@ runs a sweep-line algorithm to detect every class of address-space collision.
 | MM-003 | Two regions share some but not all addresses (partial overlap).              |
 | MM-004 | A `reg` entry has size 0; `ioremap()` will return NULL.                      |
 | MM-005 | A single mapping exceeds 512 MiB (likely a copy-paste size error).           |
+| MM-007 | No `ranges` entry of a bus covers the address, so the CPU cannot reach it.   |
 
 ---
 
@@ -684,13 +701,24 @@ the hardware limits stored in the SoC database.
 ### IRQ-Cxx — IRQ Collision Checker (`socc check-irq`)
 
 Builds a map of all interrupt assignments from enabled nodes and checks for
-conflicts and routing errors.
+conflicts and routing errors.  Each interrupt controller is a domain of its own;
+the controller is found through inherited `interrupt-parent`,
+`interrupts-extended` and `interrupt-map`.
+
+Lines that are shared by design are listed separately, with the reason: a device
+and its IOMMU or its child; devices joined by `phys` or a graph; children of one
+device; registers in the same 1 KiB block; a device type that has no line of its
+own in this SoC; private interrupts of different CPUs; and active-low level
+interrupts of external chips, whose open-drain outputs can be wired together.
+The checker cannot see whether the last ones really are: compare them with the
+schematic.
 
 | Code    | Description                                                                   |
 |---------|-------------------------------------------------------------------------------|
-| IRQ-C01 | Two active nodes claim the same non-shared GIC SPI or PPI line simultaneously.|
+| IRQ-C01 | Two active nodes claim the same line and nothing in the tree relates them.    |
 |         | Results in `-EBUSY` or an interrupt storm at runtime.                         |
 | IRQ-C02 | A driver is bound to a PPI in the reserved range (SGI 0–7, PPI 13–15).       |
 |         | These lines are architecturally reserved for SGIs, FIQs, and timer IRQs.     |
 | IRQ-C03 | `interrupt-parent` points to a node that is missing or has `status = "disabled"`.|
-| IRQ-C04 | An interrupt controller node is missing the `#interrupt-cells` property.     |
+| IRQ-C04 | An interrupt controller node is missing the `#interrupt-cells` property, or  |
+|         | the cells of `interrupts` do not fit its controller (error).                  |
