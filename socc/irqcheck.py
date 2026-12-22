@@ -44,6 +44,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple
 
+from socc.dt import alias_index
 from socc.memmap import cpu_regions, refers_to
 from socc.model import SoC, IRNode
 from socc.model.soc import _flatten
@@ -315,7 +316,7 @@ class _Sharing:
         if self._parts_of_one_device(x, y):
             return "parts of one device"
         if _off_soc(x) and _off_soc(y):
-            return self._wired_or(a, b)
+            return None if self.wrong_pin(a, b, key) else self._wired_or(a, b)
         if _blocks(x) & _blocks(y):
             # timer@1c20c00, watchdog@1c20c90 and rtc@1c20d00 in sun7i-a20.dtsi,
             # serial@21c0500 and serial@21c0600 in fsl-ls1028a.dtsi
@@ -370,6 +371,37 @@ class _Sharing:
         if "syscon" in compatibles or "simple-mfd" in compatibles or _off_soc(parent):
             return True
         return "#iommu-cells" in parent.properties
+
+    def wrong_pin(self, a: IRQClaim, b: IRQClaim, key: Tuple) -> Optional[IRQClaim]:
+        """The one of two chips whose pinctrl group is for another pin than its interrupt.
+
+        On Rockchip a group names its pads as numbers.  hym8563 of
+        rk3588-rock-5b-5bp-5t.dtsi has <&gpio0 RK_PB0 ...> as interrupt and in
+        hym8563_int; a chip that got the interrupt of its neighbour in a copy still
+        has its own group.  Chips that share a pin have it in both groups, or the
+        second one has none.
+        """
+        controller = self.soc.nodes.get(key[0])
+        if controller is None or "rockchip,gpio-bank" not in iter_compatibles(controller):
+            return None
+        bank = alias_index(self.soc, controller, "gpio")
+        if bank is None:
+            return None
+        pads = [self._gpio_pads(claim.node) for claim in (a, b)]
+        for claim, own, other in ((a, *pads), (b, *pads[::-1])):
+            if own and (bank, key[2]) not in own and (bank, key[2]) in other:
+                return claim
+        return None
+
+    def _gpio_pads(self, node: IRNode) -> Set[Tuple[int, int]]:
+        """(bank, pin) that pinctrl-0 of *node* selects as GPIO (function 0)."""
+        pads: Set[Tuple[int, int]] = set()
+        for _, group, _ in self.soc.phandle_args(node.properties.get("pinctrl-0", []), None):
+            if group is not None:
+                cells = _flatten(group.properties.get("rockchip,pins", []))
+                pads |= {(bank, pin) for bank, pin, function in zip(
+                    cells[0::4], cells[1::4], cells[2::4]) if function == 0}
+        return pads
 
     @staticmethod
     def _wired_or(a: IRQClaim, b: IRQClaim) -> Optional[str]:
@@ -629,6 +661,14 @@ def check_irq(soc: SoC) -> IRQReport:
                 "Correct the pin of one chip, or use IRQ_TYPE_LEVEL_LOW in all of them "
                 "if the outputs are wired together."
             )
+            wrong = next((w for i, a in enumerate(strangers) for b in strangers[i + 1:]
+                          for w in [sharing.wrong_pin(a, b, line)] if w is not None), None)
+            if wrong is not None:
+                description = (
+                    f"Interrupt {key} is claimed by {len(strangers)} external chips, but the "
+                    f"pinctrl-0 of {wrong.node_name} selects another pin."
+                )
+                suggestion = f"Correct the interrupt of {wrong.node_name}, or its pinctrl group."
         if len(strangers) == 2 and sharing.suspect_in_dtsi(*strangers, line):
             description = (
                 f"Interrupt {key} is claimed by {strangers[0].node_name} and "

@@ -766,7 +766,8 @@ own in this SoC; two devices that the mainline `.dtsi` of the SoC puts on one li
 private interrupts of different CPUs; and active-low level
 interrupts of external chips, whose open-drain outputs can be wired together.
 The checker cannot see whether the last ones really are: compare them with the
-schematic.  Sharing in a `.dtsi` that looks like a mistake there (one of several
+schematic.  On Rockchip boards, a chip whose own `pinctrl-0` selects another pin than
+the shared one is reported.  Sharing in a `.dtsi` that looks like a mistake there (one of several
 timers of `imx8mp.dtsi`) is still reported, and the message says that the board
 file is not the cause.
 

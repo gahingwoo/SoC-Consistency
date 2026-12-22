@@ -151,3 +151,24 @@ def test_private_interrupt_that_the_gic_does_not_have():
     assert not check_irq(tree(body % "3 64")).issues  # an extended PPI of GICv3
     extended = body.replace("interrupts = <", "interrupts-extended = <&gic ")
     assert [i.rule_id for i in check_irq(tree(extended % "1 333")).issues] == ["IRQ-C04"]
+
+
+def test_copied_interrupt_of_an_external_chip():
+    """rtc@51 of rk3588-rock-5b.dts with the interrupt of pmic@0, but its own pinctrl group."""
+    body = """aliases { gpio0 = &gpio0; };
+        gpio0: gpio@fd8a0000 { compatible = "rockchip,gpio-bank"; reg = <0xfd8a0000 0x100>;
+            gpio-controller; #gpio-cells = <2>; interrupt-controller; #interrupt-cells = <2>; };
+        pinctrl { a: pmic-pins { rockchip,pins = <0 7 0 0>; }; b: rtc-int { rockchip,pins = <0 8 0 0>; }; };
+        i2c@fd880000 { #address-cells = <1>; #size-cells = <0>;
+            pmic@0 { compatible = "x,pmic"; reg = <0>; interrupt-parent = <&gpio0>;
+                     interrupts = <7 8>; pinctrl-0 = <&a>; };
+            rtc@51 { compatible = "x,rtc"; reg = <0x51>; interrupt-parent = <&gpio0>;
+                     interrupts = <%d 8>; %s }; };"""
+    copied = check_irq(tree(body % (7, "pinctrl-0 = <&b>;")))
+    assert [i.rule_id for i in copied.issues] == ["IRQ-C01"]
+    assert "pinctrl-0 of rtc@51 selects another pin" in copied.issues[0].description
+    assert not check_irq(tree(body % (8, "pinctrl-0 = <&b>;"))).issues
+    # wired together, as the two rk806 of rk3588-evb1-v10.dts
+    for pins in ("pinctrl-0 = <&a>;", ""):
+        report = check_irq(tree(body % (7, pins)))
+        assert not report.issues and len(report.shared) == 1
