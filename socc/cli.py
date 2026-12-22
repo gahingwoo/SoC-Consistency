@@ -8,6 +8,8 @@ existing scripts continue to work unchanged.
 import click
 
 from socc import __version__
+from socc.parser import DTSSyntaxError
+from socc.preprocess import UnpreprocessedDTSError
 
 # ── top-level commands ────────────────────────────────────────────────────────
 from socc.commands.core import (
@@ -27,7 +29,17 @@ from socc.commands.socdef_cmds   import socdef_group
 
 # ── main group ────────────────────────────────────────────────────────────────
 
-@click.group()
+class _InputErrors(click.Group):
+    """Reports an unreadable device tree as an error message in every command."""
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except (DTSSyntaxError, UnpreprocessedDTSError) as exc:
+            raise click.ClickException(str(exc)) from exc
+
+
+@click.group(cls=_InputErrors)
 @click.version_option(version=__version__, prog_name="socc")
 def cli():
     """socc — SoC device-tree consistency checker.
