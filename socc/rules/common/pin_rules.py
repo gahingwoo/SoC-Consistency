@@ -53,10 +53,16 @@ _BUS_COMPAT_KEYWORDS = [
     "spi",
     "pwm",
     "can",
-    "snps,dw-mshc", "sdmmc", "usdhc", "sdhci",
+    "sdmmc", "usdhc", "sdhci",
     "serial",
 ]
 
+
+# SD/MMC controllers named after the IP: "rockchip,rk3588-dw-mshc",
+# "rockchip,rk3588-dwcmshc", "allwinner,sun50i-a64-emmc", "amlogic,meson-gx-mmc".
+# Not "rockchip,rk3399-emmc-phy", "mmc-pwrseq-emmc" (a reset line), "mmc-card" or
+# "qcom,mmcc-msm8996" (a clock controller).
+_MMC_RE = re.compile(r"(?<![a-z0-9])(?<!pwrseq-)(dw-mshc|dwcmshc|e?mmc)(?= |$)")
 
 # Devices that merely *consume* a bus signal (e.g. pwm-leds, pwm-fan) are not
 # bus controllers and need no pinctrl of their own.
@@ -91,7 +97,7 @@ def _classify_bus(node_name: str, compatible: str) -> str | None:
             for bus_key in _BUS_REQUIRED_SIGNALS:
                 if bus_key in kw or bus_key == canonical:
                     return bus_key
-    return None
+    return "sdmmc" if _MMC_RE.search(compatible.lower()) else None
 
 
 def _compatible_str(props) -> str:
@@ -127,6 +133,10 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
       rk3562-evb2-v10.dts (uart0) and rk3368-px5-evb.dts (uart4).  The boot
       loader already uses these pads.  rk3588-base.dtsi and rk3576.dtsi set
       pinctrl-0 on every UART, so there a missing one was removed.
+    * the eMMC (``non-removable`` with an eMMC speed) of a Rockchip SoC: rk3308.dtsi
+      and rk356x-base.dtsi give it no default pins, and rk3308-roc-cc.dts,
+      rk3566-box-demo.dts and rk3562-evb2-v10.dts none either.  The boot
+      loader has used its pads.  SD cards and Wi-Fi modules have pins on every board.
     * a PWM controller whose consumer selects the output pad: ac200-clk
       ("pwm-clock") in sun50i-h6.dtsi (linux-next) has pwms = <&pwm 1 42 0> and
       pinctrl-0 = <&pwm1_pin>, and sun50i-h6-tanix.dtsi only enables &pwm.
@@ -138,7 +148,12 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
         return True
     if "#pwm-cells" in node.properties and _pwm_consumer_selects_pad(model, node):
         return True
-    if not model.is_built_on("rockchip") or not any(c.endswith("-uart") for c in compatibles):
+    if not model.is_built_on("rockchip"):
+        return False
+    if (any(_MMC_RE.search(c) for c in compatibles) and "non-removable" in node.properties
+            and any(p == "cap-mmc-highspeed" or p.startswith("mmc-hs") for p in node.properties)):
+        return True
+    if not any(c.endswith("-uart") for c in compatibles):
         return False
     dtsi_sets_no_pins = any(
         other is not node and "pinctrl-0" not in other.properties

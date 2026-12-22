@@ -69,3 +69,29 @@ def test_controllers_of_one_wrapper_have_their_own_lines():
         };"""
     assert [i.rule_id for i in check_irq(tree(body % 608)).issues] == ["IRQ-C01"]
     assert not check_irq(tree(body % 602)).issues
+
+
+# ── PIN-301 ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("vendor,compat,props,reported", [
+    # &sdmmc of rk3588-rock-5b.dts and others after /delete-property/ pinctrl-0
+    ("rockchip", "rockchip,rk3588-dw-mshc", "", True),
+    ("allwinner", "allwinner,sun50i-a64-mmc", "", True),
+    ("allwinner", "allwinner,sun50i-a64-emmc", "non-removable; mmc-hs200-1_8v;", True),
+    ("amlogic", "amlogic,meson-gx-mmc", "", True),
+    # an SDIO Wi-Fi module
+    ("rockchip", "rockchip,rk3588-dw-mshc", "non-removable; cap-sdio-irq;", True),
+    # rk3566-box-demo.dts and rk3308-roc-cc.dts, &sdhci and &emmc: no pins
+    ("rockchip", "rockchip,rk3568-dwcmshc", "non-removable; mmc-hs200-1_8v;", False),
+    ("rockchip", "rockchip,rk3308-dw-mshc", "non-removable; cap-mmc-highspeed;", False),
+    # 85 boards such as meson-axg-jethome-jethub-j100.dts; msm8996.dtsi
+    ("amlogic", "mmc-pwrseq-emmc", "", False),
+    ("qcom", "qcom,mmcc-msm8996", "", False),
+    ("rockchip", "rockchip,rk3399-emmc-phy", "", False),
+])
+def test_mmc_controller_without_pins(vendor, compat, props, reported):
+    body = 'mmc@fe2c0000 { compatible = "%s"; reg = <0xfe2c0000 0x4000>; %s %s };'
+    without = codes(body % (compat, props, ""), f"{vendor},x", "unknown")
+    assert (("PIN-301", "/mmc@fe2c0000") in without) == reported
+    pins = "pinctrl-0 = <&sd>; }; sd: sd-pins { "
+    assert not codes(body % (compat, props, pins), f"{vendor},x", "unknown")

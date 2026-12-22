@@ -372,7 +372,8 @@ and creates the `/dev` entry, but the pads remain in GPIO state — the
 peripheral is electrically disconnected.
 
 Not reported: nodes without `compatible`, `i2c-gpio` buses (the GPIOs select the
-pads), controllers inside a PMIC on SPMI, and UARTs that no mainline board of
+pads), controllers inside a PMIC on SPMI, the eMMC of a Rockchip SoC
+(`non-removable`; the boot loader has used its pads), and UARTs that no mainline board of
 the SoC gives pins (`uarts_without_pins`, generated from mainline): the boot
 loader has already set up the pads of these consoles.
 
