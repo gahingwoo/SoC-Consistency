@@ -47,6 +47,17 @@ security_blocks:
   disabled:
     - "jr@1000"
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/soc@0/bus@30000000/gpc@303a0000 0 90"
+    nodes:
+      - ["/soc@0/bus@30000000/sai@30030000", "/soc@0/bus@30000000/sai@30040000"]
+  - line: "/soc@0/bus@30000000/gpc@303a0000 0 49"
+    nodes:
+      - ["/soc@0/bus@30000000/tmu@30260000", "/soc@0/bus@30000000/clock-controller@30360000"]
+
 # Over the 15 mainline boards arch/arm64/boot/dts/freescale/imx8mq-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

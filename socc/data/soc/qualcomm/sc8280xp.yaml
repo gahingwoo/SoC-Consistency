@@ -56,6 +56,14 @@ security_blocks:
     - "qcom,sc8280xp-qfprom"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/soc@0/interrupt-controller@17a00000 0 689"
+    nodes:
+      - ["/soc@0/iommu@3da0000", "/soc@0/iommu@15000000"]
+
 # Over the 7 mainline boards arch/arm64/boot/dts/qcom/sc8280xp-*, sa8295p-*, sa8540p-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

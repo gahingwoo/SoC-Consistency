@@ -165,6 +165,14 @@ security_blocks:
     - "qcom,trng"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/soc@0/interrupt-controller@17a00000 0 581"
+    nodes:
+      - ["/soc@0/pmu@90b5400", "/soc@0/pmu@90b6400"]
+
 # Over the 3 mainline boards arch/arm64/boot/dts/qcom/lemans-*, qcs9100-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

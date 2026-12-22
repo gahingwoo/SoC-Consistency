@@ -7,8 +7,8 @@ every entry of SOCS from the pinned mainline tree: CPU types, clock and pin
 controllers, GPIO banks, and, where a rule reads them, the highest on-die thermal
 trip, the highest IO bank supply and the UARTs without pins over all mainline boards,
 the thermal zones without critical trip and SCMI sensors of the dtsi, the devices
-behind an IOMMU, the crypto blocks Linux drives and the CPU voltages.  Do not edit
-the block by hand.  Also writes socc/data/pmic/axp.yaml, the output ranges of the
+behind an IOMMU, the crypto blocks Linux drives, the interrupt lines that unrelated
+devices of the dtsi share, and the CPU voltages.  Do not edit the block by hand.  Also writes socc/data/pmic/axp.yaml, the output ranges of the
 AXP PMICs.  Rockchip has its own script, gen_rockchip_data.py.
 """
 
@@ -18,6 +18,7 @@ import re
 import sys
 from collections import Counter
 from concurrent.futures import Executor, ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
@@ -27,6 +28,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import yaml  # noqa: E402
 
 from mainline_tree import MAINLINE_COMMIT, ensure_tree, preprocess  # noqa: E402
+from socc.irqcheck import shared_in_dtsi  # noqa: E402
 from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
 from socc.rules.allwinner.gpio_rules import bank_supplies  # noqa: E402
@@ -289,6 +291,37 @@ def scmi_soc_sensors(model) -> List[int]:
         if sensor is not None and is_scmi_protocol(sensor, SENSOR)})
 
 
+@lru_cache(maxsize=None)
+def interrupt_sharing(tree: Path, soc: str) -> List[Dict[str, Any]]:
+    """Result of shared_in_dtsi() for the dtsi of *soc*."""
+    entry = SOCS[soc]
+    return shared_in_dtsi(load(tree, tree / entry.directory / entry.dtsi, soc))
+
+
+def _sharers(row: Dict[str, Any]) -> Tuple[str, str]:
+    """(interrupt number, kind of node), e.g. ("90", "sai")."""
+    return row["line"].split()[-1], row["nodes"][0][0].rsplit("/", 1)[1].partition("@")[0]
+
+
+def shared_interrupts(tree: Path, soc: str) -> List[Dict[str, Any]]:
+    """Interrupt lines that the dtsi gives to devices it does not relate otherwise.
+
+    A pair that looks like a mistake is none if another dtsi of the vendor has it
+    too: SAI5 and SAI6 share SPI 90 on every i.MX 8M (I2S56_IRQn in NXP's headers).
+    Only imx8mp.dtsi has two GPTs on one line.
+    """
+    dtsi, vendor = SOCS[soc].dtsi, soc.split("/")[0]
+    rows = []
+    for row in interrupt_sharing(tree, soc):
+        if row.get("suspect") and any(
+                _sharers(row) == _sharers(other) for name, entry in SOCS.items()
+                if name.startswith(f"{vendor}/") and entry.dtsi != dtsi
+                for other in interrupt_sharing(tree, name)):
+            row = {key: value for key, value in row.items() if key != "suspect"}
+        rows.append(row)
+    return rows
+
+
 def zones_without_critical(model, limits: Dict[str, Any]) -> List[str]:
     """On-die zones of the dtsi that throttle or report, but never shut down."""
     types: Dict[str, set] = {}
@@ -410,6 +443,16 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
                                             for c in iter_compatibles(node) if c != "syscon"}), "  "),
               *yaml_list("disabled", sorted(node.name for node in blocks
                                             if not model.is_enabled(node) and node.name not in used), "  ")]
+    shared = shared_interrupts(tree, soc)
+    if shared:
+        lines += ["", "# Interrupt lines (controller, type, number) that the dtsi gives to devices which",
+                  "# it does not relate otherwise. `suspect`: one device type, whose other instances",
+                  "# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)",
+                  "shared_interrupts:"]
+        for row in shared:
+            lines.append(f'  - line: "{row["line"]}"')
+            lines += ["    suspect: true"] if row.get("suspect") else []
+            lines += ["    nodes:", *(f'      - ["{a}", "{b}"]' for a, b in row["nodes"])]
     # {path of a UART: [boards that enable it, boards that give it pins]}
     used: Dict[str, List[int]] = {}
     for x in surveys:
