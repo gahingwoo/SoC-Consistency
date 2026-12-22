@@ -93,6 +93,7 @@ report begins with SE-002, which lists them.
 | REF-101    | E   | References  | Entry with a cell too few or too many for its provider    |
 | REF-102    | W   | References  | Enabled device uses a disabled regulator, clock, PHY, ... |
 | REF-103    | W   | References  | `clock-names` and the like name an entry that is missing  |
+| REF-104    | E   | References  | `pwm-fan`, `adc-keys`, ... without the PWM, channel or GPIO |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
 | PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
 | AW-001     | E   | Allwinner   | <a id="aw-001"></a>AXP PMIC supply missing                                   |
@@ -597,6 +598,17 @@ disabled ones refer to, and `status = "fail-needs-probe"`.
 `io-channel-names` or `nvmem-cell-names` has more names than `clocks` and so on have entries, for
 example after `/delete-property/ clocks`.  A driver finds an entry by the position of its name.
 `power-domain-names` is checked by PD-009.
+
+---
+
+#### <a id="ref-104"></a>REF-104 — Generic device without its resource
+
+**Severity**: error | **Applies to**: all SoCs
+
+`pwm-backlight`, `pwm-beeper`, `pwm-clock`, `pwm-fan`, `pwm-regulator` and `pwm-vibrator` need
+`pwms`; `adc-keys`, `current-sense-shunt`, `generic-adc-thermal` and `voltage-divider` need
+`io-channels`; `gpio-ir-receiver` needs `gpios` and `gpio-mux` needs `mux-gpios`.  Without it
+the driver stops with an error.
 
 ---
 

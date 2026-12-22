@@ -497,8 +497,59 @@ class REF103NameWithoutEntry(BaseRule):
         return count
 
 
+# ── REF-104 ──────────────────────────────────────────────────────────────────
+
+# Generic device -> properties of which its probe needs one
+_REQUIRED = {
+    "pwm-backlight": ("pwms",),                # devm_pwm_get() in video/backlight/pwm_bl.c
+    "pwm-beeper": ("pwms",),                   # input/misc/pwm-beeper.c
+    "pwm-clock": ("pwms",),                    # clk/clk-pwm.c
+    "pwm-fan": ("pwms",),                      # hwmon/pwm-fan.c
+    "pwm-regulator": ("pwms",),                # regulator/pwm-regulator.c
+    "pwm-vibrator": ("pwms",),                 # input/misc/pwm-vibra.c
+    "adc-keys": ("io-channels",),              # devm_iio_channel_get(), input/keyboard/adc-keys.c
+    "current-sense-shunt": ("io-channels",),   # iio/afe/iio-rescale.c
+    "generic-adc-thermal": ("io-channels",),   # thermal/thermal-generic-adc.c
+    "voltage-divider": ("io-channels",),       # iio/afe/iio-rescale.c
+    "gpio-ir-receiver": ("gpios", "gpio"),     # media/rc/gpio-ir-recv.c
+    "gpio-mux": ("mux-gpios",),                # mux/gpio.c
+}
+
+
+class REF104GenericDeviceWithoutResource(BaseRule):
+    """REF-104: a device that only is a use of a PWM, ADC channel or GPIO names none.
+
+    Basis: each driver in _REQUIRED ends its probe with an error without it, and all such
+    nodes of the 1,234 mainline boards have it.
+    """
+
+    code = "REF-104"
+    name = "Generic Device Without Its Resource"
+    description = "pwm-fan, pwm-backlight, adc-keys and the like must name the PWM, ADC channel or GPIO they use."
+    severity = "error"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        violations: List[Violation] = []
+        if model.is_partial:
+            return violations
+        for node in _enabled_nodes(model):
+            for compatible in iter_compatibles(node):
+                props = _REQUIRED.get(compatible)
+                if props is None or any(p in node.properties for p in props):
+                    continue
+                violations.append(self._create_violation(
+                    message=f"{node.path} ({compatible}) has no {props[0]}.",
+                    impact="Its driver has nothing to work with and stops with an error.",
+                    suggestion=f"Add {props[0]} as the board is wired, or disable the node.",
+                    location=node.path,
+                    affected_nodes=[node.path],
+                ))
+        return violations
+
+
 def register_reference_rules(registry, soc_name: str = "common") -> None:
     """Register the rules on references."""
     registry.register(REF101SpecifierLength(), soc_name)
     registry.register(REF102DisabledProvider(), soc_name)
     registry.register(REF103NameWithoutEntry(), soc_name)
+    registry.register(REF104GenericDeviceWithoutResource(), soc_name)

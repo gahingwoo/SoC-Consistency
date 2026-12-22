@@ -1,4 +1,4 @@
-"""REF-101, REF-102 and REF-103: faults that a board author makes, and
+"""REF-101, REF-102, REF-103 and REF-104: faults that a board author makes, and
 the valid forms next to them, which must stay silent.
 
 Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang or gcc.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.api import check_source  # noqa: E402
 
-NEW = {"REF-101", "REF-102", "REF-103"}
+NEW = {"REF-101", "REF-102", "REF-103", "REF-104"}
 EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
@@ -193,7 +193,7 @@ def test_overlay_does_not_tell_what_is_enabled():
     assert not [f for f in findings(text.encode(), "x.dtso") if f["code"] == "REF-102"]
 
 
-# ── REF-103 ─────────────────────────────────────────────────────────────────
+# ── REF-103, REF-104 ─────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("props", [
     'clock-names = "bus";', 'clocks = <&osc>; clock-names = "bus", "core";',
@@ -217,6 +217,12 @@ def test_name_with_entry(props):
 def test_wrong_cells_are_not_reported_as_missing_entries_too():
     text = tree(DEVICE % 'clocks = <&clk>, <&osc 7>; clock-names = "bus", "core";')
     assert codes(text) == ["REF-101"]
+
+
+def test_generic_device_without_resource():
+    assert codes(tree('fan { compatible = "pwm-fan"; };')) == ["REF-104"]
+    assert codes(tree('fan { compatible = "pwm-fan"; status = "disabled"; };')) == []
+    assert codes(tree('fan { compatible = "pwm-fan"; pwms = <&pwm 0 5>; };')) == []
 
 
 # ── all of them ──────────────────────────────────────────────────────────────
