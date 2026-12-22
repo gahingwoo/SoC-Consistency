@@ -6,13 +6,16 @@ or gcc.  A missing prerequisite is a failure, not a skip.
 
 import fnmatch
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import traceback
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +24,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import gen_soc_data  # noqa: E402
 from mainline_tree import DTS_DIR, ensure_tree, preprocess  # noqa: E402
 from socc.commands.analyze_cmds import analyze_irq, analyze_memory  # noqa: E402
+from socc.commands._shared import load_board  # noqa: E402
 from socc.irqcheck import check_irq  # noqa: E402
 from socc.memmap import check_memory, cpu_regions  # noqa: E402
 from socc.parser import parse_dts_file  # noqa: E402
@@ -33,25 +37,27 @@ GENUINE = [
     # Chips with open-drain outputs on one pin, declared IRQ_TYPE_EDGE_FALLING:
     # the edge of the second is lost while the first holds the line low.
     ("imx8mp-beacon-kit.dts", "IRQ-C01", ["gpio@20", "hdmi@3d", "gpio@20", "gpio@21"]),
+    ("imx8m[mn]-tqma8mq?l-mba8mx.dts", "IRQ-C01", ["gpio@23", "gpio@27"]),
+    ("imx8mq-tqma8mq-mba8mx.dts", "IRQ-C01", ["gpio@23", "gpio@25"]),
     ("imx8mp-hummingboard-iiot.dts", "IRQ-C01", ["light-sensor@44", "accelerometer@53"]),
     # The modem region 0x86000000 + 0x8c00000 of sc7180-idp.dts covers the
     # ipa_fw_mem region of sc7180.dtsi.
     ("sc7180-idp.dts", "MM-002", ["memory@86000000", "memory@8b700000"]),
+    # kodiak.dtsi: display-controller@ae01000 { reg = <0 0x0ae01000 0 0x8f030>; } reaches
+    # 0x30 bytes into displayport-controller@ae90000; all other SoCs have 0x8f000.
+    # These boards enable DisplayPort.
+    *((board, "MM-003", ["display-controller@ae01000", "displayport-controller@ae90000"])
+      for board in ("qcm6490-fairphone-fp5.dts", "qcm6490-particle-tachyon.dts",
+                    "qcs6490-rb3gen2.dts", "qcs6490-thundercomm-*", "sc7280-herobrine-*")),
+    # imx95-19x19-evk-sof.dts: the firmware window 0x80000000 + 0x6100000 is in RAM,
+    # of which only the first 0x1000000 are reserved
+    ("imx95-19x19-evk-sof.dts", "MM-002", ["memory@80000000", "cm7-cpu@80000000"]),
+    ("imx95-19x19-evk-sof.dts", "MM-002", ["cm7-cpu@80000000", "memory@80000000"]),
+    # msm8998-sony-xperia-yoshino.dtsi enlarges hyp_mem from 0x600000 to 0x3700000,
+    # over three regions of msm8998.dtsi
+    *(("msm8998-sony-xperia-yoshino-*", "MM-002", ["memory@85800000", region])
+      for region in ("memory@85e00000", "smem-mem@86000000", "memory@86200000")),
 ]
-# kodiak.dtsi: display-controller@ae01000 { reg = <0 0x0ae01000 0 0x8f030>; } reaches
-# 0x30 bytes into displayport-controller@ae90000; all other SoCs have 0x8f000.
-DPU = ("MM-003", ["display-controller@ae01000", "displayport-controller@ae90000"])
-# kodiak.dtsi: wifi@17a10040 has size 0; ath11k uses only the address (for MSIs)
-WIFI = ("MM-004", ["wifi@17a10040"])
-KODIAK = {
-    "qcm6490-fairphone-fp5.dts": [DPU, WIFI],
-    "qcm6490-idp.dts": [WIFI],
-    "qcm6490-particle-tachyon.dts": [DPU],
-    "qcm6490-shift-otter.dts": [WIFI],
-    "qcs6490-rb3gen2.dts": [DPU, WIFI],
-    "qcs6490-thundercomm-minipc-g1iot.dts": [DPU],
-    "qcs6490-thundercomm-rubikpi3.dts": [DPU],
-}
 
 ROCKCHIP = [(DTS_DIR, b.name) for p in ("rk", "px30")
             for b in sorted((ensure_tree() / DTS_DIR).glob(f"{p}*.dts"))
@@ -60,8 +66,9 @@ ROCKCHIP = [(DTS_DIR, b.name) for p in ("rk", "px30")
 OTHERS = [(gen_soc_data.SOCS[soc].directory, board.name) for soc in gen_soc_data.SOCS
           for board in gen_soc_data.board_files(ensure_tree(), soc)]
 BOARDS = dict((name, directory) for directory, name in ROCKCHIP + OTHERS)
+WORKERS = min(4, os.cpu_count() or 1)
 # Checked as a DTB as well.  Only a sample of the other boards, to save time.
-COMPILED = {n for n in BOARDS if n.startswith(("rk3588", "rk3576"))} | set(list(BOARDS)[::5])
+COMPILED = {n for n in BOARDS if n.startswith(("rk3588", "rk3576"))} | set(list(BOARDS)[::10])
 
 
 def compile_dts(dts):
@@ -78,13 +85,22 @@ def names(issue):
 
 def analyze(path):
     """[(rule, node names)] of both engines."""
-    model = parse_dts_file(str(path), preprocess=path.suffix == ".dtb")
+    model = load_board(str(path))
     memory, irq = check_memory(model), check_irq(model)
-    assert len(memory.regions) > 20 and irq.total_claims > 20 and not memory.undecoded
+    # amlogic-a4-a113l2-ba400.dts has 6 interrupts, the fewest
+    assert len(memory.regions) > 5 and irq.total_claims > 5 and not memory.undecoded
     return [(issue.rule_id, names(issue)) for issue in memory.issues + irq.issues]
 
 
 def survey(tree, name):
+    """Findings, or the traceback: one bad board must not fail all the others."""
+    try:
+        return survey_board(tree, name)
+    except Exception:
+        return traceback.format_exc()
+
+
+def survey_board(tree, name):
     text = preprocess(tree, tree / BOARDS[name] / name)
     with tempfile.TemporaryDirectory() as tmp:
         dts = Path(tmp) / name
@@ -96,7 +112,7 @@ def survey(tree, name):
 def results():
     """Analyze every board once, in parallel."""
     tree = ensure_tree()
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(WORKERS) as pool:
         return dict(zip(BOARDS, pool.map(survey, [tree] * len(BOARDS), BOARDS, chunksize=4)))
 
 
@@ -104,13 +120,14 @@ def results():
 
 def test_board_list():
     assert sum(n.startswith(("rk3588", "rk3576")) for _, n in ROCKCHIP) == 64
-    assert (len(ROCKCHIP), len(OTHERS)) == (226, 294)
+    assert (len(ROCKCHIP), len(OTHERS)) == (226, 540)
 
 
 @pytest.mark.parametrize("board", BOARDS)
 def test_mainline_board(board, results):
     expected = [(rule, nodes) for pattern, rule, nodes in GENUINE
-                if fnmatch.fnmatch(board, pattern)] + KODIAK.get(board, [])
+                if fnmatch.fnmatch(board, pattern)]
+    assert isinstance(results[board], list), results[board]
     for found in results[board]:  # source, then compiled
         assert sorted(found) == sorted(expected)
 
@@ -122,6 +139,14 @@ ROCK4D = "rk3576-rock-4d.dts"
 A64 = "sun50i-a64-pinebook.dts"
 G12A = "meson-g12a-sei510.dts"
 SDM845 = "sdm845-db845c.dts"
+D1 = "sun20i-d1-nezha.dts"
+AXG = "meson-axg-s400.dts"
+IMX8MM = "imx8mm-evk.dts"
+IMX8MQ = "imx8mq-evk.dts"
+IMX93 = "imx93-11x11-evk.dts"
+SM8450 = "sm8450-hdk.dts"
+SC8280XP = "sc8280xp-crd.dts"
+SC7280 = "sc7280-idp.dts"
 SPI = "interrupts = <0 %d 4 0>;"
 EXTRA = "/ { extra@%x { compatible = \"a,b\"; reg = <0x0 0x%x 0x0 0x%x>; }; };"
 I2C_CHIPS = """&i2c1 { status = "okay";
@@ -189,6 +214,25 @@ INJECTED = [
     # PCI INTA goes through interrupt-map to SPI 149
     (SDM845, "/ { x { compatible = \"a,b\"; interrupts = <0 149 4>; }; };",
      [("IRQ-C01", ["pcie@1c00000", "x"])], "GIC SPI IRQ 149"),
+    # ── one per added family
+    (D1, "&uart2 { status = \"okay\"; interrupts = <18 4>; };",
+     [("IRQ-C01", ["serial@2500000", "serial@2500800"])], "IRQ 18 is claimed by 2"),
+    (AXG, "&uart_AO_B { status = \"okay\"; interrupts = <0 193 1>; };",
+     [("IRQ-C01", ["serial@3000", "serial@4000"])], "GIC SPI IRQ 193"),
+    (IMX8MM, "&uart4 { status = \"okay\"; interrupts = <0 27 4>; };",
+     [("IRQ-C01", ["serial@30890000", "serial@30a60000"])], "GIC SPI IRQ 27"),
+    (IMX93, "&lpuart2 { status = \"okay\"; interrupts = <0 19 4>; };",
+     [("IRQ-C01", ["serial@44380000", "serial@44390000"])], "GIC SPI IRQ 19"),
+    # a third device on a line that two share in the dtsi
+    (IMX8MQ, "/ { x { compatible = \"a,b\"; interrupts = <0 49 4>; }; };",
+     [("IRQ-C01", ["tmu@30260000", "clock-controller@30360000", "x"])], "IRQ 0/49"),
+    (SC8280XP, "/ { x { compatible = \"a,b\"; interrupts = <0 689 4>; }; };",
+     [("IRQ-C01", ["iommu@3da0000", "iommu@15000000", "x"])], "GIC SPI IRQ 689"),
+    (SM8450, EXTRA % (0x8804800, 0x8804800, 0x100),
+     [("MM-002", ["mmc@8804000", "extra@8804800"])], "mmc@8804000"),
+    # one digit away from the MSI address of the GIC
+    (SC7280, "&wifi { reg = <0x0 0x17a10400 0x0 0x0>; };",
+     [("MM-004", ["wifi@17a10040"])], "Zero-size"),
 ]
 
 VALID = [
@@ -209,7 +253,22 @@ VALID = [
     # the same number in other domains, and wired-or chips
     (ROCK5B, I2C_CHIPS % ("gpio1", 2, "gpio2", 2)),
     (ROCK5B, I2C_CHIPS % ("gpio1", 8, "gpio1", 8)),
+    # SAI5 and SAI6 share SPI 90 on the i.MX 8M
+    (IMX8MM, "&sai5 { status = \"okay\"; }; &sai6 { status = \"okay\"; };"),
 ]
+
+
+def test_mistake_of_the_dtsi_is_named_as_such(tmp_path):
+    """gpt5 and gpt6 are on one line in imx8mp.dtsi, not because of the board."""
+    path = tmp_path / "imx8mp-evk.dts"
+    path.write_text(preprocess(ensure_tree(), ensure_tree() / gen_soc_data.FREESCALE / path.name))
+    code, output = run(analyze_irq, path)
+    assert code == 1 and "in the mainline .dtsi of the SoC" in output
+    marked = [(soc, row["nodes"]) for soc in gen_soc_data.SOCS
+              for row in (yaml.safe_load(gen_soc_data.data_file(soc).read_text(encoding="utf-8"))
+                          .get("shared_interrupts", [])) if row.get("suspect")]
+    assert marked == [("nxp/imx8mp", [["/soc@0/bus@30400000/timer@306e0000",
+                                       "/soc@0/bus@30400000/timer@306f0000"]])]
 
 
 @pytest.fixture(scope="session")
@@ -223,7 +282,7 @@ def sources():
 def modified(sources):
     """Analyze every modified board once, in parallel."""
     rows = [(row[0], row[1]) for row in INJECTED + VALID]
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(WORKERS) as pool:
         return dict(zip(rows, pool.map(
             modify, [board for board, _ in rows], [f"{sources[b]}\n{dts}\n" for b, dts in rows])))
 
