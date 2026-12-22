@@ -211,7 +211,9 @@ def detect_soc_from_model(model) -> str:
     """
     root = model.nodes.get("/")
     compatible = root.properties.get("compatible", []) if root is not None else []
-    for compat in compatible if isinstance(compatible, list) else [compatible]:
+    # The SoC comes last ("radxa,rock-5b", "rockchip,rk3588"); board names may
+    # contain another vendor's chip name.
+    for compat in reversed(compatible if isinstance(compatible, list) else [compatible]):
         soc = auto_detect_soc(str(compat).split(",")[-1])
         if soc != "unknown":
             return soc
