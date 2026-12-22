@@ -7,7 +7,8 @@ when the caller supplies the relevant ``bus_slaves`` / ``bus_frequency`` /
 
 from typing import List, Dict, Set
 from socc.model import SoC
-from socc.rules.base import BaseRule, Violation, CheckContext
+from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
+from socc.rules.common.reg_rules import reg_regions
 
 
 class BUS401SlaveAddressCollision(BaseRule):
@@ -33,6 +34,9 @@ class BUS401SlaveAddressCollision(BaseRule):
         """
         violations: List[Violation] = []
         
+        if model.is_built_on("rockchip"):
+            violations.extend(self._check_tree(model))
+
         constraints = context.metadata.get("constraints", {})
         if "bus_slaves" not in constraints:
             return violations
@@ -67,6 +71,42 @@ class BUS401SlaveAddressCollision(BaseRule):
                         )
                     )
         
+        return violations
+
+
+    def _check_tree(self, model: SoC) -> List[Violation]:
+        """Report overlapping register windows of enabled SoC devices.
+
+        Basis: on all mainline rk*.dts boards only syscon register files
+        overlap (rk3588-base.dtsi, syscon@fd58a000 and syscon@fd58c000).
+        """
+        windows = []
+        for node in model.nodes.values():
+            if (node.parent is None or node.parent.name not in ("/", "soc")
+                    or not model.is_enabled(node)):
+                continue
+            compatibles = iter_compatibles(node)
+            if not compatibles or "syscon" in compatibles:
+                continue
+            windows += [(start, start + size, node) for start, size in reg_regions(node) if size]
+        windows.sort(key=lambda w: w[0])
+        violations: List[Violation] = []
+        for i, (start, end, node) in enumerate(windows):
+            for start2, end2, other in windows[i + 1:]:
+                if start2 >= end:
+                    break
+                if other is node:
+                    continue
+                violations.append(self._create_violation(
+                    message=(
+                        f"Registers of {node.name} (0x{start:x}-0x{end - 1:x}) overlap those of "
+                        f"{other.name} (0x{start2:x}-0x{end2 - 1:x})."
+                    ),
+                    impact="Two drivers claim the same registers; the second one fails to probe.",
+                    suggestion="Correct reg of one of the two nodes.",
+                    location=other.path,
+                    affected_nodes=[node.name, other.name],
+                ))
         return violations
 
 

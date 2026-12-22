@@ -5,8 +5,9 @@ supplies ``interrupt_allocation`` / ``interrupt_priority`` keys.
 """
 
 from typing import List, Dict, Set
-from socc.model import SoC
-from socc.rules.base import BaseRule, Violation, CheckContext
+from socc.model import SoC, IRNode
+from socc.model.soc import _flatten
+from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
 
 
 class IRQ501DuplicateInterrupt(BaseRule):
@@ -32,6 +33,9 @@ class IRQ501DuplicateInterrupt(BaseRule):
         """
         violations: List[Violation] = []
         
+        if model.is_built_on("rockchip"):
+            violations.extend(self._check_tree(model))
+
         constraints = context.metadata.get("constraints", {})
         if "interrupt_allocation" not in constraints:
             return violations
@@ -62,6 +66,70 @@ class IRQ501DuplicateInterrupt(BaseRule):
                 )
         
         return violations
+
+
+    def _check_tree(self, model: SoC) -> List[Violation]:
+        """Report GIC SPIs requested by two unrelated enabled devices.
+
+        Basis: on all mainline rk*.dts boards the only shared SPIs are an IOMMU
+        with the device it serves (rk3588-base.dtsi, rga and its iommu) and a
+        PCIe port with its legacy-interrupt-controller.
+        """
+        users: Dict[int, List] = {}
+        for node in model.nodes.values():
+            if "interrupts" not in node.properties or not model.is_enabled(node):
+                continue
+            gic = model.interrupt_parent(node)
+            if gic is None or "arm,gic" not in " ".join(iter_compatibles(gic)):
+                continue
+            count = _flatten(gic.properties.get("#interrupt-cells", 0))[0]
+            cells = _flatten(node.properties["interrupts"])
+            if type(count) is not int or count < 3:
+                continue
+            for i in range(0, len(cells) - count + 1, count):
+                if cells[i] == 0 and type(cells[i + 1]) is int:  # GIC_SPI
+                    line = users.setdefault(cells[i + 1], [])
+                    if node not in line:
+                        line.append(node)
+        violations: List[Violation] = []
+        for number, nodes in users.items():
+            strangers = [
+                (a, b) for i, a in enumerate(nodes) for b in nodes[i + 1:]
+                if not _share_by_design(model, a, b)
+            ]
+            if strangers:
+                names = sorted({n.name for pair in strangers for n in pair})
+                violations.append(self._create_violation(
+                    message=f"GIC SPI {number} is requested by unrelated enabled devices: {', '.join(names)}.",
+                    impact="One device gets the interrupts of the other, or its request fails.",
+                    suggestion="Correct interrupts of the device that uses the wrong line.",
+                    location=strangers[0][1].path,
+                    affected_nodes=names,
+                ))
+        return violations
+
+
+def _is_just_above(device: IRNode, iommu: IRNode) -> bool:
+    """rga@fdb60000 / iommu@fdb60f00: an IOMMU sits in its device's block."""
+    try:
+        low, high = (int(n.name.partition("@")[2], 16) for n in (device, iommu))
+    except ValueError:
+        return False
+    return device.parent is iommu.parent and 0 < high - low < 0x10000
+
+
+def _share_by_design(model: SoC, a: IRNode, b: IRNode) -> bool:
+    if a.parent is b or b.parent is a:
+        return True
+    for device, iommu in ((a, b), (b, a)):
+        if "#iommu-cells" in iommu.properties and _is_just_above(device, iommu):
+            return True  # its own IOMMU, even if `iommus` is missing (DMA-001)
+        for _, target, _ in model.phandle_args(
+            device.properties.get("iommus", []), "#iommu-cells"
+        ):
+            if target is iommu:
+                return True
+    return False
 
 
 class IRQ502InterruptPriorityConflict(BaseRule):

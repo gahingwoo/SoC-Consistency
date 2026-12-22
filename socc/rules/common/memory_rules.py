@@ -7,6 +7,7 @@ supplies ``memory`` / ``memory_timing`` / ``memory_capacity`` keys.
 from typing import List, Dict, Set
 from socc.model import SoC
 from socc.rules.base import BaseRule, Violation, CheckContext
+from socc.rules.common.reg_rules import reg_regions
 
 
 class MEM301AddressingError(BaseRule):
@@ -31,6 +32,9 @@ class MEM301AddressingError(BaseRule):
         """
         violations: List[Violation] = []
         
+        if model.is_built_on("rockchip"):
+            violations.extend(self._check_reserved(model))
+
         constraints = context.metadata.get("constraints", {})
         if "memory" not in constraints:
             return violations
@@ -77,6 +81,36 @@ class MEM301AddressingError(BaseRule):
                 )
         
         return violations
+
+
+    def _check_reserved(self, model: SoC) -> List[Violation]:
+        """Report overlapping /reserved-memory regions.
+
+        Basis: rk3588-base.dtsi reserves shmem@10f000; no mainline rk*.dts
+        board has two regions with common addresses.
+        """
+        regions = sorted(
+            ((start, start + size, node) for node in model.nodes.values()
+             if node.parent is not None and node.parent.path == "/reserved-memory"
+             and model.is_enabled(node)
+             for start, size in reg_regions(node) if size),
+            key=lambda r: r[0],
+        )
+        return [
+            self._create_violation(
+                message=(
+                    f"Reserved memory {a.name} (0x{start:x}-0x{end - 1:x}) overlaps "
+                    f"{b.name} (0x{start2:x}-0x{end2 - 1:x})."
+                ),
+                impact="Two owners use the same memory.",
+                suggestion="Correct reg of one of the two regions.",
+                location=b.path,
+                affected_nodes=[a.name, b.name],
+            )
+            for i, (start, end, a) in enumerate(regions)
+            for start2, end2, b in regions[i + 1:]
+            if start2 < end and a is not b
+        ]
 
 
 class MEM302TimingConstraint(BaseRule):

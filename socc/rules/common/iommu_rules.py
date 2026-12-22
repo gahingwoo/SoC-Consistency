@@ -17,9 +17,10 @@ DMA-002  ``iommus`` phandle references an undefined IOMMU controller
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 
 from socc.model import SoC, Violation
+from socc.model.soc import _flatten
 from socc.rules.base import BaseRule, CheckContext
 from socc.rules.common._classifiers import (
     compat_str as _compat_str,
@@ -82,6 +83,9 @@ class DMA001MissingIommuBinding(BaseRule):
         if not iommu_controllers:
             return violations  # SoC has no IOMMU — rule is N/A
 
+        if model.nodes:
+            return self._check_unused_iommus(model)
+
         for dev_name, dev_node in model.devices.items():
             compat = _compat_str(dev_node.properties)
             if not _is_dma_master(compat, dev_node.properties):
@@ -116,6 +120,70 @@ class DMA001MissingIommuBinding(BaseRule):
                     affected_nodes=[dev_name],
                 ))
         return violations
+
+
+    def _check_unused_iommus(self, model: SoC) -> List[Violation]:
+        """Report enabled IOMMUs that no device is attached to.
+
+        A device without ``iommus`` is normal: rk3588-base.dtsi has none on
+        gpu (it has its own MMU), usb, pcie (``iommu-map``) or csi.  An enabled
+        IOMMU nobody uses is not; every enabled one on the mainline Rockchip
+        boards is referenced.  The device it serves is the one just below it,
+        e.g. rga@fdb60000 and iommu@fdb60f00.
+        """
+        used = set()
+        for node in model.nodes.values():
+            for _, target, _ in model.phandle_args(
+                node.properties.get("iommus", []), "#iommu-cells"
+            ):
+                if target is not None:
+                    used.add(target.path)
+            # iommu-map = <rid-base &iommu iommu-base length>
+            for cell in _flatten(node.properties.get("iommu-map", [])):
+                target = model.resolve(cell)
+                if target is not None:
+                    used.add(target.path)
+        violations: List[Violation] = []
+        for iommu in model.nodes.values():
+            if ("#iommu-cells" not in iommu.properties or iommu.path in used
+                    or not model.is_enabled(iommu) or model.is_overlay):
+                continue
+            master = _master_below(model, iommu)
+            subject = f"Device '{master.name}'" if master is not None else "No device"
+            detail = (
+                f"has no 'iommus' property, while the enabled IOMMU '{iommu.name}' "
+                f"next to it is not used by any device."
+                if master is not None else f"uses the enabled IOMMU '{iommu.name}'."
+            )
+            violations.append(self._create_violation(
+                message=f"{subject} {detail}",
+                impact="The IOMMU translates nothing; the device it serves uses physical addresses.",
+                suggestion="Reference the IOMMU from the device it serves, or disable it.",
+                location=(master or iommu).path,
+                affected_nodes=[n.name for n in (master, iommu) if n is not None],
+            ))
+        return violations
+
+
+def _unit_address(node) -> Optional[int]:
+    try:
+        return int(node.name.partition("@")[2], 16)
+    except ValueError:
+        return None
+
+
+def _master_below(model: SoC, iommu):
+    """The enabled sibling with the highest address below *iommu*, within 64 KiB."""
+    address = _unit_address(iommu)
+    if address is None or iommu.parent is None:
+        return None
+    candidates = [
+        (a, n) for n in iommu.parent.children for a in [_unit_address(n)]
+        if a is not None and address - 0x10000 < a < address
+        and "#iommu-cells" not in n.properties and "iommus" not in n.properties
+        and model.is_enabled(n)
+    ]
+    return max(candidates, key=lambda c: c[0])[1] if candidates else None
 
 
 class DMA002IommuPhandelUndefined(BaseRule):
