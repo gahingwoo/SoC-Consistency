@@ -275,13 +275,18 @@ def audit_overlay(base_dts: str, overlays: tuple, soc: str,
                   run_checks: bool, color: Optional[bool]):
     """Simulate merging Device Tree Overlays and detect conflicts.
 
+    Overlays may be .dtso source (preprocessed) or compiled .dtbo; a compiled
+    base needs labels (dtc -@). Changes to the base are normal; reported are
+    missing targets, overlays that contradict each other, and pads or bus
+    addresses with two users. Exits with 1 if there is an error.
+
     \b
     Example:
       socc audit overlay board.dts camera.dtbo display.dtbo --run-checks
     """
     from socc.overlay.merger import OverlayMerger
     use_color = color if color is not None else None
-    soc_name = auto_detect_soc(Path(base_dts).name) if soc == "auto" else soc
+    soc_name = load_model(base_dts, soc).name  # also reports an unreadable base
 
     merger = OverlayMerger(base_dts)
     for ov in overlays:
@@ -289,22 +294,25 @@ def audit_overlay(base_dts: str, overlays: tuple, soc: str,
     conflicts = merger.detect_conflicts()
     click.echo(merger.report(use_color=use_color is not False))
 
+    failed = False
     if run_checks:
         click.echo("\nRunning consistency rules on merged tree ...")
         try:
             model = merger.merged_model(soc_name=soc_name)
             checker = Checker(build_registry())
             violations = checker.check(model, soc_name)
+            failed = any(v.severity == "error" for v in violations)
             if violations:
                 for v in violations:
-                    tag = "[E]" if v.severity == "error" else "[W]"
+                    tag = {"error": "[E]", "warning": "[W]"}.get(v.severity, "[I]")
                     click.echo(f"  {tag} [{v.code}] {v.message[:100]}")
             else:
                 click.echo("  No rule violations on merged tree.")
         except Exception as e:
-            click.echo(f"  Warning: could not run checks: {e}", err=True)
+            click.echo(f"  Error: could not run checks: {e}", err=True)
+            failed = True
 
-    if any(c.severity == "error" for c in conflicts):
+    if failed or any(c.severity == "error" for c in conflicts):
         raise SystemExit(1)
 
 

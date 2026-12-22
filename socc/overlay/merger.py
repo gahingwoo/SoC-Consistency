@@ -16,20 +16,21 @@ Usage
 
 Merge Semantics (Linux-compatible)
 ───────────────────────────────────
-1. Each overlay is applied in order.
-2. If a property already exists on the target path:
-   - Same value  → silently accepted (idempotent).
-   - New value   → conflict recorded; *last writer wins* to allow simulation
-     to continue.
-3. New nodes (not present in base) are added without conflict.
-4. Interrupt/pin assignments that overlap across two or more overlays but
-   target different devices are flagged as PINMUX conflicts.
+1. Each overlay is applied in order, to the nodes that its ``&label`` blocks or
+   ``fragment@N`` targets name.  Compiled overlays (.dtbo) are linked through
+   ``__fixups__`` like scripts/dtc/libfdt/fdt_overlay.c does.
+2. Changing a property of the base is what overlays are for; it is listed, but
+   is no conflict.  A property that a previous overlay set to another value is a
+   conflict; the last writer wins.
+3. A target that does not exist is an error: Linux refuses such an overlay.
+4. A pad with two functions, or two devices at one I2C address or SPI chip
+   select, is an error if the overlays introduced it.
 
 ConflictRecord fields
 ─────────────────────
 - path        : DTS node path where the conflict occurs
 - property    : property name
-- change_type : "PROPERTY_OVERRIDE" | "PINMUX_CONFLICT" | "REG_ALIAS"
+- change_type : "PROPERTY_OVERRIDE" | "TARGET_NOT_FOUND" | "PINMUX_CONFLICT" | "REG_ALIAS"
 - severity    : "error" | "warning"
 - source_a    : (filename, value) that first set the property
 - source_b    : (filename, value) that tried to override it
@@ -38,13 +39,16 @@ ConflictRecord fields
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass, field
+import copy
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
+from socc import dt
 from socc.model import SoC
-from socc.parser import parse_dts_file
+from socc.parser.dts_mapper import dts_to_soc
+from socc.parser.dts_parser import DTSParser, parse_dts
+from socc.visualize.pinmap import rockchip_board_pads
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -58,7 +62,7 @@ class ConflictRecord:
 
     path: str                   # DTS node path
     property: str               # conflicting property name
-    change_type: str            # PROPERTY_OVERRIDE | PINMUX_CONFLICT | REG_ALIAS
+    change_type: str            # see the module docstring
     severity: str               # "error" | "warning"
     source_a: Tuple[str, str]   # (filename, value) — earlier/base value
     source_b: Tuple[str, str]   # (filename, value) — override value
@@ -67,89 +71,163 @@ class ConflictRecord:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Flat tree (path → props) helpers
+# Tree helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
-
-def _flatten_tree(node: dict, prefix: str = "/") -> Dict[str, Dict[str, object]]:
-    """Recursively flatten a DTS parse-tree into ``{path: {prop: val}}``."""
-    flat: Dict[str, Dict[str, object]] = {}
-    name = node.get("name", "")
-    path = "/" if name in ("", "/") else f"{prefix.rstrip('/')}/{name}"
-
-    props = dict(node.get("properties", {}))
-    if props:
-        flat.setdefault(path, {}).update(props)
-
-    for child in node.get("children", []):
-        # merge per-path: multiple `/ { }` blocks (normal after include
-        # expansion) must accumulate properties, not replace them
-        for child_path, child_props in _flatten_tree(child, path).items():
-            flat.setdefault(child_path, {}).update(child_props)
-
-    return flat
+Tree = Dict[str, Any]  # node as returned by parse_dts()
 
 
-def _walk_deletions(node: dict, prefix: str = "/") -> Tuple[List[str], List[Tuple[str, str]]]:
-    """Collect ``/delete-node/`` and ``/delete-property/`` records from a tree.
+def _load(path: str) -> Tree:
+    """Parse a .dts, .dtso, .dtb or .dtbo file."""
+    from socc.preprocess import UnpreprocessedDTSError, detect_unpreprocessed, is_dtb, preprocess_file
+    if is_dtb(path):
+        return parse_dts(preprocess_file(path))
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    problem = detect_unpreprocessed(text, path)
+    if problem:
+        raise UnpreprocessedDTSError(problem)
+    return parse_dts(text)
 
-    Returns (deleted node paths, [(node path, deleted property name)]).
+
+def _root(tree: Tree) -> Tree:
+    for child in tree["children"]:
+        if child["name"] in ("/", "{/}"):
+            return child
+    root = {"type": "node", "name": "/", "label": None, "labels": [],
+            "properties": {}, "children": [], "line": None}
+    tree["children"].insert(0, root)
+    return root
+
+
+def _walk(node: Tree, path: str = "") -> Iterator[Tuple[str, Tree]]:
+    yield path or "/", node
+    for child in node["children"]:
+        yield from _walk(child, f"{path}/{child['name']}")
+
+
+def _child(node: Tree, name: str) -> Optional[Tree]:
+    return next((c for c in node["children"] if c["name"] == name), None)
+
+
+def _at(root: Tree, path: str) -> Optional[Tree]:
+    node: Optional[Tree] = root
+    for part in path.split("/"):
+        if part and node is not None:
+            node = _child(node, part)
+    return node
+
+
+def _label_symbols(root: Tree) -> None:
+    """Turn ``__symbols__`` (dtc -@) back into labels."""
+    symbols = _child(root, "__symbols__")
+    for label, path in (symbols["properties"].items() if symbols else ()):
+        node = _at(root, path) if isinstance(path, str) else None
+        if node is not None and label not in node["labels"]:
+            node["labels"].append(label)
+            node["label"] = node["label"] or label
+
+
+def _cells(value: Any) -> List[Any]:
+    """Cells of a decompiled property; dtc prints some of them as text."""
+    parts = dt.flatten(value)
+    if not any(isinstance(p, str) and not p.startswith("&") for p in parts):
+        return parts
+    raw = b"".join(p.encode("latin-1", "replace") + b"\0" for p in map(str, parts))
+    return [int.from_bytes(raw[i:i + 4], "big") for i in range(0, len(raw), 4)]
+
+
+def _phandle(node: Tree) -> int:
+    cells = dt.flatten(node["properties"].get("phandle"))
+    return cells[0] if cells and type(cells[0]) is int else 0
+
+
+def _link_compiled(root: Tree, first_free: int) -> None:
+    """Undo what dtc did to the references of a compiled overlay.
+
+    Local phandles are renumbered so that they do not meet those of the base
+    (``__local_fixups__``), external ones become ``&label`` (``__fixups__``).
     """
-    name = node.get("name", "")
-    path = "/" if name in ("", "/") or node.get("type") == "root" \
-        else f"{prefix.rstrip('/')}/{name}"
+    def set_cell(path: str, prop: str, offset: int, change) -> None:
+        node = _at(root, path)
+        if node is not None and prop in node["properties"]:
+            cells = _cells(node["properties"][prop])
+            if offset // 4 < len(cells):
+                cells[offset // 4] = change(cells[offset // 4])
+                node["properties"][prop] = cells
 
-    del_nodes: List[str] = []
-    del_props: List[Tuple[str, str]] = []
-    for dn in node.get("deleted_nodes", []):
-        del_nodes.append(f"{path.rstrip('/')}/{dn.lstrip('&')}")
-    for dp in node.get("deleted_properties", []):
-        del_props.append((path, dp))
-    for child in node.get("children", []):
-        child_nodes, child_props = _walk_deletions(child, path)
-        del_nodes.extend(child_nodes)
-        del_props.extend(child_props)
-    return del_nodes, del_props
+    for _, node in _walk(root):
+        if _phandle(node):
+            node["properties"]["phandle"] = [_phandle(node) + first_free]
+    local = _child(root, "__local_fixups__")
+    for path, node in _walk(local) if local else ():
+        for prop, offsets in node["properties"].items():
+            for offset in _cells(offsets):
+                # dtc 1.7 already prints "&label" here
+                set_cell(path, prop, offset,
+                         lambda cell: cell if isinstance(cell, str) else cell + first_free)
+    fixups = _child(root, "__fixups__")
+    for label, places in (fixups["properties"].items() if fixups else ()):
+        for place in dt.flatten(places):
+            path, prop, offset = place.rsplit(":", 2)
+            set_cell(path, prop, int(offset), lambda cell: f"&{label}")
 
 
-def _parse_to_flat(dts_path: str) -> Tuple[
-    Dict[str, Dict[str, object]], List[str], List[Tuple[str, str]]
-]:
-    """Parse a DTS/DTBO file; return (flat path→props map, node/prop deletions)."""
-    from socc.parser.dts_parser import DTSParser, DTSTokenizer
-
-    text = Path(dts_path).read_text(encoding="utf-8", errors="replace")
-
-    # Strip DTBO plugin directive so the parser can handle it
-    text = re.sub(r'/plugin/\s*;', '', text)
-
-    tokenizer = DTSTokenizer(text)
-    tokens = tokenizer.tokenize()
-    parser = DTSParser(tokens)
-    tree = parser.parse()
-    del_nodes, del_props = _walk_deletions(tree)
-    return _flatten_tree(tree), del_nodes, del_props
+def _blocks(tree: Tree) -> Iterator[Tuple[str, Tree]]:
+    """Yield ``(target, contents)`` of an overlay; target is a label or a path."""
+    for child in tree["children"]:
+        if child.get("override"):
+            name = child["name"]
+            yield (name.strip("{}") if name.startswith("{") else f"&{name}"), child
+            continue
+        if child["name"] != "/":
+            continue
+        plain = dict(child, children=[])
+        for node in child["children"]:
+            contents = _child(node, "__overlay__")
+            if contents is not None:
+                target = dt.flatten(node["properties"].get("target"))
+                path = node["properties"].get("target-path")
+                yield str(target[0] if target else path), contents
+            elif not node["name"].startswith("__"):
+                plain["children"].append(node)
+        if plain["children"] or plain["properties"]:
+            yield "/", plain
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Pin-mux conflict detector
+# Hardware conflicts in a model
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Properties whose values are pin-assignment strings to check for exclusivity
-_PIN_PROPS = {"pins", "pinmux", "pin", "rockchip,pins", "allwinner,pins",
-              "fsl,pins", "marvell,pins", "samsung,pins"}
+_PIN_PROPS = ("pins", "pinmux", "allwinner,pins")
 
 
-def _extract_pins(props: Dict[str, object]) -> List[str]:
-    """Return all pin identifiers from a node's properties dict."""
-    pins: List[str] = []
-    for key, val in props.items():
-        if key in _PIN_PROPS:
-            if isinstance(val, list):
-                pins.extend(str(v) for v in val)
-            else:
-                pins.append(str(val))
-    return pins
+def used_pads(model: SoC) -> Dict[str, Dict[str, Set[str]]]:
+    """pad → function → users, for the pin groups that enabled nodes select."""
+    if model.is_built_on("rockchip"):
+        return {pad: {function: {use["peripheral"]} for function in use["function"].split("; ")}
+                for pad, use in rockchip_board_pads(model).items()}
+    pads: Dict[str, Dict[str, Set[str]]] = {}
+    for node in model.nodes.values():
+        if not model.is_enabled(node) or "pinctrl-0" not in node.properties:
+            continue
+        for _, state, _ in model.phandle_args(node.properties["pinctrl-0"], None):
+            for group in ([state] + state.children) if state is not None else ():
+                function = str(group.properties.get("function", ""))
+                for prop in _PIN_PROPS:
+                    for pin in dt.flatten(group.properties.get(prop)):
+                        if isinstance(pin, str) and function:
+                            pads.setdefault(pin, {}).setdefault(function, set()).add(node.path)
+    return pads
+
+
+def _bus_users(model: SoC) -> Dict[Tuple[str, int], List[str]]:
+    """(bus, address or chip select) → enabled devices."""
+    users: Dict[Tuple[str, int], List[str]] = {}
+    for node in model.nodes.values():
+        address = dt.bus_address(node)
+        if dt.bus_of(node) in ("i2c", "spi") and address is not None and model.is_enabled(node):
+            users.setdefault((node.parent.path, address), []).append(node.path)
+    return users
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -163,44 +241,38 @@ class OverlayMerger:
     def __init__(self, base_dts: str):
         self._base_path = base_dts
         self._overlay_paths: List[str] = []
-        # Merged flat tree: {node_path: {prop: (value, source_filename)}}
-        self._merged: Dict[str, Dict[str, Tuple[object, str]]] = {}
+        self._tree = _load(base_dts)
+        _label_symbols(_root(self._tree))
+        self._base = copy.deepcopy(self._tree)
+        # (path, property) → (value, overlay that set it)
+        self._set_by: Dict[Tuple[str, str], Tuple[object, str]] = {}
         self._conflicts: List[ConflictRecord] = []
-        # Pin → (function, source filename) index for pin exclusivity check
-        self._pin_index: Dict[str, Tuple[str, str, str]] = {}  # pin → (func, node_path, src)
-
-        # Apply the base DTS
-        self._apply(base_dts, is_base=True)
+        # Base properties that an overlay changed: (path, property, old, new, overlay)
+        self.overrides: List[Tuple[str, str, str, str, str]] = []
 
     # ── Public API ────────────────────────────────────────────────────────
 
     def add_overlay(self, dtbo_path: str) -> "OverlayMerger":
         """Add and apply a DTBO overlay file."""
         self._overlay_paths.append(dtbo_path)
-        self._apply(dtbo_path, is_base=False)
+        self._apply(dtbo_path)
         return self
 
     def detect_conflicts(self) -> List[ConflictRecord]:
         """Return all conflicts found after applying all overlays."""
-        return list(self._conflicts)
+        return self._conflicts + (self._hardware_conflicts() if self._overlay_paths else [])
 
     def merged_model(self, soc_name: str = "unknown") -> SoC:
-        """Return the SoC model built from the fully merged tree.
-
-        Uses the base DTS as the primary parse input; the merged
-        property overrides are reflected in ``SoC.pinmux_config`` via the
-        normal parse pipeline.  Overlays are applied over the base file
-        by writing a combined in-memory DTS and re-parsing it.
-        """
-        # For the model, just parse the base DTS (overlay content is small
-        # structural additions; the key insight for the user is the conflict
-        # list, not the post-merge model structure).
-        return parse_dts_file(self._base_path, soc_name)
+        """Return the SoC model built from the fully merged tree."""
+        return dts_to_soc(copy.deepcopy(self._tree), soc_name)
 
     def report(self, use_color: bool = True) -> str:
         """Return a formatted conflict report string."""
-        if not self._conflicts:
-            line = "No overlay conflicts detected.  Merge is clean."
+        conflicts = self.detect_conflicts()
+        if not conflicts:
+            line = "No overlay conflicts detected."
+            if self.overrides:
+                line += f"  {len(self.overrides)} propert(ies) of the base are changed."
             if use_color:
                 try:
                     import click
@@ -222,18 +294,18 @@ class OverlayMerger:
             except ImportError:
                 return "[E]" if sev == "error" else "[W]"
 
-        lines.append(f"\n  {len(self._conflicts)} overlay conflict(s) found:\n")
-        for c in self._conflicts:
+        lines.append(f"\n  {len(conflicts)} overlay conflict(s) found:\n")
+        for c in conflicts:
             tag = _tag(c.severity)
             lines.append(f"  {tag} [{c.change_type}] {c.message}")
-            lines.append(f"       Base value   : {c.source_a[1]!r}  ← {c.source_a[0]}")
-            lines.append(f"       Override     : {c.source_b[1]!r}  ← {c.source_b[0]}")
+            lines.append(f"       Earlier value: {c.source_a[1]!r}  ← {c.source_a[0]}")
+            lines.append(f"       Later value  : {c.source_b[1]!r}  ← {c.source_b[0]}")
             if c.suggestion:
                 lines.append(f"       Suggestion   : {c.suggestion}")
             lines.append("")
 
-        errors = sum(1 for c in self._conflicts if c.severity == "error")
-        warns = len(self._conflicts) - errors
+        errors = sum(1 for c in conflicts if c.severity == "error")
+        warns = len(conflicts) - errors
         summary = f"  Summary: {errors} error(s), {warns} warning(s)"
         if use_color:
             try:
@@ -247,102 +319,105 @@ class OverlayMerger:
 
     # ── Internal ──────────────────────────────────────────────────────────
 
-    def _apply(self, dts_path: str, is_base: bool) -> None:
-        """Parse *dts_path* and apply its flat nodes onto the merged tree."""
+    def _fail(self, src_name: str, change_type: str, path: str, message: str) -> None:
+        self._conflicts.append(ConflictRecord(
+            path=path, property="<file>", change_type=change_type, severity="error",
+            source_a=(Path(self._base_path).name, ""), source_b=(src_name, path), message=message,
+        ))
+
+    def _apply(self, dts_path: str) -> None:
+        """Parse *dts_path* and merge its blocks into the tree."""
         src_name = Path(dts_path).name
         try:
-            flat, del_nodes, del_props = _parse_to_flat(dts_path)
+            overlay = _load(dts_path)
         except Exception as e:
-            # Parse failure — surface as a conflict record
-            self._conflicts.append(ConflictRecord(
-                path="/",
-                property="<file>",
-                change_type="PROPERTY_OVERRIDE",
-                severity="error",
-                source_a=("<none>", ""),
-                source_b=(src_name, str(e)),
-                message=f"Failed to parse '{src_name}': {e}",
-            ))
+            self._fail(src_name, "PROPERTY_OVERRIDE", "/", f"Failed to parse '{src_name}': {e}")
             return
 
-        for node_path, props in flat.items():
-            if node_path not in self._merged:
-                self._merged[node_path] = {}
+        base = _root(self._tree)
+        overlay_root = _root(overlay)
+        _label_symbols(overlay_root)
+        if any(c["name"] in ("__fixups__", "__local_fixups__") for c in overlay_root["children"]):
+            _link_compiled(overlay_root, max(_phandle(n) for _, n in _walk(base)))
 
-            for prop, new_val in props.items():
-                new_val_s = str(new_val)
-                if prop in self._merged[node_path]:
-                    old_val_s, old_src = self._merged[node_path][prop]
-                    if str(old_val_s) != new_val_s and not is_base:
-                        # Determine conflict type
-                        if prop in _PIN_PROPS:
-                            ctype = "PINMUX_CONFLICT"
-                            sev = "error"
-                        elif prop == "reg":
-                            ctype = "REG_ALIAS"
-                            sev = "warning"
-                        else:
-                            ctype = "PROPERTY_OVERRIDE"
-                            sev = "warning"
+        for target, contents in _blocks(overlay):
+            found = next(((path, node) for path, node in _walk(base)
+                          if path == target or target[:1] == "&" and target[1:] in node["labels"]),
+                         None)
+            if found is None:
+                hint = ("" if target[:1] != "&" or any(n["labels"] for _, n in _walk(base)) else
+                        "  The base has no labels: compile it with dtc -@ or use the .dts.")
+                self._fail(src_name, "TARGET_NOT_FOUND", target,
+                           f"'{src_name}' changes '{target}', which does not exist in the base "
+                           f"or an earlier overlay.{hint}")
+                continue
+            path, node = found
+            self._record(path, node, contents, src_name)
+            DTSParser._merge_node(node, contents)
 
+    def _record(self, path: str, target: Tree, contents: Tree, src_name: str) -> None:
+        """Compare the properties of *contents* with what *target* has now."""
+        prefix = "" if path == "/" else path
+        for below, node in _walk(contents, prefix):
+            present = _at(target, below[len(prefix):])
+            before = present["properties"] if present is not None else {}
+            for prop, value in node["properties"].items():
+                if prop == "phandle":
+                    continue
+                key = (below, prop)
+                old, old_src = self._set_by.get(key, (before.get(prop), ""))
+                if prop in before and str(old) != str(value):
+                    if old_src == src_name:
+                        pass  # the overlay refines its own node
+                    elif not old_src:
+                        self.overrides.append((below, prop, str(old), str(value), src_name))
+                    else:
                         self._conflicts.append(ConflictRecord(
-                            path=node_path,
+                            path=below,
                             property=prop,
-                            change_type=ctype,
-                            severity=sev,
-                            source_a=(str(old_src), str(old_val_s)),
-                            source_b=(src_name, new_val_s),
+                            change_type="PROPERTY_OVERRIDE",
+                            severity="error" if prop in ("reg", "rockchip,pins", *_PIN_PROPS)
+                            else "warning",
+                            source_a=(old_src, str(old)),
+                            source_b=(src_name, str(value)),
                             message=(
-                                f"Node '{node_path}': property '{prop}' overridden — "
-                                f"'{old_val_s}' → '{new_val_s}'"
+                                f"Node '{below}': two overlays set '{prop}' to different "
+                                f"values; '{src_name}' wins"
                             ),
-                            suggestion=(
-                                "Check whether both files intentionally configure the "
-                                "same node, or if one overlay should reference a "
-                                "different target path."
-                            ),
+                            suggestion="Change the property in one of the overlays only.",
                         ))
-                    # last writer wins
-                    self._merged[node_path][prop] = (new_val, src_name)
-                else:
-                    self._merged[node_path][prop] = (new_val, src_name)
+                self._set_by[key] = (value, src_name)
 
-            # Pin exclusivity check
-            node_pins = _extract_pins(props)
-            node_func = str(props.get("function", props.get("rockchip,function", "")))
-            for pin in node_pins:
-                if pin in self._pin_index:
-                    existing_func, existing_path, existing_src = self._pin_index[pin]
-                    if existing_func != node_func and existing_path != node_path:
-                        self._conflicts.append(ConflictRecord(
-                            path=node_path,
-                            property="pins",
-                            change_type="PINMUX_CONFLICT",
-                            severity="error",
-                            source_a=(existing_src, f"{pin} → {existing_func} (at {existing_path})"),
-                            source_b=(src_name, f"{pin} → {node_func} (at {node_path})"),
-                            message=(
-                                f"Pin '{pin}' assigned to '{node_func}' in '{src_name}' "
-                                f"but already assigned to '{existing_func}' "
-                                f"at '{existing_path}' in '{existing_src}'.  "
-                                f"This will cause a hardware conflict at boot."
-                            ),
-                            suggestion=(
-                                f"Each physical pin can only have one function.  "
-                                f"Resolve the conflict by removing one of the "
-                                f"pin assignments or using a different GPIO."
-                            ),
-                        ))
-                else:
-                    self._pin_index[pin] = (node_func, node_path, src_name)
-
-        # Apply /delete-node/ and /delete-property/ directives from this file
-        for deleted in del_nodes:
-            for merged_path in list(self._merged):
-                if merged_path == deleted or merged_path.startswith(deleted + "/"):
-                    del self._merged[merged_path]
-        for target_path, prop_name in del_props:
-            self._merged.get(target_path, {}).pop(prop_name, None)
+    def _hardware_conflicts(self) -> List[ConflictRecord]:
+        """Pads and bus addresses with two users that the base does not have."""
+        before = dts_to_soc(copy.deepcopy(self._base), "unknown")
+        after = self.merged_model()
+        names = " + ".join(Path(p).name for p in self._overlay_paths)
+        conflicts: List[ConflictRecord] = []
+        old_pads = used_pads(before)
+        for pad, functions in sorted(used_pads(after).items()):
+            if len(functions) < 2 or set(old_pads.get(pad, ())) == set(functions):
+                continue
+            users = sorted(set().union(*functions.values()))
+            conflicts.append(ConflictRecord(
+                path=pad, property="pins", change_type="PINMUX_CONFLICT", severity="error",
+                source_a=(Path(self._base_path).name, ", ".join(sorted(old_pads.get(pad, ()))) or "unused"),
+                source_b=(names, ", ".join(sorted(functions))),
+                message=(f"Pin '{pad}' gets more than one function: {', '.join(sorted(functions))} "
+                         f"(used by {'; '.join(users)})"),
+                suggestion="A pad has one function at a time. Disable one of the users.",
+            ))
+        old_users = _bus_users(before)
+        for key, nodes in sorted(_bus_users(after).items()):
+            if len(nodes) > 1 and old_users.get(key) != nodes:
+                conflicts.append(ConflictRecord(
+                    path=nodes[-1], property="reg", change_type="REG_ALIAS", severity="error",
+                    source_a=(Path(self._base_path).name, ", ".join(old_users.get(key, [])) or "unused"),
+                    source_b=(names, ", ".join(nodes)),
+                    message=f"{len(nodes)} enabled devices use address 0x{key[1]:x} on {key[0]}",
+                    suggestion="Disable the device that is not fitted.",
+                ))
+        return conflicts
 
 
 __all__ = ["OverlayMerger", "ConflictRecord"]

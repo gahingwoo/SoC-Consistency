@@ -71,37 +71,28 @@ class TraceReport:
     node_path: str
     layers: List[str]        # ordered list of layer file names
     traces: List[PropertyTrace]
+    problems: List[str] = field(default_factory=list)  # overlays that do not apply
+
+
+class _Deleted:
+    def __repr__(self) -> str:
+        return "(deleted)"
+
+
+DELETED = _Deleted()
 
 
 # ── DTS/overlay loading helpers ───────────────────────────────────────────────
 
 
-def _load_model(dts_path: str, soc_name: str = "generic") -> Optional[SoC]:
-    """Parse *dts_path* and return a SoC model, or None on failure."""
-    try:
-        from socc.parser.dts_parser import parse_dts
-        from socc.parser.dts_mapper import dts_to_soc
-        with open(dts_path, "r", encoding="utf-8") as fh:
-            text = fh.read()
-        tree = parse_dts(text)
-        return dts_to_soc(tree, soc_name)
-    except Exception:
-        return None
-
-
 def _find_node(model: SoC, node_path: str) -> Optional[Any]:
-    """Walk model.devices to find an IRNode with a matching path."""
-    # Normalise: strip trailing slash, ensure leading /
-    target = "/" + node_path.strip("/")
-    for dev_name, node in model.devices.items():
-        if node.path == target or node.path.rstrip("/") == target.rstrip("/"):
-            return node
-    # Fallback: match by name component
-    name_part = target.rsplit("/", 1)[-1]
-    for dev_name, node in model.devices.items():
-        if dev_name == name_part or node.name == name_part:
-            return node
-    return None
+    """Find a node by path, label or, if it is unique, node name."""
+    name = node_path.strip("/")
+    node = model.nodes.get("/" + name) or model.nodes.get(model.labels.get(name.lstrip("&"), ""))
+    if node is None:
+        named = [n for n in model.nodes.values() if n.name == name.rsplit("/", 1)[-1]]
+        node = named[0] if len(named) == 1 else None
+    return node
 
 
 # ── Core trace logic ──────────────────────────────────────────────────────────
@@ -125,31 +116,14 @@ def trace_node(
     # Accumulate property snapshots per layer using the overlay merger
     snapshots: List[Tuple[str, Dict[str, Any]]] = []
 
-    # Try to use the OverlayMerger for proper overlay handling
-    try:
-        from socc.overlay.merger import OverlayMerger
-        merger = OverlayMerger(base_dts)
-        # Layer 0 — base DTS
-        base_model = merger.merged_model(soc_name)
-        base_node = _find_node(base_model, node_path)
-        snapshots.append((base_dts, dict(base_node.properties) if base_node else {}))
-
-        # Apply overlays one by one
-        for ovl_path in overlays:
-            merger.add_overlay(ovl_path)
-            merged_model = merger.merged_model(soc_name)
-            found_node = _find_node(merged_model, node_path)
-            snapshots.append((ovl_path, dict(found_node.properties) if found_node else {}))
-
-    except ImportError:
-        # OverlayMerger not available — load each file independently
-        for layer_path in all_layers:
-            model = _load_model(layer_path, soc_name)
-            if model:
-                node = _find_node(model, node_path)
-                snapshots.append((layer_path, dict(node.properties) if node else {}))
-            else:
-                snapshots.append((layer_path, {}))
+    from socc.overlay.merger import OverlayMerger
+    merger = OverlayMerger(base_dts)
+    for layer_path in all_layers:
+        if layer_path is not all_layers[0]:
+            merger.add_overlay(layer_path)
+        node = _find_node(merger.merged_model(soc_name), node_path)
+        snapshots.append((layer_path, dict(node.properties) if node else {}))
+    problems = [c.message for c in merger.detect_conflicts() if c.property == "<file>"]
 
     # Build per-property traces
     all_props: Dict[str, List[Tuple[int, str, str, Any]]] = {}
@@ -160,6 +134,9 @@ def trace_node(
         for prop, val in props.items():
             all_props.setdefault(prop, [])
             all_props[prop].append((idx, lname, lpath, val))
+        for prop, entries in all_props.items():
+            if prop not in props and entries[-1][3] is not DELETED:
+                entries.append((idx, lname, lpath, DELETED))
 
     traces: List[PropertyTrace] = []
     for prop_name, entries in sorted(all_props.items()):
@@ -187,6 +164,7 @@ def trace_node(
         node_path=node_path,
         layers=layer_names,
         traces=traces,
+        problems=problems,
     )
 
 
@@ -202,6 +180,9 @@ def render_trace_report(report: TraceReport, use_color: bool = True) -> str:
     lines.append(click.style(header, fg="cyan", bold=True) if use_color else header)
     lines.append(f"  Layers applied ({len(report.layers)}): " + " → ".join(report.layers))
     lines.append("")
+
+    for problem in report.problems:
+        lines.append(f"  Error: {problem}")
 
     if not report.traces:
         msg = "  (node not found in any layer)"

@@ -228,16 +228,21 @@ def sim_trace(node_path: str, base_dts: str, overlays: tuple,
               soc: Optional[str], color: Optional[bool]):
     """Trace how a DTS node's properties change across overlay layers.
 
+    NODE_PATH is a path or a label. Exits with 1 if the node does not exist or
+    an overlay cannot be applied.
+
     \b
     Examples:
         socc sim trace /soc/i2c@fe2b0000 base.dts
         socc sim trace /soc/i2c@fe2b0000 base.dts board.dts camera.dtbo
     """
     from socc.trace import trace_node, render_trace_report
-    soc_name = soc or auto_detect_soc(Path(base_dts).name)
+    soc_name = load_model(base_dts, soc).name  # also reports an unreadable base
     report = trace_node(node_path=node_path, base_dts=base_dts,
                         overlays=list(overlays), soc_name=soc_name)
     click.echo(render_trace_report(report, use_color=color))
+    if report.problems or not report.traces:
+        raise SystemExit(1)
 
 
 # ── sim migrate ───────────────────────────────────────────────────────────────
