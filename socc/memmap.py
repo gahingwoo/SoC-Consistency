@@ -421,11 +421,24 @@ class _Overlaps:
             # (sun4i-a10.dtsi).
             if refers_to(self.soc, outer.node, inner.node, _OWN_PARTS):
                 return True
+            if _is_clock_controller(inner.node):
+                # Frequency hopping, a part of the PLL controller around it:
+                # clock-controller@10209f00 in syscon@10209000 (mt6795.dtsi).
+                if _is_syscon(outer) and _is_clock_controller(outer.node):
+                    return True
+                # An extra window that begins with the clock controller of the block:
+                # "cfg" of scp@10500000 and clock-controller@10720000 (mt8195.dtsi).
+                if outer.index and outer.base == inner.base and outer.size > inner.size:
+                    return True
             # An extra window that is named after the block it covers:
             # qfprom_physical of hdmi-tx@9a0000 has qfprom@74000 (msm8996.dtsi).
             if outer.index and _names_window(outer, inner):
                 return True
         return False
+
+
+def _is_clock_controller(node: IRNode) -> bool:
+    return "#clock-cells" in node.properties or node.name.partition("@")[0] == "clock-controller"
 
 
 def _is_provider(node: IRNode) -> bool:
