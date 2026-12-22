@@ -221,8 +221,8 @@ def _is_counted_in_decimal(node, number: int) -> bool:
     `rtc@51 { reg = <51>; }`.
     """
     parent = node.parent
-    if (node.name.startswith(("power-domain@", "dai-link@")) or parent.name.startswith("mdio")
-            or "#power-domain-cells" in parent.properties
+    if (node.name.startswith(("power-domain@", "dai-link@")) or parent.name.startswith(("mdio", "ethernet-phy-package"))
+            or _is_below(node, "#power-domain-cells")
             or any(c in ("qcom,fastrpc", "qcom,q6afe-dais", "qcom,q6apm-lpass-dais")
                    for c in iter_compatibles(parent))):
         return True
@@ -231,6 +231,16 @@ def _is_counted_in_decimal(node, number: int) -> bool:
     counted = {child.name.partition("@")[2] for child in parent.children
                if _flatten(child.properties.get("reg", 0))[:1] == [_decimal(child)]}
     return all(str(n) in counted for n in range(9, number))
+
+
+def _is_below(node, prop: str) -> bool:
+    """True if a node around *node* has *prop*; power domains nest."""
+    parent = node.parent
+    while parent is not None:
+        if prop in parent.properties and _cell_count(parent, "#size-cells", 1) == 0:
+            return True
+        parent = parent.parent
+    return False
 
 
 def _decimal(node):

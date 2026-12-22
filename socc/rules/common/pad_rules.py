@@ -95,6 +95,8 @@ def _claims_of(node: IRNode, controller: IRNode) -> Iterator[Claim]:
         if "brcm,function" in props:
             functions = _flatten(props["brcm,function"])
             for i, pin in enumerate(_flatten(props["brcm,pins"])):
+                if type(pin) is not int:
+                    break  # audio_pins: `brcm,pins;` in bcm2710-rpi-cm0.dts, Raspberry Pi's kernel
                 function = functions[i if len(functions) > 1 and i < len(functions) else 0]
                 yield Claim((pin,), f"{pin} of {controller.name}", function, function in (0, 1))
     elif "nvidia,pins" in props:

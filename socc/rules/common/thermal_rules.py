@@ -18,7 +18,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from socc.model import SoC, ThermalTrip, ThermalZone, Violation
 from socc.rules._mainline import mainline_data
-from socc.rules._vendor_tree import is_like_mainline
+from socc.rules._vendor_tree import is_like_mainline, is_vendor_tree
 from socc.rules._scmi import SENSOR, is_scmi_protocol
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
@@ -195,12 +195,17 @@ class THM001CriticalTripOverTjMax(BaseRule):
         used = data.get("max_trip")
         if used:
             limit = used["millicelsius"]
+            if is_vendor_tree(model):
+                # Its maker may know better than the mainline boards: 110 °C on the
+                # BCM2711 in Raspberry Pi's kernel, 90 °C in mainline.  260 °C in
+                # axg_s400.dts of Khadas is above any SoC.
+                limit = max(limit, _TJ_MAX_MC["_default"])
             for zone, trip in on_die_trips(model, data):
                 if trip.temperature > limit:
                     violations.append(self._create_violation(
                         message=(
                             f"Thermal zone '{zone.name}': trip '{trip.name}' temperature "
-                            f"{trip.temperature / 1000:g}°C is above {limit / 1000:g}°C, the "
+                            f"{trip.temperature / 1000:g}°C is above {used['millicelsius'] / 1000:g}°C, the "
                             f"highest on-die trip on {used['boards']} mainline "
                             f"{context.soc_name} board(s)."
                         ),

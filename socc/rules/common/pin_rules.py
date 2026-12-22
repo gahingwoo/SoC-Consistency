@@ -198,8 +198,6 @@ def _tree_routes_pads(model: SoC, node) -> bool:
     that nothing uses drives nothing (adma_pwm: pwm@5a190000 in imx8-ss-dma.dtsi is
     always enabled).  The I2C bus of an HDMI output has pads of its own (ddc = <&i2c2>
     in bcm2835-common.dtsi), and an "i2c-mux-pinctrl" selects those of its i2c-parent.
-    A user may select the pads as well: the bluetooth node on serial@11005000 in
-    mt7622-smartrg-sdg-841-t6.dts (OpenWrt) switches them at runtime.
     """
     alike = [other for other in model.nodes.values()
              if other is not node and iter_compatibles(other)[:1] == iter_compatibles(node)[:1]
@@ -211,8 +209,6 @@ def _tree_routes_pads(model: SoC, node) -> bool:
                  if "pwm-regulator" not in iter_compatibles(user)]
         if not users or any("pinctrl-0" in user.properties for user in users):
             return False
-    if any("pinctrl-0" in child.properties for child in node.children):
-        return False
     if any(_users(model, node, r"ddc(-i2c-bus)?|i2c-parent")):
         return False
     is_uart = _classify_bus(node.name, _compatible_str(node.properties)) in ("uart", "serial")
@@ -243,8 +239,16 @@ def _other_node_selects_pads(model: SoC, node) -> bool:
     * bcm2835-common.dtsi, hdmi with ddc = <&i2c2>: the DDC lines of the SoC's HDMI
       output have no pin groups;
     * k3-am65-iot2050-arduino-connector.dtsi: the pin controller itself has states
-      such as "d0-uart0-rxd"; pinctrl-0 selects them, user space may change them.
+      such as "d0-uart0-rxd"; pinctrl-0 selects them, user space may change them;
+    * mt7622-smartrg-sdg-841-t6.dts of OpenWrt: the bluetooth node on serial@11005000
+      selects uart3_pins, for its state "runtime".
     """
+    uart = _classify_bus(node.name, _compatible_str(node.properties)) in ("uart", "serial")
+    for child in node.children if uart else ():
+        for _, group, _ in model.phandle_args(child.properties.get("pinctrl-0", []), None):
+            if group is not None and any(
+                    "uart" in str(mux.properties.get("function", "")) for mux in (group, *group.children)):
+                return True
     for other in model.nodes.values():
         if not other.properties.keys() & {"i2c-parent", "ddc", "pinctrl-1"}:
             continue

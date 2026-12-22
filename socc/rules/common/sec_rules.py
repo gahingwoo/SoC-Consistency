@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from typing import FrozenSet, List, Optional, Tuple
 
+from socc.explain import mainline_compatibles
 from socc.model import SoC, Violation
 from socc.rules._mainline import mainline_data
 from socc.rules._vendor_tree import is_like_mainline
@@ -241,6 +242,10 @@ def _is_reserved(node, soc_name: str) -> bool:
     blocks = mainline_data(soc_name).get("security_blocks")
     if blocks is None:
         return not _is_normal_world_block(node)
+    if not set(iter_compatibles(node)) & mainline_compatibles():
+        # The block of another kernel release: crypto@10320000 of mt7986a.dtsi was
+        # "inside-secure,safexcel-eip97" in 6.18
+        return False
     return node.name in blocks["disabled"] or not (
         set(iter_compatibles(node)) & set(blocks["enabled"]))
 
@@ -280,7 +285,8 @@ class SEC202CryptoAccessibleFromNS(BaseRule):
 
         for dev_name, dev_node in model.devices.items():
             compat = _get_compatible_str(dev_node.properties)
-            if not is_security_block(dev_node) or not model.is_enabled(dev_node):
+            if (not is_security_block(dev_node) or not model.is_enabled(dev_node)
+                    or model.is_below_missing(dev_node)):
                 continue
             if not _is_reserved(dev_node, context.soc_name):
                 continue

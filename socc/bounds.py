@@ -82,7 +82,9 @@ def _number(node: IRNode, prop: str) -> Optional[int]:
 
 def _gpio_line(soc: SoC, bank: IRNode, args: List[int]) -> Optional[Tuple[str, int, range]]:
     """Return ``(name suffix, pin, valid pins)``, or None if they are not known."""
-    if len(args) == 3:  # Allwinner: <&pio bank pin flags>
+    if len(args) == 3:
+        if not any(c.startswith("allwinner,") for c in _compatibles(bank)):
+            return None  # "gpio-delay" in imx8mm-tqma8mqml-mba8mx-lvds-*.dtso: <pin on off>
         return _allwinner_line(soc, bank, args[0], args[1])
     if not args:
         return None

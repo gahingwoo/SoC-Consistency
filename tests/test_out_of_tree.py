@@ -213,8 +213,6 @@ def test_mainline_like_board_needs_pins():
     (bus("pwm@1000", "a,pwm", pins=True) + bus("pwm@2000", "a,pwm").replace(
         "pwm@2000 {", "p2: pwm@2000 { #pwm-cells = <0>;") +
      '/ { b { compatible = "pwm-backlight"; pwms = <&p2>; }; };', ["pwm@2000"]),
-    # mt7622-smartrg-sdg-841-t6.dts of OpenWrt: the child selects the pads
-    (bus("i2c@1000", "a,i2c", pins=True) + bus("i2c@2000", "a,i2c", more="bluetooth { pinctrl-0 = <&g>; };"), []),
 ])
 def test_other_trees_are_compared_with_themselves(body, expected):
     assert no_pins(vendor_blocks() + body, "rockchip,rk3568") == expected
@@ -225,6 +223,15 @@ def test_chip_on_a_missing_bus():
     # rk3528-radxa-e24c-spi.dts of Armbian on 6.18, where &sfc is a patch
     body = '&sfc { status = "okay"; flash@0 { compatible = "jedec,spi-nor"; reg = <0>; }; };'
     assert codes(check(body, "rockchip,rk3528", skip_missing=True)) == ["SE-002"]
+
+
+def test_child_selects_the_pads_of_its_uart():
+    # mt7622-smartrg-sdg-841-t6.dts of OpenWrt
+    body = """/ { pinctrl { u: uart3-pins { mux { function = "%s"; groups = "x"; }; }; };
+      serial@11005000 { compatible = "mediatek,mt7622-uart"; reg = <0x11005000 0x100>;
+        bluetooth { compatible = "mediatek,mt7915-bluetooth"; pinctrl-0 = <&u>; }; }; };"""
+    assert no_pins(body % "uart", "mediatek,mt7622") == []
+    assert no_pins(body % "gpio", "mediatek,mt7622") == ["serial@11005000"]
 
 
 def test_pwm_whose_user_is_missing():
@@ -260,6 +267,9 @@ def misnamed(body, soc="rockchip,px30"):
     "/ { rng@ff0b0000 { reg = <0xff0b0400 0x80>; }; };",  # px30.dtsi of Rockchip's kernel
     # by its binding: rk3562.dtsi of Rockchip's kernel
     "/ { p { #power-domain-cells = <1>; #address-cells = <1>; #size-cells = <0>; pd_vdpu@11 { reg = <11>; }; }; };",
+    # its domains nest
+    "/ { p { #power-domain-cells = <1>; #address-cells = <1>; #size-cells = <0>; "
+    "a@9 { reg = <9>; #address-cells = <1>; #size-cells = <0>; pd_vepu@10 { reg = <10>; }; }; }; };",
     # by counting: LEDs of an aw21036
     '/ { l { compatible = "a,leds"; #address-cells = <1>; #size-cells = <0>; %s }; };' % " ".join(
         "led@%d { reg = <%d>; };" % (n, n) for n in range(37)),
@@ -363,6 +373,21 @@ def test_ranges_and_queues_of_allwinner_boards():
     assert found(vendor_blocks("allwinner") + body, "allwinner,sun55i-a527") == []
 
 
+def test_trip_of_a_vendor_kernel():
+    # bcm2711-rpi.dtsi of Raspberry Pi's kernel; axg_s400.dts of Khadas
+    zone = ("/ { s: s@1 { reg = <1 1>; #thermal-sensor-cells = <0>; }; thermal-zones { cpu-thermal { "
+            "thermal-sensors = <&s>; trips { c { type = \"critical\"; temperature = <%d>; }; }; }; }; };")
+    for degrees, vendor in ((110000, False), (260000, True)):
+        assert "THM-001" in found(zone % degrees, "brcm,bcm2711")
+        assert ("THM-001" in found(vendor_blocks("brcm") + zone % degrees, "brcm,bcm2711")) == vendor
+
+
+def test_security_block_of_another_release():
+    body = '/ { crypto@10320000 { compatible = "%s"; reg = <0x10320000 0x1000>; }; };'
+    assert "SEC-202" not in found(body % "inside-secure,safexcel-eip97", "mediatek,mt7986a")
+    assert "SEC-202" in found(body % "qcom,crypto-v5.1", "mediatek,mt7986a")
+
+
 def test_duplicate_address_in_another_vendor_kernel():
     # only Rockchip's kernel registers two clients at one address
     body = ("/ { i2c@1000 { #address-cells = <1>; #size-cells = <0>; a@68 { reg = <0x68>; }; "
@@ -411,6 +436,33 @@ def test_pads_of_other_vendors():
     assert "PIN-203" in found(both, "allwinner,sun50i-h616")
     assert "PIN-203" not in found(stale, "allwinner,sun50i-h616")
     assert "PIN-203" not in found(vendor_blocks("allwinner") + both, "allwinner,sun50i-h616")
+
+
+def test_no_pins_in_a_brcm_group():
+    # bcm2710-rpi-cm0.dts of Raspberry Pi's kernel: `brcm,pins;`
+    body = """/ { gpio@100 { compatible = "brcm,bcm2835-gpio"; reg = <0x100 1>;
+        a: a { brcm,pins%s; brcm,function = <4>; }; b: b { brcm,pins%s; brcm,function = <4>; }; };
+      x { compatible = "a,x"; pinctrl-names = "default"; pinctrl-0 = <&a>; };
+      y { compatible = "a,y"; pinctrl-names = "default"; pinctrl-0 = <&b>; }; };"""
+    assert "PIN-203" not in found(body % ("", ""), "brcm,bcm2837")
+    assert "PIN-203" in found(body % (" = <14 15>", " = <15>"), "brcm,bcm2837")
+
+
+def test_delayed_gpio_is_no_allwinner_bank():
+    # imx8mm-tqma8mqml-mba8mx-lvds-tm070jvhg33.dts
+    body = """/ { d: gpio-delays { compatible = "gpio-delay"; #gpio-cells = <3>; gpio-controller; };
+      bridge { compatible = "a,b"; enable-gpios = <&d 0 130000 0>; }; };"""
+    assert "BND-001" not in found(body, "fsl,imx8mm")
+
+
+def test_iommu_of_the_controller_in_a_wrapper():
+    # x1e80100.dtsi of 6.18
+    body = """/ { m: m@1 { compatible = "arm,smmu-v3"; reg = <1 1>; #iommu-cells = <1>; };
+      usb@a6f8800 { compatible = "qcom,x1e80100-dwc3"; reg = <0xa6f8800 0x400>; clocks = <0>;
+        #address-cells = <1>; #size-cells = <1>;
+        usb@a600000 { compatible = "snps,dwc3"; reg = <0xa600000 0x1000>; %s }; }; };"""
+    assert "DMA-001" not in found(body % "iommus = <&m 1>;", "qcom,x1e80100")
+    assert "DMA-001" in found(body % "", "qcom,x1e80100")
 
 
 def test_pins_that_linux_does_not_request():

@@ -57,7 +57,9 @@ def detached_masters(model: SoC, soc_name: str) -> Iterator[IRNode]:
     masters = mainline_data(soc_name).get("iommu_masters", ())
     for node in model.nodes.values():
         compatibles = iter_compatibles(node)
+        # Up to 6.18, usb@a6f8800 in x1e80100.dtsi is a wrapper; its child has the iommus
         if (compatibles and compatibles[0] in masters and not is_attached(node)
+                and not any(is_attached(child) for child in node.children)
                 and model.is_enabled(node)):
             yield node
 
