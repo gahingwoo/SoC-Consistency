@@ -1216,9 +1216,11 @@ def decompile(dtb_file: str, soc: Optional[str], output: Optional[str],
     """
     from socc.smartdiff import _decompile_dtb, DTBDecodeError
 
+    from socc.preprocess import is_dtb
+
     p = Path(dtb_file)
 
-    if p.suffix.lower() == ".dtb":
+    if is_dtb(dtb_file) or p.suffix.lower() == ".dtb":
         try:
             raw_dts = _decompile_dtb(dtb_file)
         except DTBDecodeError as exc:
@@ -1232,6 +1234,12 @@ def decompile(dtb_file: str, soc: Optional[str], output: Optional[str],
         return
 
     soc_name = soc if soc and soc != "auto" else auto_detect_soc(p.name)
+    if soc_name == "unknown":
+        from socc.parser import dts_to_soc, parse_dts
+        try:
+            soc_name = detect_soc_from_model(dts_to_soc(parse_dts(raw_dts)))
+        except SyntaxError:
+            pass  # still worth printing
     addr_db = _peripheral_addresses(soc_name)
     if not addr_db:
         click.echo(f"Warning: no peripheral address data for SoC {soc_name!r}; "
@@ -1278,7 +1286,6 @@ def _annotate_dts(raw: str, addr_db: dict, soc_name: Optional[str]) -> str:
     # dtc prints "label: name@addr {" when the DTB has a __symbols__ node
     _NODE_ADDR  = re.compile(
         r'^(\s*(?:\w+:\s*)*)([A-Za-z0-9_,+/-]+)@([0-9a-fA-F]+)\s*\{')
-    _STATUS_VAL = re.compile(r'status\s*=\s*"(okay|disabled|fail[^"]*)"')
 
     from socc import __version__
     soc_tag = f" for {soc_name}" if soc_name else ""
