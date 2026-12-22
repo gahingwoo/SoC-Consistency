@@ -13,7 +13,7 @@ from socc.model import SoC, IRNode
 
 from .base import iter_compatibles
 
-PERF, CLOCK, SENSOR, PINCTRL = 0x13, 0x14, 0x15, 0x19
+POWER, PERF, CLOCK, SENSOR, PINCTRL = 0x11, 0x13, 0x14, 0x15, 0x19
 
 
 def is_scmi_protocol(node: IRNode, number: int) -> bool:

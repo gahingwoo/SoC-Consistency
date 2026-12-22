@@ -16,7 +16,7 @@ import re
 from typing import List
 
 from socc.model import SoC, Violation
-from .._scmi import PERF, is_scmi_protocol
+from .._scmi import PERF, POWER, is_scmi_protocol, scmi_protocol
 from ..base import BaseRule, CheckContext
 
 
@@ -37,12 +37,27 @@ def _controls_cpu_voltage(model: SoC) -> bool:
     )
 
 
+def _has_pmic(model: SoC) -> bool:
+    """True if an enabled chip has a ``regulators`` node, whoever made it.
+
+    imx8mq-sr-som.dtsi: "fsl,pfuze100"; imx93-11x11-evk-common.dtsi: "nxp,pca9451a";
+    imx93-imx91-lino-common.dtsi: "nxp,pf9453"; imx8mp-msc-sm2s.dtsi: "ricoh,rn5t567".
+    """
+    return any(node.name == "regulators" and node.parent is not None
+               and "compatible" in node.parent.properties and "reg" in node.parent.properties
+               and node.children and model.is_enabled(node) for node in model.nodes.values())
+
+
 class IMX201PmicMissing(BaseRule):
     """IMX-201: Nothing controls the core voltages.
 
-    The PMIC need not be one of NXP or ROHM: imx8mp-msc-sm2s.dtsi has a
-    "ricoh,rn5t567", imx8mp-venice-gw702x.dtsi an "mps,mp5416" and imx8mp-prt8ml.dts
-    a "fcs,fan53555", each named by cpu-supply.
+    Instead of a PMIC, cpu-supply may name a single regulator, a "fcs,fan53555" in
+    imx8mp-prt8ml.dts.  imx95.dtsi and imx8ulp.dtsi leave the supplies to
+    firmware: SCMI protocol@13 sets the CPU performance level on the former,
+    protocol@11 (scmi_devpd) switches the power domains on the latter.
+
+    imx8mm-prt8mm.dts and imx8mq-nitrogen.dts are reported: their CPUs have an
+    OPP table, but no cpu-supply that names the fan53555 on the board.
     """
 
     code = "IMX-201"
@@ -67,7 +82,8 @@ class IMX201PmicMissing(BaseRule):
         found = any(
             any(tok in _compat_of(node) for tok in self._PMIC_TOKENS)
             for node in model.devices.values() if model.is_enabled(node)
-        ) or _controls_cpu_voltage(model)
+        ) or _has_pmic(model) or _controls_cpu_voltage(model) or any(
+            scmi_protocol(model, number) is not None for number in (PERF, POWER))
         if not found and not model.nodes:
             found = any(
                 "pmic" in n.lower() or "pca9450" in n.lower() or "bd718" in n.lower()
@@ -92,7 +108,8 @@ class IMX201PmicMissing(BaseRule):
                         "      compatible = \"nxp,pca9450c\";\n"
                         "      reg = <0x25>;\n"
                         "      regulators { ... };\n"
-                        "  };"
+                        "  };\n"
+                        "or name the regulator of the CPUs in their cpu-supply."
                     ),
                     location="/soc",
                     affected_nodes=["pmic"],

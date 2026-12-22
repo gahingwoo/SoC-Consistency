@@ -1,20 +1,21 @@
 """NXP i.MX clock rules (IMX-1xx series).
 
 The i.MX 8M / 9 families derive every internal clock from a single 24 MHz
-reference oscillator routed through the Clock Control Module (CCM).  Two
+reference oscillator (25 MHz on i.MX 8MQ) routed through the Clock Control Module (CCM).  Two
 mistakes break the clock tree before the kernel even reaches DRAM init:
 
 IMX-101  CCM clock controller node missing
     Without ``fsl,imx*-ccm`` no peripheral can obtain a clock; every driver
     that calls ``clk_get()`` fails to probe.
 
-IMX-102  24 MHz reference oscillator missing
-    The CCM PLLs lock against the external 24 MHz crystal.  If the root
+IMX-102  Reference oscillator missing
+    The CCM PLLs lock against the external crystal.  If the root
     oscillator is absent the PLL reference is undefined and clock rates are
     nonsensical.
 """
 
-from typing import List
+import re
+from typing import Iterator, List, Tuple
 
 from socc.model import SoC, Violation
 from .._scmi import CLOCK, scmi_protocol
@@ -96,13 +97,49 @@ class IMX101CCMControllerMissing(BaseRule):
         return violations
 
 
+def _is_oscillator(model: SoC, node, megahertz: int) -> bool:
+    freq = node.properties.get("clock-frequency")
+    if isinstance(freq, (list, tuple)) and freq:
+        freq = freq[0]
+    return ("fixed-clock" in _compat_of(node) and freq == megahertz * 1_000_000
+            and model.is_enabled(node))
+
+
+def _missing_oscillators(model: SoC) -> Iterator[Tuple[str, int]]:
+    """Yield (name, MHz) of the reference oscillators the clock controller lacks.
+
+    The CCM names them: clock-names has "osc_24m" in imx8mm.dtsi, imx8mn.dtsi,
+    imx8mp.dtsi and imx91_93_common.dtsi, and "osc_25m" and "osc_27m" in imx8mq.dtsi.
+    imx8ulp.dtsi (sosc) and imx95.dtsi (clock controller in firmware) just have a
+    fixed 24 MHz clock.
+    """
+    nodes = (model.nodes or model.devices).values()
+    named = False
+    for ccm in nodes:
+        if not re.search(r"-ccm\b", _compat_of(ccm)) or not model.is_enabled(ccm):
+            continue
+        names = ccm.properties.get("clock-names", [])
+        names = names if isinstance(names, list) else [names]
+        inputs = [node for _, node, _ in model.phandle_args(
+            ccm.properties.get("clocks", []), "#clock-cells")]
+        for i, name in enumerate(names):
+            match = re.fullmatch(r"osc_(\d+)m", str(name))
+            if match:
+                named = True
+                node = inputs[i] if i < len(inputs) else None
+                if node is None or not _is_oscillator(model, node, int(match[1])):
+                    yield name, int(match[1])
+    if not named and not any(_is_oscillator(model, node, 24) for node in nodes):
+        yield "osc_24m", 24
+
+
 class IMX102ReferenceOscMissing(BaseRule):
-    """IMX-102: 24 MHz reference oscillator missing."""
+    """IMX-102: Reference oscillator missing."""
 
     code = "IMX-102"
-    name = "24 MHz Reference Oscillator Missing (i.MX)"
+    name = "Reference Oscillator Missing (i.MX)"
     description = (
-        "The CCM PLLs lock against the external 24 MHz crystal (osc_24m). "
+        "The CCM PLLs lock against an external crystal, 24 MHz or, on i.MX 8MQ, 25 MHz. "
         "If the root oscillator is absent every derived clock rate is undefined."
     )
     severity = "warning"
@@ -112,24 +149,12 @@ class IMX102ReferenceOscMissing(BaseRule):
         if model.is_overlay:
             return violations  # the clock tree is in the base
 
-        # imx8mp.dtsi, osc_24m: clock-osc-24m is a fixed-clock of 24000000 Hz.
-        # model.devices has no *clock* nodes.  The name alone proves nothing:
-        # clock-osc-32k stands next to it.
-        def _is_24m(node) -> bool:
-            freq = node.properties.get("clock-frequency")
-            if isinstance(freq, (list, tuple)) and freq:
-                freq = freq[0]
-            return ("fixed-clock" in _compat_of(node) and freq == 24_000_000
-                    and model.is_enabled(node))
-
-        found = any(_is_24m(node) for node in (model.nodes or model.devices).values())
-
-        if not found:
+        for name, megahertz in _missing_oscillators(model):
             violations.append(
                 self._create_violation(
                     message=(
-                        "No enabled 24 MHz reference oscillator (osc_24m) found.  "
-                        "The CCM PLL reference clock is undefined."
+                        f"No enabled {megahertz} MHz reference oscillator ({name}) found.  "
+                        "The PLL reference clock is undefined."
                     ),
                     impact=(
                         "PLL output frequencies cannot be computed; UART baud "
@@ -137,14 +162,14 @@ class IMX102ReferenceOscMissing(BaseRule):
                     ),
                     suggestion=(
                         "Add the fixed oscillator and feed it to the CCM:\n"
-                        "  osc_24m: clock-osc-24m {\n"
+                        f"  {name}: clock-{name.replace('_', '-')} {{\n"
                         "      compatible = \"fixed-clock\";\n"
                         "      #clock-cells = <0>;\n"
-                        "      clock-frequency = <24000000>;\n"
+                        f"      clock-frequency = <{megahertz}000000>;\n"
                         "  };"
                     ),
                     location="/",
-                    affected_nodes=["osc_24m"],
+                    affected_nodes=[name],
                 )
             )
 
