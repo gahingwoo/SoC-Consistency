@@ -99,37 +99,28 @@ class IMX102ReferenceOscMissing(BaseRule):
     )
     severity = "warning"
 
-    _OSC_NAME_TOKENS = ("osc_24m", "osc-24m", "clk_24m", "clk-ext", "clock-osc")
-
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
         if model.is_overlay:
             return violations  # the clock tree is in the base
 
-        # Look for a 24 MHz fixed-clock either by name or by clock-frequency.
-        def _is_24m(name, node) -> bool:
-            if any(tok in name.lower() for tok in self._OSC_NAME_TOKENS):
-                return True
+        # imx8mp.dtsi, osc_24m: clock-osc-24m is a fixed-clock of 24000000 Hz.
+        # model.devices has no *clock* nodes.  The name alone proves nothing:
+        # clock-osc-32k stands next to it.
+        def _is_24m(node) -> bool:
             freq = node.properties.get("clock-frequency")
             if isinstance(freq, (list, tuple)) and freq:
                 freq = freq[0]
-            try:
-                return int(freq) == 24_000_000
-            except (TypeError, ValueError):
-                return False
+            return ("fixed-clock" in _compat_of(node) and freq == 24_000_000
+                    and model.is_enabled(node))
 
-        found = any(_is_24m(name, node) for name, node in model.devices.items())
-        if not found:
-            found = any(
-                any(tok in c.lower() for tok in self._OSC_NAME_TOKENS)
-                for c in model.clock_tree.clocks
-            )
+        found = any(_is_24m(node) for node in (model.nodes or model.devices).values())
 
         if not found:
             violations.append(
                 self._create_violation(
                     message=(
-                        "No 24 MHz reference oscillator (osc_24m) found.  "
+                        "No enabled 24 MHz reference oscillator (osc_24m) found.  "
                         "The CCM PLL reference clock is undefined."
                     ),
                     impact=(

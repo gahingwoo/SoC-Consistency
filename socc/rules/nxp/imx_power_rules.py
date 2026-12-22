@@ -25,8 +25,23 @@ def _compat_of(node) -> str:
     return str(val).lower()
 
 
+def _controls_cpu_voltage(model: SoC) -> bool:
+    """True if the CPUs name an enabled regulator whose voltage can be set."""
+    return any(
+        regulator is not None and model.is_enabled(regulator)
+        and "regulator-fixed" not in _compat_of(regulator)
+        for cpu in model.nodes.values() if cpu.properties.get("device_type") == "cpu"
+        for _, regulator, _ in model.phandle_args(cpu.properties.get("cpu-supply", []), None)
+    )
+
+
 class IMX201PmicMissing(BaseRule):
-    """IMX-201: Companion PMIC node missing."""
+    """IMX-201: Nothing controls the core voltages.
+
+    The PMIC need not be one of NXP or ROHM: imx8mp-msc-sm2s.dtsi has a
+    "ricoh,rn5t567", imx8mp-venice-gw702x.dtsi an "mps,mp5416" and imx8mp-prt8ml.dts
+    a "fcs,fan53555", each named by cpu-supply.
+    """
 
     code = "IMX-201"
     name = "Companion PMIC Missing (i.MX)"
@@ -49,9 +64,9 @@ class IMX201PmicMissing(BaseRule):
 
         found = any(
             any(tok in _compat_of(node) for tok in self._PMIC_TOKENS)
-            for node in model.devices.values()
-        )
-        if not found:
+            for node in model.devices.values() if model.is_enabled(node)
+        ) or _controls_cpu_voltage(model)
+        if not found and not model.nodes:
             found = any(
                 "pmic" in n.lower() or "pca9450" in n.lower() or "bd718" in n.lower()
                 for n in model.power_tree.nodes
@@ -61,8 +76,8 @@ class IMX201PmicMissing(BaseRule):
             violations.append(
                 self._create_violation(
                     message=(
-                        "No companion PMIC (PCA9450 / BD718x7) found.  "
-                        "DVFS core-rail control is unavailable."
+                        "No enabled PMIC (PCA9450, BD718x7, ...) and no cpu-supply with an "
+                        "adjustable regulator found.  DVFS core-rail control is unavailable."
                     ),
                     impact=(
                         "The CPU runs at a single fixed voltage; cpufreq cannot "
