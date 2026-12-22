@@ -546,3 +546,65 @@ def test_boards_with_rare_deletions(source, line):
     source = "arch/arm64/boot/dts/" + source
     assert re.search(line, preprocess(ensure_tree(), ensure_tree() / source))
     assert survey(ensure_tree(), source) == ([], [])
+
+
+# ── power tree ───────────────────────────────────────────────────────────────
+
+REGULATORS = """/dts-v1/; / {
+    vcc: regulator-vcc { compatible = "regulator-fixed"; regulator-name = "vcc";
+        regulator-min-microvolt = <3300000>; regulator-max-microvolt = <3300000>;
+        startup-delay-us = <70000>; };
+    sw: regulator-sw { compatible = "regulator-fixed"; vin-supply = <&vcc>; };
+    pmic@1 { regulators { cpu: DCDC_REG1 { regulator-min-microvolt = <550000>;
+        regulator-max-microvolt = <950000>; regulator-ramp-delay = <12500>;
+        regulator-enable-ramp-delay = <400>; vin-supply = <&vcc>; }; }; };
+    pmic@2 { regulators { gpu: DCDC_REG1 { regulator-max-microvolt = <1800000>;
+        vin-supply = <&cpu>; }; }; };
+    a { vdd-supply = <&cpu>; }; b { vdd-supply = <&gpu>; };
+};"""
+
+
+def power_tree(soc):
+    """{regulator path: (limits, delays, parent path, consumers)}, without the names."""
+    regulators = soc.power_tree.nodes
+    return {reg.path: (reg.voltage_min, reg.voltage_max, reg.startup_delay_us, reg.ramp_delay_us,
+                       reg.parent and regulators[reg.parent].path,
+                       sorted(soc.devices[name].path for name in reg.consumers))
+            for reg in regulators.values()}
+
+
+def test_regulators_of_source_and_binary(tmp_path):
+    dts, dtb = tmp_path / "board.dts", tmp_path / "board.dtb"
+    dts.write_text(REGULATORS)
+    assert dtc(dts, dtb).returncode == 0
+    first, second = "/pmic@1/regulators/DCDC_REG1", "/pmic@2/regulators/DCDC_REG1"
+    source = parse_dts_file(str(dts))
+    assert power_tree(source) == {
+        # vcc also supplies a device: `sw` and the DCDC are regulators, not consumers
+        "/regulator-vcc": (3.3, 3.3, 70000, 0, None, power_tree(source)["/regulator-vcc"][5]),
+        "/regulator-sw": (None, None, 0, 0, "/regulator-vcc", []),
+        # regulator-ramp-delay is a rate in uV/us, not a time
+        first: (0.55, 0.95, 400, 0, "/regulator-vcc", ["/a", second]),
+        second: (None, 1.8, 0, 0, first, ["/b"]),
+    }
+    binary = parse_dts_file(str(dtb), preprocess=True)
+    assert power_tree(binary) == power_tree(source)
+    assert set(binary.power_tree.nodes) == {"regulator-vcc", "regulator-sw", "DCDC_REG1", second}
+
+
+@pytest.mark.parametrize("command", [
+    ["check", "--no-cache"], ["viz", "power-seq"], ["generate", "headers"], ["generate", "report"],
+    ["generate", "diagram"], ["generate", "compliance"], ["sim", "smoke"], ["audit", "matrix"],
+])
+def test_commands_do_not_invent_a_voltage(tmp_path, monkeypatch, command):
+    """regulator-sw declares none, which used to be read as 3.3 V."""
+    monkeypatch.chdir(tmp_path)
+    dts = tmp_path / "rk3588-board.dts"
+    dts.write_text(REGULATORS.replace("3300000", "5000000"))
+    target = str(tmp_path) if command[-1] == "matrix" else str(dts)
+    result = CliRunner().invoke(cli, [*command, target])
+    assert result.exception is None or isinstance(result.exception, SystemExit), result.exception
+    written = [path.read_text() for path in tmp_path.iterdir() if path != dts and path.is_file()]
+    text = result.output + "".join(written)
+    assert "Usage:" not in text
+    assert not re.search(r"\b3\.30*\s?V|3300000", text)
