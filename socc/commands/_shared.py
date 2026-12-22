@@ -196,7 +196,7 @@ def auto_detect_soc(filename: str) -> str:
             return chip
     if "rk3318" in fn:  # rk3318-a95x-z2.dts includes rk3328.dtsi
         return "rk3328"
-    if "rk3582" in fn:  # rk3582-radxa-e5xc.dtsi includes rk3588s.dtsi
+    if "rk3582" in fn:  # rk3582-radxa-e52c.dts includes rk3588s.dtsi
         return "rk3588"
 
     for chip in ["imx8mp", "imx8mq", "imx8mm", "imx8mn", "imx8ulp", "imx93", "imx95"]:

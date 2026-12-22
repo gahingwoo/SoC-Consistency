@@ -228,6 +228,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     err=True,
                 )
 
+        preprocessed = do_preprocess
         if demo:
             echo("Running in demo mode...", color=use_color)
             model    = build_sample_model("rk3588")
@@ -307,6 +308,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
 
                     echo("Preprocessing…", color=use_color)
                     model = _parse(True)
+                    preprocessed = True
 
                 if soc_name == "unknown":
                     soc_name = model.name = detect_soc_from_model(model)
@@ -334,16 +336,12 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                 click.echo(f"Warning: could not load netlist CSV: {e}", err=True)
 
         if constraints_file:
-            import yaml
+            from socc.constraints import load_constraints
             try:
-                constraints = yaml.safe_load(Path(constraints_file).read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
-                click.echo(f"Error: could not read constraints: {e}", err=True)
+                extra_metadata["constraints"] = load_constraints(constraints_file)
+            except ValueError as e:
+                click.echo(f"Error: --constraints: {e}", err=True)
                 return 1
-            if not isinstance(constraints, dict):
-                click.echo("Error: the constraints file must be a YAML mapping.", err=True)
-                return 1
-            extra_metadata["constraints"] = constraints
 
         # ── try violation result cache (content-hash keyed) ───────────────
         # The key covers the active rule set plus every option that can
@@ -372,7 +370,10 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
         ).hexdigest()[:12]  # noqa: S324
 
         violations = None
-        if not no_cache and sf:
+        # The key covers the given file only, so a result that also depends on
+        # included files (--preprocess) is not cached.
+        use_cache = not no_cache and sf and not preprocessed
+        if use_cache:
             from socc.cache import get_cached_violations, set_cached_violations
             violations = get_cached_violations(sf, soc_name, rules_hash)
             if violations is not None:
@@ -388,7 +389,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
             checker    = Checker(registry)
             violations = checker.check(model, soc_name, extra_metadata=extra_metadata,
                                        source_file=sf)
-            if not no_cache and sf and not registry.failed_rules:
+            if use_cache and not registry.failed_rules:
                 from socc.cache import set_cached_violations
                 set_cached_violations(sf, soc_name, rules_hash, violations)
         else:
