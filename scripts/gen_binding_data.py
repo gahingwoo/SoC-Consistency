@@ -11,9 +11,8 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, Iterator, Set
+from typing import Any, Dict, Iterator, List, Set
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
@@ -25,10 +24,9 @@ import mainline_tree  # noqa: E402
 BINDINGS = "Documentation/devicetree/bindings"
 OUTPUT = ROOT / "socc" / "data" / "bindings.json"
 DTS_DIRS = ("arch/arm64/boot/dts/rockchip", "arch/arm64/boot/dts/allwinner",
-            "arch/arm64/boot/dts/amlogic", "arch/arm/boot/dts/allwinner")
-DTS_FILES = ("arch/arm64/boot/dts/freescale/imx8m*",
-             "arch/arm64/boot/dts/qcom/s[cdm][0-9m]*", "arch/arm64/boot/dts/qcom/q*",
-             "arch/arm64/boot/dts/qcom/pm*", "arch/arm64/boot/dts/qcom/kodiak*")
+            "arch/arm64/boot/dts/amlogic", "arch/arm64/boot/dts/qcom",
+            "arch/arm/boot/dts/allwinner", "arch/riscv/boot/dts/allwinner")
+DTS_FILES = ("arch/arm64/boot/dts/freescale/imx[89]*",)
 
 
 def bindings_tree() -> Path:
@@ -66,36 +64,52 @@ def strings(schema: Any) -> Iterator[str]:
             yield from strings(value)
 
 
+def child_compatibles(schema: Any) -> Iterator[str]:
+    """Compatible strings the schema gives for child nodes."""
+    for group in ("properties", "patternProperties"):
+        for node in (schema.get(group) or {}).values():
+            if isinstance(node, dict) and isinstance(node.get("properties"), dict):
+                yield from strings(node["properties"].get("compatible"))
+                yield from child_compatibles(node)
+
+
 def main() -> int:
     used = used_compatibles(mainline_tree.ensure_tree())
     tree = bindings_tree()
-    found: Dict[str, Any] = {}
+    titles: Dict[str, str] = {}
+    top: Dict[str, Set[str]] = {}  # compatible string -> bindings of such a device
+    child: Dict[str, Set[str]] = {}  # ... -> bindings that describe it as a child node
     for path in sorted((tree / BINDINGS).rglob("*.yaml")):
         schema = yaml.safe_load(path.read_text(encoding="utf-8"))
-        properties = schema.get("properties") if isinstance(schema, dict) else None
-        if not isinstance(properties, dict):
+        if not isinstance(schema, dict) or not isinstance(schema.get("properties", {}), dict):
             continue
+        properties = schema.get("properties", {})
         if (properties.get("$nodename") or {}).get("const") == "/":
             continue  # a list of boards, not of devices
-        matched = used.intersection(strings(properties.get("compatible")))
-        if matched:
-            found[path.relative_to(tree / BINDINGS).as_posix()] = (
-                " ".join(schema["title"].split()), matched)
+        file = path.relative_to(tree / BINDINGS).as_posix()
+        titles[file] = " ".join(schema["title"].split())
+        for compatible in used.intersection(strings(properties.get("compatible"))):
+            top.setdefault(compatible, set()).add(file)
+        for compatible in used.intersection(child_compatibles(schema)):
+            child.setdefault(compatible, set()).add(file)
 
-    # "syscon" or "arm,primecell" is part of dozens of bindings and says
-    # nothing about the device.
-    uses = Counter(c for _, matched in found.values() for c in matched)
-    lines = []
-    for file, (title, matched) in found.items():
-        own = sorted(c for c in matched if uses[c] <= 3)
-        if own:
-            lines.append(f"{json.dumps(file)}: "
-                         f"{json.dumps({'title': title, 'compatible': own}, ensure_ascii=False)}")
+    # A string in several bindings ("syscon", "snps,dwc3") names the device only
+    # in the one called after it.
+    chosen: Dict[str, List[str]] = {}
+    for compatible in used:
+        files = top.get(compatible) or child.get(compatible) or set()
+        if len(files) > 1:
+            files = {f for f in files if Path(f).stem == compatible}
+        if len(files) == 1:
+            chosen.setdefault(files.pop(), []).append(compatible)
+    lines = [f"{json.dumps(file)}: " + json.dumps(
+                 {"title": titles[file], "compatible": sorted(names)}, ensure_ascii=False)
+             for file, names in sorted(chosen.items())]
     source = f"{BINDINGS} at mainline Linux commit {mainline_tree.MAINLINE_COMMIT}"
     text = (f'{{"_generated": "by scripts/gen_binding_data.py - do not edit",\n'
             f'"_source": {json.dumps(source)},\n' + ",\n".join(lines) + "}\n")
     json.loads(text)
-    print(f"{len(lines)} bindings, {sum(n <= 3 for n in uses.values())} compatible strings")
+    print(f"{len(lines)} bindings, {sum(map(len, chosen.values()))} of {len(used)} compatible strings")
     old = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
     if text == old:
         return 0
