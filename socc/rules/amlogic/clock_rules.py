@@ -12,6 +12,7 @@ from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
+from .._peripherals import unclocked_controllers
 from ..base import BaseRule, CheckContext
 
 
@@ -41,26 +42,11 @@ class ML101CLKCMissing(BaseRule):
     )
     severity = "error"
 
-    # Peripheral classes that always require a CLKC clock on Amlogic SoCs
-    _CLOCKED_PERIPHERALS = ("i2c", "spi", "uart", "mmc", "eth", "usb")
-
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for device_name, node in model.devices.items():
-            dev_lower = device_name.lower()
-            if not any(p in dev_lower for p in self._CLOCKED_PERIPHERALS):
-                continue
-
-            status = node.properties.get("status", "okay")
-            if isinstance(status, (list, tuple)):
-                status = status[0] if status else "okay"
-            if status == "disabled":
-                continue
-
-            if "clocks" in node.properties:
-                continue
-
+        for node in unclocked_controllers(model):
+            device_name = node.name
             violations.append(
                 self._create_violation(
                     message=(
@@ -72,7 +58,7 @@ class ML101CLKCMissing(BaseRule):
                         "Add a 'clocks' property pointing to the meson CLKC phandle "
                         "and the appropriate clock ID from dt-bindings/clock/meson*.h."
                     ),
-                    location=f"/{device_name}",
+                    location=node.path,
                     affected_nodes=[device_name],
                 )
             )

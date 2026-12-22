@@ -4,6 +4,7 @@ from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
+from .._peripherals import unclocked_controllers
 from ..base import BaseRule, CheckContext
 
 
@@ -38,27 +39,11 @@ class AW101CCUClockProviderMissing(BaseRule):
     )
     severity = "error"
 
-    # Peripheral classes that always require a CCU clock on Allwinner SoCs
-    _CLOCKED_PERIPHERALS = ("i2c", "spi", "uart", "mmc", "emac", "usb")
-
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        # Devices which require clocks must declare a 'clocks' property
-        for device_name, node in model.devices.items():
-            dev_lower = device_name.lower()
-            if not any(p in dev_lower for p in self._CLOCKED_PERIPHERALS):
-                continue
-
-            status = node.properties.get("status", "okay")
-            if isinstance(status, (list, tuple)):
-                status = status[0] if status else "okay"
-            if status == "disabled":
-                continue
-
-            if "clocks" in node.properties:
-                continue
-
+        for node in unclocked_controllers(model):
+            device_name = node.name
             violations.append(
                 self._create_violation(
                     message=(
@@ -70,7 +55,7 @@ class AW101CCUClockProviderMissing(BaseRule):
                         "Add a 'clocks' property referencing the CCU phandle and the "
                         "correct clock ID (see allwinner,*-ccu binding documentation)."
                     ),
-                    location=f"/{device_name}",
+                    location=node.path,
                     affected_nodes=[device_name],
                 )
             )
