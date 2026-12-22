@@ -36,12 +36,17 @@ class SoC:
     # Set only if the check was told to go on without them, see socc.missing
     missing_refs: FrozenSet[str] = frozenset()  # "&label" that the source tree does not have
     missing_includes: Tuple[str, ...] = ()
+    # A PCI host at the root whose only binding is "pci-host-ecam-generic" is made by a
+    # hypervisor; its guest does not see the clocks, pads and rails of the board
+    # (imx8mm-evk-inmate.dts for Jailhouse in NXP's kernel).
+    is_guest: bool = False
+    unknown_blocks: Optional[Tuple[str, ...]] = None  # see socc.rules._vendor_tree
 
     @property
     def is_partial(self) -> bool:
-        """True if nodes may exist that are not in this tree: an overlay, or a board
-        without one of its .dtsi files.  A missing header holds macros only."""
-        return self.is_overlay or any(not name.endswith(".h") for name in self.missing_includes)
+        """True if nodes may exist that are not in this tree: an overlay, a guest, or a
+        board without one of its .dtsi files.  A missing header holds macros only."""
+        return self.is_overlay or self.is_guest or any(not name.endswith(".h") for name in self.missing_includes)
 
     def may_be_elsewhere(self, ref: Union[str, int]) -> bool:
         """True if *ref*, which leads nowhere here, may lead to a node of the full tree."""

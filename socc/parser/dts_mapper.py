@@ -3,6 +3,7 @@
 import re
 from typing import Dict, Any, Optional, List
 
+from socc.model.soc import _flatten
 from socc.model import (
     SoC,
     Regulator,
@@ -169,6 +170,10 @@ class DTSMapper:
         for top in self.dts_tree.get("children", []):
             name = top.get("name", "")
             visit(top, "" if name == "/" else f"/{name}", None)
+        soc.is_guest = any(
+            _flatten(node.properties.get("compatible", "")) == ["pci-host-ecam-generic"]
+            and node.parent is not None and node.parent.path == "/" and soc.is_enabled(node)
+            for node in soc.nodes.values())
 
     def _extract_pinmux(self) -> Dict[str, str]:
         """Walk the DTS tree for pinmux/pinctrl groups and return {pin: function}."""

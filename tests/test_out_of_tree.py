@@ -32,6 +32,14 @@ def run(*args):
     return CliRunner(**split).invoke(cli, ["check", "--no-cache", *map(str, args)])
 
 
+# SoC blocks as a vendor kernel describes them; mainline knows none of these strings
+def vendor_blocks(vendor="rockchip"):
+    return "/ { " + "".join(
+        'v%d@%x { compatible = "%s,vendor-block-%d"; reg = <0x%x 0x100>; }; ' % (
+            i, 0xE0000000 + i * 0x10000, vendor, i, 0xE0000000 + i * 0x10000)
+        for i in range(4)) + "};\n"
+
+
 # ── the source tree lacks something ──────────────────────────────────────────
 
 # As in Armbian's rk3588 boards: &pcieport0 and &ws2812 come from kernel patches
@@ -129,3 +137,72 @@ def test_command_says_what_is_missing(tmp_path):
     board.write_text('#include "gone.dtsi"\n' + board.read_text())
     assert "--skip-missing" in run(board, "--preprocess").stderr
     assert "gone.dtsi" in run(board, "--preprocess", "--skip-missing").stdout
+
+
+# ── PIN-301: a bus without pinctrl-0 ─────────────────────────────────────────
+
+def bus(name, compatible, pins="", more=""):
+    unit = name.partition("@")[2]
+    return '/ { %s { compatible = "%s"; reg = <0x%s 0x100>; %s %s }; };\n' % (
+        name, compatible, unit, 'pinctrl-0 = <&g>;' if pins else "", more)
+
+
+PINS = '/ { pinctrl { g: g { }; }; };\n'
+
+
+def no_pins(body, soc):
+    return [f["message"].split(" (")[0].rsplit(" ", 1)[1]
+            for f in check(PINS + body, soc)["findings"] if f["code"] == "PIN-301"]
+
+
+@pytest.mark.parametrize("node", [
+    'spi { compatible = "spi-gpio"; sck-gpios = <&g 1 0>; };',  # meson-gxm-t95z-plus.dts, Armbian
+    'i2c-rpbus-1 { compatible = "fsl,i2c-rpbus"; };',           # imx8dx-mek-rpmsg.dts, NXP
+    'hwspinlock@fe5a0000 { compatible = "rockchip,hwspinlock"; reg = <0xfe5a0000 0x100>; };',
+    'geniqup@9c0000 { compatible = "qcom,geni-se-i2c-master-hub"; reg = <0x9c0000 0x100>; };',  # sm8550.dtsi
+])
+def test_not_a_controller_with_pads(node):
+    for soc in ("amlogic,s912", "rockchip,rk3588", "qcom,sm8250"):
+        assert no_pins("/ { %s };" % node, soc) == [], soc
+
+
+def test_mainline_like_board_needs_pins():
+    for soc in ("rockchip,rk3588", "allwinner,sun50i-h616", "fsl,imx8mp"):
+        assert no_pins(bus("i2c@5002c00", "a,x-i2c"), soc) == ["i2c@5002c00"]
+
+
+@pytest.mark.parametrize("body,expected", [
+    # rk3566-box-demo-v10.dts: no board of Rockchip's kernel gives pins to its only SFC
+    (bus("spi@fe300000", "rockchip,sfc"), []),
+    (bus("i2c@1000", "a,i2c", pins=True) + bus("i2c@2000", "a,i2c"), ["i2c@2000"]),
+    (bus("i2c@1000", "a,i2c", pins=True) + bus("i2c@2000", "a,i2c") + bus("i2c@3000", "a,i2c"), []),
+    # mesons4_s905y4 boards: ttyS0 is only in bootargs
+    (bus("serial@1000", "a,uart", pins=True) + bus("serial@2000", "a,uart"), []),
+    ('/ { chosen { stdout-path = "/serial@1000"; }; };'
+     + bus("serial@1000", "a,uart", pins=True) + bus("serial@2000", "a,uart"), ["serial@2000"]),
+    # imx8-ss-dma.dtsi: a PWM without user; one that sets a core voltage
+    (bus("pwm@1000", "a,pwm", pins=True) + bus("pwm@2000", "a,pwm", more="#pwm-cells = <0>;"), []),
+    (bus("pwm@1000", "a,pwm", pins=True) + bus("pwm@2000", "a,pwm").replace(
+        "pwm@2000 {", "p2: pwm@2000 { #pwm-cells = <0>;") +
+     '/ { r { compatible = "pwm-regulator"; pwms = <&p2>; }; };', []),
+    (bus("pwm@1000", "a,pwm", pins=True) + bus("pwm@2000", "a,pwm").replace(
+        "pwm@2000 {", "p2: pwm@2000 { #pwm-cells = <0>;") +
+     '/ { b { compatible = "pwm-backlight"; pwms = <&p2>; }; };', ["pwm@2000"]),
+])
+def test_other_trees_are_compared_with_themselves(body, expected):
+    assert no_pins(vendor_blocks() + body, "rockchip,rk3568") == expected
+    assert no_pins(body, "brcm,bcm4708") == expected  # no data about this SoC
+
+
+def test_chip_on_a_missing_bus():
+    # rk3528-radxa-e24c-spi.dts of Armbian on 6.18, where &sfc is a patch
+    body = '&sfc { status = "okay"; flash@0 { compatible = "jedec,spi-nor"; reg = <0>; }; };'
+    assert codes(check(body, "rockchip,rk3528", skip_missing=True)) == ["SE-002"]
+
+
+def test_guest_of_a_hypervisor_has_no_pins_and_clocks():
+    # imx8mm-evk-inmate.dts of NXP, for Jailhouse
+    host = '/ { pci@bb800000 { compatible = "%s"; reg = <0xbb800000 0x100000>; }; };'
+    uart = bus("serial@30a60000", "fsl,imx8mm-uart")
+    assert codes(check(host % "pci-host-ecam-generic" + uart, "fsl,imx8mm"), "error") == []
+    assert {"IMX-101", "PIN-301"} <= set(codes(check(host % "a,pcie" + uart, "fsl,imx8mm"), "error"))
