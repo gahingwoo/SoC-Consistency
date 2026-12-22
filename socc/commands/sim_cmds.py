@@ -160,20 +160,20 @@ def sim_live_check(target: str, soc: str, output_format: str,
     from socc.live.connector import extract_live_dts
     from socc.commands._shared import filter_by_severity, Checker
     use_color = color
-    click.echo(f"Connecting to {target} ...")
+    # Status goes to stderr, so that --format json stays valid
+    click.echo(f"Connecting to {target} ...", err=True)
     try:
         model, dts_path = extract_live_dts(target, soc_name=soc)
     except RuntimeError as e:
         click.echo(f"Error: {e}", err=True)
         raise SystemExit(1)
     soc_name = model.name
-    click.echo(f"Extracted live FDT from {target}  (SoC: {soc_name})")
-    click.echo(f"Temporary DTS: {dts_path}")
+    click.echo(f"Extracted live FDT from {target}  (SoC: {soc_name})", err=True)
+    click.echo(f"Temporary DTS: {dts_path}", err=True)
     if save_dts:
         import shutil
         shutil.copy2(dts_path, save_dts)
-        click.echo(f"DTS saved to: {save_dts}")
-    click.echo()
+        click.echo(f"DTS saved to: {save_dts}", err=True)
     checker = Checker(build_registry())
     violations = checker.check(model, soc_name)
     violations = filter_by_severity(violations, min_severity)

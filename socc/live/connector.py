@@ -107,7 +107,7 @@ def extract_live_dts(
 
     Args:
         target:   ``user@host`` or ``user@host:port``
-        soc_name: SoC identifier or ``"auto"`` for hostname-based detection.
+        soc_name: SoC identifier or ``"auto"`` to take it from the root ``compatible``.
         timeout:  SSH operation timeout in seconds.
 
     Returns:
@@ -120,7 +120,7 @@ def extract_live_dts(
                       ``dtc`` is found.
     """
     from socc.parser import parse_dts_file
-    from socc.commands._shared import auto_detect_soc
+    from socc.commands._shared import detect_soc_from_model
 
     host, port = _parse_target(target)
     _validate_host(host)
@@ -208,19 +208,11 @@ def extract_live_dts(
                 "Or on the target: apt-get install device-tree-compiler."
             )
 
-    # ── Step 3: auto-detect SoC if needed ─────────────────────────────────
+    # ── Step 3: parse DTS and build SoC model ─────────────────────────────
+    model = parse_dts_file(dts_path, "unknown" if soc_name == "auto" else soc_name)
     if soc_name == "auto":
-        # Use remote hostname as a hint
-        try:
-            hostname_cmd = ssh_base + [host, "cat /proc/device-tree/model 2>/dev/null || hostname"]
-            res = subprocess.run(hostname_cmd, capture_output=True, timeout=10)
-            hint = res.stdout.decode(errors="replace").strip().lower()
-            soc_name = auto_detect_soc(hint) if hint else "unknown"
-        except Exception:
-            soc_name = "unknown"
-
-    # ── Step 4: parse DTS and build SoC model ─────────────────────────────
-    model = parse_dts_file(dts_path, soc_name)
+        # From the root compatible; the model string ("Radxa ROCK 5B") has no SoC name
+        model.name = detect_soc_from_model(model)
     return model, dts_path
 
 
