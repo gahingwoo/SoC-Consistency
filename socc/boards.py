@@ -8,7 +8,8 @@ name of a board is ever sent.
 
 from __future__ import annotations
 
-import gzip
+import http.client
+import io
 import json
 import os
 import re
@@ -77,8 +78,11 @@ def download(url: str = SITE + "data/boards.json") -> Dict[str, Any]:
             raw = _read_limited(body)
     except urllib.error.HTTPError as exc:
         raise BoardDataError(f"{url} answered {exc.code}") from None
-    except (OSError, zlib.error) as exc:  # URLError and timeouts are OSErrors
-        raise BoardDataError(f"cannot download {url}: {getattr(exc, 'reason', exc)}") from None
+    # URLError and timeouts are OSErrors, a broken answer is an HTTPException, a
+    # redirect to a malformed address a ValueError
+    except (OSError, ValueError, http.client.HTTPException, zlib.error) as exc:
+        reason = getattr(exc, "reason", None) or exc
+        raise BoardDataError(f"cannot download {url}: {_text(str(reason))}") from None
     data = parse(raw)
     data["fetched"] = int(time.time())
     _store(data)
@@ -111,7 +115,10 @@ def load(path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     except OSError as exc:
         raise BoardDataError(f"cannot read {source}: {exc.strerror}") from None
     if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
+        try:
+            raw = _read_limited(io.BytesIO(raw))
+        except zlib.error as exc:
+            raise BoardDataError(f"cannot read {source}: {exc}") from None
     data = parse(raw)
     if path is None:
         fetched = json.loads(raw).get("fetched")
@@ -147,7 +154,7 @@ def parse(raw: bytes) -> Dict[str, Any]:
     schema = full.get("schema") if isinstance(full, dict) else None
     if schema != SCHEMA:
         raise BoardDataError(
-            f"the board data has schema {schema!r}, this version of socc reads {SCHEMA}; "
+            f"the board data has schema {repr(schema)[:20]}, this version of socc reads {SCHEMA}; "
             "a newer socc may read it")
     try:
         data: Dict[str, Any] = {
