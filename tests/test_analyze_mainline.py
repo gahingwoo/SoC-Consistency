@@ -383,7 +383,9 @@ def test_injected_error_is_reported(board, dts, expected, words, modified, resul
     if expected is not None:
         assert findings == (expected, expected)
     assert words in "".join(output for _, output in outputs)
-    failed = expected is None or expected[0][0] not in ("MM-004", "MM-005")  # warnings
+    # Warnings: these codes, and IRQ-C01 for chips on one edge-triggered pin
+    failed = expected is None or (
+        expected[0][0] not in ("MM-004", "MM-005") and words != "makes no edge")
     assert sorted(code for code, _ in outputs) == [0, int(failed)]
 
 
