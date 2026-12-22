@@ -4,7 +4,6 @@ Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang
 or gcc.  A missing prerequisite is a failure, not a skip.
 """
 
-import fnmatch
 import json
 import os
 import subprocess
@@ -29,35 +28,9 @@ from socc.irqcheck import check_irq  # noqa: E402
 from socc.memmap import check_memory, cpu_regions  # noqa: E402
 from socc.parser import parse_dts_file  # noqa: E402
 
-# Mistakes in the mainline sources themselves: (boards, rule, nodes).
-GENUINE = [
-    # imx8mp.dtsi: gpt6 has GIC_SPI 51 like gpt5.  Every other GPT has its own
-    # line, and NXP's MIMX8ML8_cm7.h says GPT6_IRQn = 46.
-    ("imx8mp-*", "IRQ-C01", ["timer@306e0000", "timer@306f0000"]),
-    # Chips with open-drain outputs on one pin, declared IRQ_TYPE_EDGE_FALLING:
-    # the edge of the second is lost while the first holds the line low.
-    ("imx8mp-beacon-kit.dts", "IRQ-C01", ["gpio@20", "hdmi@3d", "gpio@20", "gpio@21"]),
-    ("imx8m[mn]-tqma8mq?l-mba8mx.dts", "IRQ-C01", ["gpio@23", "gpio@27"]),
-    ("imx8mq-tqma8mq-mba8mx.dts", "IRQ-C01", ["gpio@23", "gpio@25"]),
-    ("imx8mp-hummingboard-iiot.dts", "IRQ-C01", ["light-sensor@44", "accelerometer@53"]),
-    # The modem region 0x86000000 + 0x8c00000 of sc7180-idp.dts covers the
-    # ipa_fw_mem region of sc7180.dtsi.
-    ("sc7180-idp.dts", "MM-002", ["memory@86000000", "memory@8b700000"]),
-    # kodiak.dtsi: display-controller@ae01000 { reg = <0 0x0ae01000 0 0x8f030>; } reaches
-    # 0x30 bytes into displayport-controller@ae90000; all other SoCs have 0x8f000.
-    # These boards enable DisplayPort.
-    *((board, "MM-003", ["display-controller@ae01000", "displayport-controller@ae90000"])
-      for board in ("qcm6490-fairphone-fp5.dts", "qcm6490-particle-tachyon.dts",
-                    "qcs6490-rb3gen2.dts", "qcs6490-thundercomm-*", "sc7280-herobrine-*")),
-    # imx95-19x19-evk-sof.dts: the firmware window 0x80000000 + 0x6100000 is in RAM,
-    # of which only the first 0x1000000 are reserved
-    ("imx95-19x19-evk-sof.dts", "MM-002", ["memory@80000000", "cm7-cpu@80000000"]),
-    ("imx95-19x19-evk-sof.dts", "MM-002", ["cm7-cpu@80000000", "memory@80000000"]),
-    # msm8998-sony-xperia-yoshino.dtsi enlarges hyp_mem from 0x600000 to 0x3700000,
-    # over three regions of msm8998.dtsi
-    *(("msm8998-sony-xperia-yoshino-*", "MM-002", ["memory@85800000", region])
-      for region in ("memory@85e00000", "smem-mem@86000000", "memory@86200000")),
-]
+# Every finding on every board, from scripts/gen_expected.py.  The reasons are in
+# scripts/reviewed_findings.py.
+EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 ROCKCHIP = [(DTS_DIR, b.name) for p in ("rk", "px30")
             for b in sorted((ensure_tree() / DTS_DIR).glob(f"{p}*.dts"))
@@ -119,17 +92,14 @@ def results():
 # ── every mainline board ─────────────────────────────────────────────────────
 
 def test_board_list():
-    assert sum(n.startswith(("rk3588", "rk3576")) for _, n in ROCKCHIP) == 64
-    assert (len(ROCKCHIP), len(OTHERS)) == (226, 540)
+    assert sorted(BOARDS) == sorted(name for group in EXPECTED["boards"].values() for name in group)
 
 
 @pytest.mark.parametrize("board", BOARDS)
 def test_mainline_board(board, results):
-    expected = [(rule, nodes) for pattern, rule, nodes in GENUINE
-                if fnmatch.fnmatch(board, pattern)]
     assert isinstance(results[board], list), results[board]
     for found in results[board]:  # source, then compiled
-        assert sorted(found) == sorted(expected)
+        assert sorted(" ".join([rule, *nodes]) for rule, nodes in found) == EXPECTED["analyze"].get(board, [])
 
 
 # ── injected errors: each is found, for its own reason and nothing else ──────

@@ -1,0 +1,2088 @@
+{
+ "_generated": "by scripts/gen_expected.py - do not edit",
+ "commit": "c912c0c963de8cfd561de2f7711a06eb3a623f6c",
+ "boards": {
+  "allwinner/a527": [
+   "sun55i-a527-cubie-a5e.dts",
+   "sun55i-h728-x96qpro+.dts",
+   "sun55i-t527-avaota-a1.dts",
+   "sun55i-t527-orangepi-4a.dts"
+  ],
+  "allwinner/a64": [
+   "sun50i-a64-amarula-relic.dts",
+   "sun50i-a64-bananapi-m64.dts",
+   "sun50i-a64-nanopi-a64.dts",
+   "sun50i-a64-oceanic-5205-5inmfd.dts",
+   "sun50i-a64-olinuxino-emmc.dts",
+   "sun50i-a64-olinuxino.dts",
+   "sun50i-a64-orangepi-win.dts",
+   "sun50i-a64-pine64-lts.dts",
+   "sun50i-a64-pine64-plus.dts",
+   "sun50i-a64-pine64.dts",
+   "sun50i-a64-pinebook.dts",
+   "sun50i-a64-pinephone-1.0.dts",
+   "sun50i-a64-pinephone-1.1.dts",
+   "sun50i-a64-pinephone-1.2.dts",
+   "sun50i-a64-pinetab-early-adopter.dts",
+   "sun50i-a64-pinetab.dts",
+   "sun50i-a64-sopine-baseboard.dts",
+   "sun50i-a64-teres-i.dts",
+   "sun50i-h64-remix-mini-pc.dts"
+  ],
+  "allwinner/d1": [
+   "sun20i-d1-clockworkpi-v3.14.dts",
+   "sun20i-d1-devterm-v3.14.dts",
+   "sun20i-d1-dongshan-nezha-stu.dts",
+   "sun20i-d1-lichee-rv-86-panel-480p.dts",
+   "sun20i-d1-lichee-rv-86-panel-720p.dts",
+   "sun20i-d1-lichee-rv-dock.dts",
+   "sun20i-d1-lichee-rv.dts",
+   "sun20i-d1-mangopi-mq-pro.dts",
+   "sun20i-d1-nezha.dts",
+   "sun20i-d1s-mangopi-mq.dts"
+  ],
+  "allwinner/h3": [
+   "sun8i-h2-plus-bananapi-m2-zero.dts",
+   "sun8i-h2-plus-libretech-all-h3-cc.dts",
+   "sun8i-h2-plus-orangepi-r1.dts",
+   "sun8i-h2-plus-orangepi-zero.dts",
+   "sun8i-h3-bananapi-m2-plus-v1.2.dts",
+   "sun8i-h3-bananapi-m2-plus.dts",
+   "sun8i-h3-beelink-x2.dts",
+   "sun8i-h3-emlid-neutis-n5h3-devboard.dts",
+   "sun8i-h3-libretech-all-h3-cc.dts",
+   "sun8i-h3-mapleboard-mp130.dts",
+   "sun8i-h3-nanopi-duo2.dts",
+   "sun8i-h3-nanopi-m1-plus.dts",
+   "sun8i-h3-nanopi-m1.dts",
+   "sun8i-h3-nanopi-neo-air.dts",
+   "sun8i-h3-nanopi-neo.dts",
+   "sun8i-h3-nanopi-r1.dts",
+   "sun8i-h3-orangepi-2.dts",
+   "sun8i-h3-orangepi-lite.dts",
+   "sun8i-h3-orangepi-one.dts",
+   "sun8i-h3-orangepi-pc-plus.dts",
+   "sun8i-h3-orangepi-pc.dts",
+   "sun8i-h3-orangepi-plus.dts",
+   "sun8i-h3-orangepi-plus2e.dts",
+   "sun8i-h3-orangepi-zero-plus2.dts",
+   "sun8i-h3-rervision-dvk.dts",
+   "sun8i-h3-zeropi.dts"
+  ],
+  "allwinner/h5": [
+   "sun50i-h5-bananapi-m2-plus-v1.2.dts",
+   "sun50i-h5-bananapi-m2-plus.dts",
+   "sun50i-h5-emlid-neutis-n5-devboard.dts",
+   "sun50i-h5-libretech-all-h3-cc.dts",
+   "sun50i-h5-libretech-all-h3-it.dts",
+   "sun50i-h5-libretech-all-h5-cc.dts",
+   "sun50i-h5-nanopi-neo-plus2.dts",
+   "sun50i-h5-nanopi-neo2.dts",
+   "sun50i-h5-nanopi-r1s-h5.dts",
+   "sun50i-h5-orangepi-pc2.dts",
+   "sun50i-h5-orangepi-prime.dts",
+   "sun50i-h5-orangepi-zero-plus.dts",
+   "sun50i-h5-orangepi-zero-plus2.dts"
+  ],
+  "allwinner/h6": [
+   "sun50i-h6-beelink-gs1.dts",
+   "sun50i-h6-orangepi-3.dts",
+   "sun50i-h6-orangepi-lite2.dts",
+   "sun50i-h6-orangepi-one-plus.dts",
+   "sun50i-h6-pine-h64-model-b.dts",
+   "sun50i-h6-pine-h64.dts",
+   "sun50i-h6-taiqicat-a01.dts",
+   "sun50i-h6-tanix-tx6-mini.dts",
+   "sun50i-h6-tanix-tx6.dts"
+  ],
+  "allwinner/h616": [
+   "sun50i-h313-tanix-tx1.dts",
+   "sun50i-h313-x96q.dts",
+   "sun50i-h616-bigtreetech-cb1-manta.dts",
+   "sun50i-h616-bigtreetech-pi.dts",
+   "sun50i-h616-orangepi-zero2.dts",
+   "sun50i-h616-x96-mate.dts",
+   "sun50i-h618-longanpi-3h.dts",
+   "sun50i-h618-orangepi-zero2w.dts",
+   "sun50i-h618-orangepi-zero3.dts",
+   "sun50i-h618-transpeed-8k618-t.dts",
+   "sun50i-h618-yuzukihd-chameleon.dts",
+   "sun50i-h700-anbernic-rg35xx-2024.dts",
+   "sun50i-h700-anbernic-rg35xx-h.dts",
+   "sun50i-h700-anbernic-rg35xx-plus.dts",
+   "sun50i-h700-anbernic-rg35xx-sp.dts"
+  ],
+  "amlogic/a1": [
+   "meson-a1-ad401.dts",
+   "meson-a1-ad402.dts"
+  ],
+  "amlogic/a4": [
+   "amlogic-a4-a113l2-ba400.dts"
+  ],
+  "amlogic/a5": [
+   "amlogic-a5-a113x2-av400.dts"
+  ],
+  "amlogic/axg": [
+   "meson-axg-jethome-jethub-j100.dts",
+   "meson-axg-jethome-jethub-j110-rev-2.dts",
+   "meson-axg-jethome-jethub-j110-rev-3.dts",
+   "meson-axg-s400.dts"
+  ],
+  "amlogic/c3": [
+   "amlogic-c3-c302x-aw409.dts",
+   "amlogic-c3-c308l-aw419.dts"
+  ],
+  "amlogic/g12a": [
+   "meson-g12a-fbx8am.dts",
+   "meson-g12a-radxa-zero.dts",
+   "meson-g12a-sei510.dts",
+   "meson-g12a-u200.dts",
+   "meson-g12a-x96-max.dts"
+  ],
+  "amlogic/g12b": [
+   "meson-g12b-a311d-bananapi-m2s.dts",
+   "meson-g12b-a311d-khadas-vim3.dts",
+   "meson-g12b-a311d-libretech-cc.dts",
+   "meson-g12b-bananapi-cm4-cm4io.dts",
+   "meson-g12b-bananapi-cm4-mnt-reform2.dts",
+   "meson-g12b-dreambox-one.dts",
+   "meson-g12b-dreambox-two.dts",
+   "meson-g12b-gsking-x.dts",
+   "meson-g12b-gtking-pro.dts",
+   "meson-g12b-gtking.dts",
+   "meson-g12b-odroid-go-ultra.dts",
+   "meson-g12b-odroid-n2-plus.dts",
+   "meson-g12b-odroid-n2.dts",
+   "meson-g12b-odroid-n2l.dts",
+   "meson-g12b-radxa-zero2.dts",
+   "meson-g12b-s922x-bananapi-m2s.dts",
+   "meson-g12b-s922x-khadas-vim3.dts",
+   "meson-g12b-ugoos-am6.dts"
+  ],
+  "amlogic/gxbb": [
+   "meson-gxbb-kii-pro.dts",
+   "meson-gxbb-nanopi-k2.dts",
+   "meson-gxbb-nexbox-a95x.dts",
+   "meson-gxbb-odroidc2.dts",
+   "meson-gxbb-p200.dts",
+   "meson-gxbb-p201.dts",
+   "meson-gxbb-vega-s95-meta.dts",
+   "meson-gxbb-vega-s95-pro.dts",
+   "meson-gxbb-vega-s95-telos.dts",
+   "meson-gxbb-wetek-hub.dts",
+   "meson-gxbb-wetek-play2.dts"
+  ],
+  "amlogic/gxl": [
+   "meson-gxl-s805x-libretech-ac.dts",
+   "meson-gxl-s805x-p241.dts",
+   "meson-gxl-s805y-xiaomi-aquaman.dts",
+   "meson-gxl-s905d-libretech-pc.dts",
+   "meson-gxl-s905d-mecool-kii-pro.dts",
+   "meson-gxl-s905d-p230.dts",
+   "meson-gxl-s905d-p231.dts",
+   "meson-gxl-s905d-phicomm-n1.dts",
+   "meson-gxl-s905d-sml5442tw.dts",
+   "meson-gxl-s905d-vero4k-plus.dts",
+   "meson-gxl-s905w-jethome-jethub-j80.dts",
+   "meson-gxl-s905w-p281.dts",
+   "meson-gxl-s905w-tx3-mini.dts",
+   "meson-gxl-s905x-hwacom-amazetv.dts",
+   "meson-gxl-s905x-khadas-vim.dts",
+   "meson-gxl-s905x-libretech-cc-v2.dts",
+   "meson-gxl-s905x-libretech-cc.dts",
+   "meson-gxl-s905x-nexbox-a95x.dts",
+   "meson-gxl-s905x-p212.dts",
+   "meson-gxl-s905x-vero4k.dts",
+   "meson-gxlx-s905l-p271.dts"
+  ],
+  "amlogic/gxm": [
+   "meson-gxm-gt1-ultimate.dts",
+   "meson-gxm-khadas-vim2.dts",
+   "meson-gxm-mecool-kiii-pro.dts",
+   "meson-gxm-minix-neo-u9h.dts",
+   "meson-gxm-nexbox-a1.dts",
+   "meson-gxm-q200.dts",
+   "meson-gxm-q201.dts",
+   "meson-gxm-rbox-pro.dts",
+   "meson-gxm-s912-libretech-pc.dts",
+   "meson-gxm-tx9-pro.dts",
+   "meson-gxm-ugoos-am3.dts",
+   "meson-gxm-vega-s96.dts",
+   "meson-gxm-wetek-core2.dts"
+  ],
+  "amlogic/s4": [
+   "meson-s4-s805x2-aq222.dts",
+   "meson-s4-s905y4-khadas-vim1s.dts"
+  ],
+  "amlogic/sm1": [
+   "meson-sm1-a95xf3-air-gbit.dts",
+   "meson-sm1-a95xf3-air.dts",
+   "meson-sm1-bananapi-m2-pro.dts",
+   "meson-sm1-bananapi-m5.dts",
+   "meson-sm1-h96-max.dts",
+   "meson-sm1-khadas-vim3l.dts",
+   "meson-sm1-odroid-c4.dts",
+   "meson-sm1-odroid-hc4.dts",
+   "meson-sm1-s905d3-libretech-cc.dts",
+   "meson-sm1-sei610.dts",
+   "meson-sm1-x96-air-gbit.dts",
+   "meson-sm1-x96-air.dts"
+  ],
+  "amlogic/t7": [
+   "amlogic-t7-a311d2-an400.dts",
+   "amlogic-t7-a311d2-khadas-vim4.dts"
+  ],
+  "nxp/imx8mm": [
+   "imx8mm-beacon-kit.dts",
+   "imx8mm-data-modul-edm-sbc.dts",
+   "imx8mm-ddr4-evk.dts",
+   "imx8mm-emcon-avari.dts",
+   "imx8mm-emtop-baseboard.dts",
+   "imx8mm-evk.dts",
+   "imx8mm-evkb.dts",
+   "imx8mm-hummingboard-ripple.dts",
+   "imx8mm-icore-mx8mm-ctouch2.dts",
+   "imx8mm-icore-mx8mm-edimm2.2.dts",
+   "imx8mm-innocomm-wb15-evk.dts",
+   "imx8mm-iot-gateway.dts",
+   "imx8mm-kontron-bl-osm-s.dts",
+   "imx8mm-kontron-bl.dts",
+   "imx8mm-mx8menlo.dts",
+   "imx8mm-nitrogen-r2.dts",
+   "imx8mm-phg.dts",
+   "imx8mm-phyboard-polis-rdk.dts",
+   "imx8mm-phygate-tauri-l.dts",
+   "imx8mm-prt8mm.dts",
+   "imx8mm-tqma8mqml-mba8mx.dts",
+   "imx8mm-tx8m-1610-moduline-iv-306-d.dts",
+   "imx8mm-tx8m-1610-moduline-mini-111.dts",
+   "imx8mm-var-dart-sonata.dts",
+   "imx8mm-var-som-symphony-legacy.dts",
+   "imx8mm-var-som-symphony.dts",
+   "imx8mm-venice-gw71xx-0x.dts",
+   "imx8mm-venice-gw72xx-0x.dts",
+   "imx8mm-venice-gw73xx-0x.dts",
+   "imx8mm-venice-gw75xx-0x.dts",
+   "imx8mm-venice-gw7901.dts",
+   "imx8mm-venice-gw7902.dts",
+   "imx8mm-venice-gw7903.dts",
+   "imx8mm-venice-gw7904.dts",
+   "imx8mm-verdin-nonwifi-dahlia.dts",
+   "imx8mm-verdin-nonwifi-dev.dts",
+   "imx8mm-verdin-nonwifi-ivy.dts",
+   "imx8mm-verdin-nonwifi-mallow.dts",
+   "imx8mm-verdin-nonwifi-yavia.dts",
+   "imx8mm-verdin-nonwifi-zinnia.dts",
+   "imx8mm-verdin-wifi-dahlia.dts",
+   "imx8mm-verdin-wifi-dev.dts",
+   "imx8mm-verdin-wifi-ivy.dts",
+   "imx8mm-verdin-wifi-mallow.dts",
+   "imx8mm-verdin-wifi-yavia.dts",
+   "imx8mm-verdin-wifi-zinnia.dts"
+  ],
+  "nxp/imx8mn": [
+   "imx8mn-beacon-kit.dts",
+   "imx8mn-bsh-smm-s2.dts",
+   "imx8mn-bsh-smm-s2pro.dts",
+   "imx8mn-ddr3l-evk.dts",
+   "imx8mn-ddr4-evk.dts",
+   "imx8mn-dimonoff-gateway-evk.dts",
+   "imx8mn-evk.dts",
+   "imx8mn-rve-gateway.dts",
+   "imx8mn-solidsense-n8-compact.dts",
+   "imx8mn-tqma8mqnl-mba8mx.dts",
+   "imx8mn-var-som-symphony-legacy.dts",
+   "imx8mn-var-som-symphony.dts",
+   "imx8mn-venice-gw7902.dts",
+   "imx8mn-vhip4-evalboard-v1.dts",
+   "imx8mn-vhip4-evalboard-v2.dts"
+  ],
+  "nxp/imx8mp": [
+   "imx8mp-ab2.dts",
+   "imx8mp-aristainetos3-adpismarc.dts",
+   "imx8mp-aristainetos3-helios.dts",
+   "imx8mp-aristainetos3-proton2s.dts",
+   "imx8mp-beacon-kit.dts",
+   "imx8mp-cubox-m.dts",
+   "imx8mp-data-modul-edm-sbc.dts",
+   "imx8mp-debix-model-a.dts",
+   "imx8mp-debix-som-a-bmb-08.dts",
+   "imx8mp-dhcom-drc02.dts",
+   "imx8mp-dhcom-pdk2.dts",
+   "imx8mp-dhcom-pdk3.dts",
+   "imx8mp-dhcom-picoitx.dts",
+   "imx8mp-edm-g-wb.dts",
+   "imx8mp-evk.dts",
+   "imx8mp-frdm.dts",
+   "imx8mp-hummingboard-iiot.dts",
+   "imx8mp-hummingboard-mate.dts",
+   "imx8mp-hummingboard-pro.dts",
+   "imx8mp-hummingboard-pulse.dts",
+   "imx8mp-hummingboard-ripple.dts",
+   "imx8mp-icore-mx8mp-edimm2.2.dts",
+   "imx8mp-iota2-lumpy.dts",
+   "imx8mp-kontron-bl-osm-s.dts",
+   "imx8mp-kontron-smarc-eval-carrier.dts",
+   "imx8mp-libra-rdk-fpsc.dts",
+   "imx8mp-msc-sm2s-ep1.dts",
+   "imx8mp-navqp.dts",
+   "imx8mp-nitrogen-enc-carrier-board.dts",
+   "imx8mp-nitrogen-smarc-universal-board.dts",
+   "imx8mp-phyboard-pollux-rdk.dts",
+   "imx8mp-prt8ml.dts",
+   "imx8mp-skov-basic.dts",
+   "imx8mp-skov-revb-hdmi.dts",
+   "imx8mp-skov-revb-lt6.dts",
+   "imx8mp-skov-revb-mi1010ait-1cp1.dts",
+   "imx8mp-skov-revc-bd500.dts",
+   "imx8mp-skov-revc-hdmi.dts",
+   "imx8mp-skov-revc-jutouch-jt101tm023.dts",
+   "imx8mp-skov-revc-tian-g07017.dts",
+   "imx8mp-toradex-smarc-dev.dts",
+   "imx8mp-tqma8mpql-mba8mp-ras314.dts",
+   "imx8mp-tqma8mpql-mba8mpxl.dts",
+   "imx8mp-tqma8mpqs-mb-smarc-2.dts",
+   "imx8mp-tx8p-ml81-moduline-display-106.dts",
+   "imx8mp-ultra-mach-sbc.dts",
+   "imx8mp-var-dart-sonata.dts",
+   "imx8mp-var-som-symphony.dts",
+   "imx8mp-venice-gw71xx-2x.dts",
+   "imx8mp-venice-gw72xx-2x.dts",
+   "imx8mp-venice-gw73xx-2x.dts",
+   "imx8mp-venice-gw74xx.dts",
+   "imx8mp-venice-gw75xx-2x.dts",
+   "imx8mp-venice-gw82xx-2x.dts",
+   "imx8mp-verdin-nonwifi-dahlia.dts",
+   "imx8mp-verdin-nonwifi-dev.dts",
+   "imx8mp-verdin-nonwifi-ivy.dts",
+   "imx8mp-verdin-nonwifi-mallow.dts",
+   "imx8mp-verdin-nonwifi-yavia.dts",
+   "imx8mp-verdin-nonwifi-zinnia.dts",
+   "imx8mp-verdin-wifi-dahlia.dts",
+   "imx8mp-verdin-wifi-dev.dts",
+   "imx8mp-verdin-wifi-ivy.dts",
+   "imx8mp-verdin-wifi-mallow.dts",
+   "imx8mp-verdin-wifi-yavia.dts",
+   "imx8mp-verdin-wifi-zinnia.dts"
+  ],
+  "nxp/imx8mq": [
+   "imx8mq-evk.dts",
+   "imx8mq-hummingboard-pulse.dts",
+   "imx8mq-kontron-pitx-imx8m.dts",
+   "imx8mq-librem5-devkit.dts",
+   "imx8mq-librem5-r2.dts",
+   "imx8mq-librem5-r3.dts",
+   "imx8mq-librem5-r4.dts",
+   "imx8mq-mnt-reform2.dts",
+   "imx8mq-nitrogen.dts",
+   "imx8mq-phanbell.dts",
+   "imx8mq-pico-pi.dts",
+   "imx8mq-thor96.dts",
+   "imx8mq-tqma8mq-mba8mx.dts",
+   "imx8mq-zii-ultra-rmb3.dts",
+   "imx8mq-zii-ultra-zest.dts"
+  ],
+  "nxp/imx8ulp": [
+   "imx8ulp-9x9-evk.dts",
+   "imx8ulp-evk.dts"
+  ],
+  "nxp/imx93": [
+   "imx93-11x11-evk.dts",
+   "imx93-11x11-frdm.dts",
+   "imx93-14x14-evk.dts",
+   "imx93-9x9-qsb.dts",
+   "imx93-kontron-bl-osm-s.dts",
+   "imx93-lino-verdin-dahlia.dts",
+   "imx93-lino-verdin-dev.dts",
+   "imx93-phyboard-nash.dts",
+   "imx93-phyboard-segin.dts",
+   "imx93-toradex-osm-dev.dts",
+   "imx93-tqma9352-mba91xxca.dts",
+   "imx93-tqma9352-mba93xxca.dts",
+   "imx93-tqma9352-mba93xxla-mini.dts",
+   "imx93-tqma9352-mba93xxla.dts",
+   "imx93-var-dart-sonata.dts",
+   "imx93-var-som-symphony.dts",
+   "imx93w-evk.dts",
+   "imx93w-frdm.dts"
+  ],
+  "nxp/imx95": [
+   "imx95-15x15-ab2.dts",
+   "imx95-15x15-evk.dts",
+   "imx95-15x15-frdm.dts",
+   "imx95-19x19-evk-sof.dts",
+   "imx95-19x19-evk.dts",
+   "imx95-19x19-frdm-pro.dts",
+   "imx95-19x19-verdin-evk.dts",
+   "imx95-aquila-clover.dts",
+   "imx95-aquila-dev.dts",
+   "imx95-libra-rdk-fpsc.dts",
+   "imx95-navq.dts",
+   "imx95-toradex-osm-dev.dts",
+   "imx95-toradex-smarc-dev.dts",
+   "imx95-tqma9596la-mba95xxca.dts",
+   "imx95-tqma9596sa-mb-smarc-2.dts",
+   "imx95-var-dart-sonata.dts",
+   "imx95-verdin-nonwifi-dahlia.dts",
+   "imx95-verdin-nonwifi-dev.dts",
+   "imx95-verdin-nonwifi-ivy.dts",
+   "imx95-verdin-nonwifi-mallow.dts",
+   "imx95-verdin-nonwifi-yavia.dts",
+   "imx95-verdin-nonwifi-zinnia.dts",
+   "imx95-verdin-wifi-dahlia.dts",
+   "imx95-verdin-wifi-dev.dts",
+   "imx95-verdin-wifi-ivy.dts",
+   "imx95-verdin-wifi-mallow.dts",
+   "imx95-verdin-wifi-yavia.dts",
+   "imx95-verdin-wifi-zinnia.dts"
+  ],
+  "qualcomm/msm8996": [
+   "apq8096-db820c.dts",
+   "apq8096-ifc6640.dts",
+   "apq8096sg-db820c.dts",
+   "msm8996-mtp.dts",
+   "msm8996-oneplus3.dts",
+   "msm8996-oneplus3t.dts",
+   "msm8996-sony-xperia-tone-dora.dts",
+   "msm8996-sony-xperia-tone-kagura.dts",
+   "msm8996-sony-xperia-tone-keyaki.dts",
+   "msm8996-xiaomi-gemini.dts",
+   "msm8996pro-xiaomi-natrium.dts",
+   "msm8996pro-xiaomi-scorpio.dts"
+  ],
+  "qualcomm/msm8998": [
+   "msm8998-asus-novago-tp370ql.dts",
+   "msm8998-fxtec-pro1.dts",
+   "msm8998-hp-envy-x2.dts",
+   "msm8998-lenovo-miix-630.dts",
+   "msm8998-mtp.dts",
+   "msm8998-oneplus-cheeseburger.dts",
+   "msm8998-oneplus-dumpling.dts",
+   "msm8998-sony-xperia-yoshino-lilac.dts",
+   "msm8998-sony-xperia-yoshino-maple.dts",
+   "msm8998-sony-xperia-yoshino-poplar.dts",
+   "msm8998-xiaomi-sagit.dts"
+  ],
+  "qualcomm/qcs6490": [
+   "qcm6490-fairphone-fp5.dts",
+   "qcm6490-idp.dts",
+   "qcm6490-particle-tachyon.dts",
+   "qcm6490-shift-otter.dts",
+   "qcs6490-radxa-dragon-q6a.dts",
+   "qcs6490-rb3gen2.dts",
+   "qcs6490-thundercomm-minipc-g1iot.dts",
+   "qcs6490-thundercomm-rubikpi3.dts",
+   "qcs6490-vicharak-axon-mini.dts"
+  ],
+  "qualcomm/qcs9100": [
+   "lemans-evk.dts",
+   "qcs9100-ride-r3.dts",
+   "qcs9100-ride.dts"
+  ],
+  "qualcomm/sc7180": [
+   "sc7180-acer-aspire1.dts",
+   "sc7180-ecs-liva-qc710.dts",
+   "sc7180-idp.dts",
+   "sc7180-trogdor-coachz-r1-lte.dts",
+   "sc7180-trogdor-coachz-r1.dts",
+   "sc7180-trogdor-coachz-r3-lte.dts",
+   "sc7180-trogdor-coachz-r3.dts",
+   "sc7180-trogdor-homestar-r2.dts",
+   "sc7180-trogdor-homestar-r3.dts",
+   "sc7180-trogdor-homestar-r4.dts",
+   "sc7180-trogdor-kingoftown.dts",
+   "sc7180-trogdor-lazor-limozeen-nots-r10.dts",
+   "sc7180-trogdor-lazor-limozeen-nots-r4.dts",
+   "sc7180-trogdor-lazor-limozeen-nots-r5.dts",
+   "sc7180-trogdor-lazor-limozeen-nots-r9.dts",
+   "sc7180-trogdor-lazor-limozeen-r10.dts",
+   "sc7180-trogdor-lazor-limozeen-r4.dts",
+   "sc7180-trogdor-lazor-limozeen-r9.dts",
+   "sc7180-trogdor-lazor-r1-kb.dts",
+   "sc7180-trogdor-lazor-r1-lte.dts",
+   "sc7180-trogdor-lazor-r1.dts",
+   "sc7180-trogdor-lazor-r10-kb.dts",
+   "sc7180-trogdor-lazor-r10-lte.dts",
+   "sc7180-trogdor-lazor-r10.dts",
+   "sc7180-trogdor-lazor-r3-kb.dts",
+   "sc7180-trogdor-lazor-r3-lte.dts",
+   "sc7180-trogdor-lazor-r3.dts",
+   "sc7180-trogdor-lazor-r9-kb.dts",
+   "sc7180-trogdor-lazor-r9-lte.dts",
+   "sc7180-trogdor-lazor-r9.dts",
+   "sc7180-trogdor-pazquel-lte-parade.dts",
+   "sc7180-trogdor-pazquel-lte-ti.dts",
+   "sc7180-trogdor-pazquel-parade.dts",
+   "sc7180-trogdor-pazquel-ti.dts",
+   "sc7180-trogdor-pazquel360-lte.dts",
+   "sc7180-trogdor-pazquel360-wifi.dts",
+   "sc7180-trogdor-pompom-r1-lte.dts",
+   "sc7180-trogdor-pompom-r1.dts",
+   "sc7180-trogdor-pompom-r2-lte.dts",
+   "sc7180-trogdor-pompom-r2.dts",
+   "sc7180-trogdor-pompom-r3-lte.dts",
+   "sc7180-trogdor-pompom-r3.dts",
+   "sc7180-trogdor-quackingstick-r0-lte.dts",
+   "sc7180-trogdor-quackingstick-r0.dts",
+   "sc7180-trogdor-r1-lte.dts",
+   "sc7180-trogdor-r1.dts",
+   "sc7180-trogdor-wormdingler-rev1-boe-rt5682s.dts",
+   "sc7180-trogdor-wormdingler-rev1-boe.dts",
+   "sc7180-trogdor-wormdingler-rev1-inx-rt5682s.dts",
+   "sc7180-trogdor-wormdingler-rev1-inx.dts",
+   "sm7125-xiaomi-curtana.dts",
+   "sm7125-xiaomi-joyeuse.dts"
+  ],
+  "qualcomm/sc7280": [
+   "sc7280-crd-r3.dts",
+   "sc7280-herobrine-crd-pro.dts",
+   "sc7280-herobrine-crd.dts",
+   "sc7280-herobrine-evoker-lte.dts",
+   "sc7280-herobrine-evoker.dts",
+   "sc7280-herobrine-herobrine-r1.dts",
+   "sc7280-herobrine-villager-r0.dts",
+   "sc7280-herobrine-villager-r1-lte.dts",
+   "sc7280-herobrine-villager-r1.dts",
+   "sc7280-herobrine-zombie-lte.dts",
+   "sc7280-herobrine-zombie-nvme-lte.dts",
+   "sc7280-herobrine-zombie-nvme.dts",
+   "sc7280-herobrine-zombie.dts",
+   "sc7280-idp.dts",
+   "sc7280-idp2.dts",
+   "sm7325-motorola-dubai-csot.dts",
+   "sm7325-motorola-dubai-tianma.dts",
+   "sm7325-motorola-dubai.dts",
+   "sm7325-nothing-spacewar.dts",
+   "sm7325-xiaomi-lisa.dts",
+   "sm7325-xiaomi-taoyao.dts"
+  ],
+  "qualcomm/sc8280xp": [
+   "sa8295p-adp.dts",
+   "sa8540p-ride.dts",
+   "sc8280xp-crd.dts",
+   "sc8280xp-huawei-gaokun3.dts",
+   "sc8280xp-lenovo-thinkpad-x13s.dts",
+   "sc8280xp-microsoft-arcata.dts",
+   "sc8280xp-microsoft-blackrock.dts"
+  ],
+  "qualcomm/sdm845": [
+   "sdm845-db845c.dts",
+   "sdm845-google-blueline.dts",
+   "sdm845-google-crosshatch.dts",
+   "sdm845-lg-judyln.dts",
+   "sdm845-lg-judyp.dts",
+   "sdm845-mtp.dts",
+   "sdm845-oneplus-enchilada.dts",
+   "sdm845-oneplus-fajita.dts",
+   "sdm845-samsung-starqltechn.dts",
+   "sdm845-shift-axolotl.dts",
+   "sdm845-sony-xperia-tama-akari.dts",
+   "sdm845-sony-xperia-tama-akatsuki.dts",
+   "sdm845-sony-xperia-tama-apollo.dts",
+   "sdm845-xiaomi-beryllium-ebbg.dts",
+   "sdm845-xiaomi-beryllium-tianma.dts",
+   "sdm845-xiaomi-polaris.dts",
+   "sdm850-huawei-matebook-e-2019.dts",
+   "sdm850-lenovo-yoga-c630.dts",
+   "sdm850-samsung-w737.dts"
+  ],
+  "qualcomm/sm8150": [
+   "sa8155p-adp.dts",
+   "sm8150-hdk.dts",
+   "sm8150-microsoft-surface-duo.dts",
+   "sm8150-mtp.dts",
+   "sm8150-sony-xperia-kumano-bahamut.dts",
+   "sm8150-sony-xperia-kumano-griffin.dts"
+  ],
+  "qualcomm/sm8250": [
+   "qrb5165-rb5.dts",
+   "sm8250-hdk.dts",
+   "sm8250-mtp.dts",
+   "sm8250-samsung-r8q.dts",
+   "sm8250-samsung-x1q.dts",
+   "sm8250-sony-xperia-edo-pdx203.dts",
+   "sm8250-sony-xperia-edo-pdx206.dts",
+   "sm8250-xiaomi-elish-boe.dts",
+   "sm8250-xiaomi-elish-csot.dts",
+   "sm8250-xiaomi-pipa.dts"
+  ],
+  "qualcomm/sm8350": [
+   "sm8350-hdk.dts",
+   "sm8350-microsoft-surface-duo2.dts",
+   "sm8350-mtp.dts",
+   "sm8350-sony-xperia-sagami-pdx214.dts",
+   "sm8350-sony-xperia-sagami-pdx215.dts"
+  ],
+  "qualcomm/sm8450": [
+   "sm8450-hdk.dts",
+   "sm8450-qrd.dts",
+   "sm8450-samsung-r0q.dts",
+   "sm8450-sony-xperia-nagara-pdx223.dts",
+   "sm8450-sony-xperia-nagara-pdx224.dts"
+  ],
+  "rockchip": [
+   "px30-cobra-ltk050h3146w-a2.dts",
+   "px30-cobra-ltk050h3146w.dts",
+   "px30-cobra-ltk050h3148w.dts",
+   "px30-cobra-ltk500hd1829.dts",
+   "px30-engicam-px30-core-ctouch2-of10.dts",
+   "px30-engicam-px30-core-ctouch2.dts",
+   "px30-engicam-px30-core-edimm2.2.dts",
+   "px30-evb.dts",
+   "px30-firefly-jd4-core-mb.dts",
+   "px30-pp1516-ltk050h3146w-a2.dts",
+   "px30-pp1516-ltk050h3148w.dts",
+   "px30-ringneck-haikou.dts",
+   "rk3308-bpi-p2-pro.dts",
+   "rk3308-evb.dts",
+   "rk3308-roc-cc.dts",
+   "rk3308-rock-pi-s.dts",
+   "rk3308-rock-s0.dts",
+   "rk3308-sakurapi-rk3308b.dts",
+   "rk3308-unihiker-m10-v1.2.dts",
+   "rk3318-a95x-z2.dts",
+   "rk3326-anbernic-rg351m.dts",
+   "rk3326-anbernic-rg351v.dts",
+   "rk3326-gameforce-chi.dts",
+   "rk3326-odroid-go2-v11.dts",
+   "rk3326-odroid-go2.dts",
+   "rk3326-odroid-go3.dts",
+   "rk3328-a1.dts",
+   "rk3328-evb.dts",
+   "rk3328-nanopi-r2c-plus.dts",
+   "rk3328-nanopi-r2c.dts",
+   "rk3328-nanopi-r2s-plus.dts",
+   "rk3328-nanopi-r2s.dts",
+   "rk3328-orangepi-r1-plus-lts.dts",
+   "rk3328-orangepi-r1-plus.dts",
+   "rk3328-roc-cc.dts",
+   "rk3328-roc-pc.dts",
+   "rk3328-rock-pi-e.dts",
+   "rk3328-rock64.dts",
+   "rk3368-evb-act8846.dts",
+   "rk3368-geekbox.dts",
+   "rk3368-lba3368.dts",
+   "rk3368-lion-haikou.dts",
+   "rk3368-orion-r68-meta.dts",
+   "rk3368-px5-evb.dts",
+   "rk3368-r88.dts",
+   "rk3399-eaidk-610.dts",
+   "rk3399-evb-ind.dts",
+   "rk3399-evb.dts",
+   "rk3399-ficus.dts",
+   "rk3399-firefly.dts",
+   "rk3399-gru-bob.dts",
+   "rk3399-gru-kevin.dts",
+   "rk3399-gru-scarlet-dumo.dts",
+   "rk3399-gru-scarlet-inx.dts",
+   "rk3399-gru-scarlet-kd.dts",
+   "rk3399-hugsun-x99.dts",
+   "rk3399-khadas-edge-captain.dts",
+   "rk3399-khadas-edge-v.dts",
+   "rk3399-khadas-edge.dts",
+   "rk3399-kobol-helios64.dts",
+   "rk3399-leez-p710.dts",
+   "rk3399-nanopc-t4.dts",
+   "rk3399-nanopi-m4.dts",
+   "rk3399-nanopi-m4b.dts",
+   "rk3399-nanopi-neo4.dts",
+   "rk3399-nanopi-r4s-enterprise.dts",
+   "rk3399-nanopi-r4s.dts",
+   "rk3399-orangepi.dts",
+   "rk3399-pinebook-pro.dts",
+   "rk3399-pinephone-pro.dts",
+   "rk3399-puma-haikou.dts",
+   "rk3399-roc-pc-mezzanine.dts",
+   "rk3399-roc-pc-plus.dts",
+   "rk3399-roc-pc.dts",
+   "rk3399-rock-4c-plus.dts",
+   "rk3399-rock-4se.dts",
+   "rk3399-rock-pi-4a-plus.dts",
+   "rk3399-rock-pi-4a.dts",
+   "rk3399-rock-pi-4b-plus.dts",
+   "rk3399-rock-pi-4b.dts",
+   "rk3399-rock-pi-4c.dts",
+   "rk3399-rock960.dts",
+   "rk3399-rockpro64-v2.dts",
+   "rk3399-rockpro64.dts",
+   "rk3399-sapphire-excavator.dts",
+   "rk3399-sapphire.dts",
+   "rk3399-vicharak-vaaman.dts",
+   "rk3528-armsom-sige1.dts",
+   "rk3528-hinlink-h28k.dts",
+   "rk3528-mangopi-m28k.dts",
+   "rk3528-nanopi-r28s.dts",
+   "rk3528-nanopi-zero2.dts",
+   "rk3528-radxa-e20c.dts",
+   "rk3528-rock-2a.dts",
+   "rk3528-rock-2f.dts",
+   "rk3562-evb2-v10.dts",
+   "rk3566-anbernic-rg-arc-d.dts",
+   "rk3566-anbernic-rg-arc-s.dts",
+   "rk3566-anbernic-rg353p.dts",
+   "rk3566-anbernic-rg353ps.dts",
+   "rk3566-anbernic-rg353v.dts",
+   "rk3566-anbernic-rg353vs.dts",
+   "rk3566-anbernic-rg503.dts",
+   "rk3566-bigtreetech-cb2-manta.dts",
+   "rk3566-bigtreetech-pi2.dts",
+   "rk3566-box-demo.dts",
+   "rk3566-lckfb-tspi.dts",
+   "rk3566-lubancat-1.dts",
+   "rk3566-nanopi-r3s.dts",
+   "rk3566-odroid-m1s.dts",
+   "rk3566-onething-edge-cube.dts",
+   "rk3566-orangepi-3b-v1.1.dts",
+   "rk3566-orangepi-3b-v2.1.dts",
+   "rk3566-pinenote-v1.1.dts",
+   "rk3566-pinenote-v1.2.dts",
+   "rk3566-pinetab2-v0.1.dts",
+   "rk3566-pinetab2-v2.0.dts",
+   "rk3566-powkiddy-rgb10max3.dts",
+   "rk3566-powkiddy-rgb20sx.dts",
+   "rk3566-powkiddy-rgb30.dts",
+   "rk3566-powkiddy-rk2023.dts",
+   "rk3566-powkiddy-x55.dts",
+   "rk3566-qnap-ts133.dts",
+   "rk3566-quartz64-a.dts",
+   "rk3566-quartz64-b.dts",
+   "rk3566-radxa-cm3-io.dts",
+   "rk3566-radxa-zero-3e.dts",
+   "rk3566-radxa-zero-3w.dts",
+   "rk3566-roc-pc.dts",
+   "rk3566-rock-3c.dts",
+   "rk3566-soquartz-blade.dts",
+   "rk3566-soquartz-cm4.dts",
+   "rk3566-soquartz-model-a.dts",
+   "rk3566-tinker-board-3.dts",
+   "rk3566-tinker-board-3s.dts",
+   "rk3568-9tripod-x3568-v4.dts",
+   "rk3568-anbernic-rg-ds.dts",
+   "rk3568-bpi-r2-pro.dts",
+   "rk3568-easepi-r1.dts",
+   "rk3568-evb1-v10.dts",
+   "rk3568-fastrhino-r66s.dts",
+   "rk3568-fastrhino-r68s.dts",
+   "rk3568-graperain-g3568-v2.dts",
+   "rk3568-hinlink-h66k.dts",
+   "rk3568-hinlink-h68k.dts",
+   "rk3568-lincstation-e1.dts",
+   "rk3568-lubancat-2.dts",
+   "rk3568-mecsbc.dts",
+   "rk3568-nanopi-r5c.dts",
+   "rk3568-nanopi-r5s.dts",
+   "rk3568-odroid-m1.dts",
+   "rk3568-photonicat.dts",
+   "rk3568-qnap-ts233.dts",
+   "rk3568-qnap-ts433.dts",
+   "rk3568-radxa-cm3j-rpi-cm4.dts",
+   "rk3568-radxa-e25.dts",
+   "rk3568-roc-pc.dts",
+   "rk3568-rock-3a.dts",
+   "rk3568-rock-3b.dts",
+   "rk3568-wolfvision-pf5.dts",
+   "rk3576-100ask-dshanpi-a1.dts",
+   "rk3576-anbernic-rg-vita-pro.dts",
+   "rk3576-armsom-cm5-io.dts",
+   "rk3576-armsom-sige5.dts",
+   "rk3576-evb1-v10.dts",
+   "rk3576-evb2-v10.dts",
+   "rk3576-khadas-edge-2l.dts",
+   "rk3576-lckfb-tspi-3m.dts",
+   "rk3576-luckfox-omni3576.dts",
+   "rk3576-nanopi-m5.dts",
+   "rk3576-nanopi-r76s.dts",
+   "rk3576-roc-pc.dts",
+   "rk3576-rock-4d.dts",
+   "rk3582-radxa-e52c.dts",
+   "rk3582-radxa-e54c.dts",
+   "rk3588-armsom-sige7.dts",
+   "rk3588-armsom-w3.dts",
+   "rk3588-coolpi-cm5-evb.dts",
+   "rk3588-coolpi-cm5-genbook.dts",
+   "rk3588-edgeble-neu6a-io.dts",
+   "rk3588-edgeble-neu6b-io.dts",
+   "rk3588-evb1-v10.dts",
+   "rk3588-evb2-v10.dts",
+   "rk3588-firefly-itx-3588j.dts",
+   "rk3588-friendlyelec-cm3588-nas.dts",
+   "rk3588-h96-max-v58.dts",
+   "rk3588-jaguar.dts",
+   "rk3588-lubancat-5io.dts",
+   "rk3588-mnt-reform2.dts",
+   "rk3588-nanopc-t6-lts.dts",
+   "rk3588-nanopc-t6.dts",
+   "rk3588-ok3588-c.dts",
+   "rk3588-orangepi-5-max.dts",
+   "rk3588-orangepi-5-plus.dts",
+   "rk3588-orangepi-5-ultra.dts",
+   "rk3588-quartzpro64.dts",
+   "rk3588-roc-rt.dts",
+   "rk3588-rock-5-itx.dts",
+   "rk3588-rock-5b-plus.dts",
+   "rk3588-rock-5b.dts",
+   "rk3588-rock-5t.dts",
+   "rk3588-tiger-displayport-carrier.dts",
+   "rk3588-tiger-haikou.dts",
+   "rk3588-toybrick-x0.dts",
+   "rk3588-turing-rk1.dts",
+   "rk3588-vicharak-axon.dts",
+   "rk3588-vicharak-vaaman2.dts",
+   "rk3588-youyeetoo-yy3588.dts",
+   "rk3588s-coolpi-4b.dts",
+   "rk3588s-evb1-v10.dts",
+   "rk3588s-gameforce-ace.dts",
+   "rk3588s-indiedroid-nova.dts",
+   "rk3588s-khadas-edge2.dts",
+   "rk3588s-lubancat-4.dts",
+   "rk3588s-nanopi-m6v1.dts",
+   "rk3588s-nanopi-r6c.dts",
+   "rk3588s-nanopi-r6s.dts",
+   "rk3588s-odroid-m2.dts",
+   "rk3588s-orangepi-5-pro.dts",
+   "rk3588s-orangepi-5.dts",
+   "rk3588s-orangepi-5b.dts",
+   "rk3588s-orangepi-cm5-base.dts",
+   "rk3588s-radxa-cm5-io.dts",
+   "rk3588s-roc-pc.dts",
+   "rk3588s-rock-5a.dts",
+   "rk3588s-rock-5c.dts"
+  ]
+ },
+ "check": {
+  "imx8mm-mx8menlo.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-prt8mm.dts": [
+   "warning IMX-201 /soc"
+  ],
+  "imx8mm-tx8m-1610-moduline-mini-111.dts": [
+   "warning PWR-101 /regulator-3v3-communication"
+  ],
+  "imx8mm-venice-gw71xx-0x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mm-venice-gw72xx-0x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mm-venice-gw73xx-0x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mm-venice-gw75xx-0x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mm-verdin-nonwifi-dahlia.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-nonwifi-dev.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-nonwifi-ivy.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-nonwifi-mallow.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-nonwifi-yavia.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-nonwifi-zinnia.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-wifi-dahlia.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-wifi-dev.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-wifi-ivy.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-wifi-mallow.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-wifi-yavia.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-verdin-wifi-zinnia.dts": [
+   "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mn-beacon-kit.dts": [
+   "warning PWR-101 /regulator-camera"
+  ],
+  "imx8mp-ab2.dts": [
+   "warning PWR-101 /regulator-ab2-ana-pwr"
+  ],
+  "imx8mp-beacon-kit.dts": [
+   "warning PWR-101 /regulator-wifi-bt"
+  ],
+  "imx8mp-hummingboard-mate.dts": [
+   "error PIN-301 /soc@0/bus@30800000/spba-bus@30800000/serial@30880000"
+  ],
+  "imx8mp-hummingboard-pro.dts": [
+   "error PIN-301 /soc@0/bus@30800000/spba-bus@30800000/serial@30880000"
+  ],
+  "imx8mp-hummingboard-pulse.dts": [
+   "error PIN-301 /soc@0/bus@30800000/spba-bus@30800000/serial@30880000"
+  ],
+  "imx8mp-hummingboard-ripple.dts": [
+   "error PIN-301 /soc@0/bus@30800000/spba-bus@30800000/serial@30880000"
+  ],
+  "imx8mp-venice-gw71xx-2x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mp-venice-gw72xx-2x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mp-venice-gw73xx-2x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mp-venice-gw75xx-2x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mp-venice-gw82xx-2x.dts": [
+   "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
+  ],
+  "imx8mq-librem5-devkit.dts": [
+   "warning PWR-101 /regulator-wifi-en"
+  ],
+  "imx8mq-librem5-r2.dts": [
+   "warning PWR-101 /regulator-audio-1v8"
+  ],
+  "imx8mq-librem5-r3.dts": [
+   "warning PWR-101 /regulator-audio-1v8"
+  ],
+  "imx8mq-librem5-r4.dts": [
+   "warning PWR-101 /regulator-audio-1v8"
+  ],
+  "imx8mq-nitrogen.dts": [
+   "warning IMX-201 /soc"
+  ],
+  "imx8mq-thor96.dts": [
+   "warning PWR-101 /reg-usdhc2-vmmc"
+  ],
+  "imx93-var-som-symphony.dts": [
+   "warning PWR-101 /regulator-fec-phy"
+  ],
+  "imx95-15x15-ab2.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2",
+   "warning PWR-101 /regulator-ab2-ana-pwr"
+  ],
+  "imx95-15x15-evk.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2",
+   "warning PWR-101 /regulator-audio-pwr"
+  ],
+  "imx95-15x15-frdm.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-19x19-evk-sof.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2",
+   "warning PWR-101 /regulator-audio-pwr"
+  ],
+  "imx95-19x19-evk.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2",
+   "warning PWR-101 /regulator-audio-pwr"
+  ],
+  "imx95-19x19-frdm-pro.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-19x19-verdin-evk.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-aquila-clover.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-aquila-dev.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-libra-rdk-fpsc.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-navq.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-toradex-osm-dev.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-toradex-smarc-dev.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-tqma9596la-mba95xxca.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-tqma9596sa-mb-smarc-2.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-var-dart-sonata.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-nonwifi-dahlia.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-nonwifi-dev.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-nonwifi-ivy.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-nonwifi-mallow.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-nonwifi-yavia.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-nonwifi-zinnia.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-wifi-dahlia.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-wifi-dev.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-wifi-ivy.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-wifi-mallow.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-wifi-yavia.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "imx95-verdin-wifi-zinnia.dts": [
+   "error MM-006 /soc/efuse@47510000/mac-address@0",
+   "error MM-006 /soc/efuse@47510000/mac-address@1",
+   "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "meson-g12b-a311d-libretech-cc.dts": [
+   "warning PWR-101 /regulator-vcc-5v"
+  ],
+  "meson-g12b-bananapi-cm4-mnt-reform2.dts": [
+   "error PIN-301 /soc/bus@ffd00000/i2c@1f000"
+  ],
+  "meson-g12b-odroid-go-ultra.dts": [
+   "warning PWR-102 /soc/bus@ff800000/i2c@5000/pmic@1c",
+   "warning PWR-102 /soc/bus@ffd00000/i2c@1c000/pmic@20"
+  ],
+  "meson-g12b-odroid-n2-plus.dts": [
+   "warning PWR-101 /regulator-tflash-vdd",
+   "warning PWR-101 /regulator-vcc-5v"
+  ],
+  "meson-g12b-odroid-n2.dts": [
+   "warning PWR-101 /regulator-tflash-vdd",
+   "warning PWR-101 /regulator-vcc-5v"
+  ],
+  "meson-g12b-odroid-n2l.dts": [
+   "warning PWR-101 /regulator-tflash-vdd",
+   "warning PWR-101 /regulator-vcc-5v"
+  ],
+  "meson-gxbb-kii-pro.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-nanopi-k2.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-nexbox-a95x.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-odroidc2.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-p200.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-p201.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-vega-s95-meta.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-vega-s95-pro.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-vega-s95-telos.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-wetek-hub.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxbb-wetek-play2.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s805x-libretech-ac.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s805x-p241.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s805y-xiaomi-aquaman.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s905d-libretech-pc.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s905d-mecool-kii-pro.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905d-p230.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905d-p231.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905d-phicomm-n1.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905d-sml5442tw.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905d-vero4k-plus.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905w-jethome-jethub-j80.dts": [
+   "error MM-006 /efuse/bid@46",
+   "error MM-006 /efuse/eth-mac@34",
+   "error MM-006 /efuse/sn@14",
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s905w-p281.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905w-tx3-mini.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905x-hwacom-amazetv.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s905x-khadas-vim.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905x-libretech-cc-v2.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s905x-libretech-cc.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905x-nexbox-a95x.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxl-s905x-p212.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxl-s905x-vero4k.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxlx-s905l-p271.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-gt1-ultimate.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-khadas-vim2.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxm-mecool-kiii-pro.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-minix-neo-u9h.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-nexbox-a1.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxm-q200.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-q201.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-rbox-pro.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxm-s912-libretech-pc.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+  ],
+  "meson-gxm-tx9-pro.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-ugoos-am3.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-vega-s96.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-gxm-wetek-core2.dts": [
+   "error MM-006 /soc/sram@c8000000/scp-sram@0",
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning PWR-101 /regulator-hdmi-5v"
+  ],
+  "meson-s4-s805x2-aq222.dts": [
+   "error PIN-301 /soc/bus@fe000000/pwm@60000"
+  ],
+  "meson-s4-s905y4-khadas-vim1s.dts": [
+   "error PIN-301 /soc/bus@fe000000/pwm@60000",
+   "warning PWR-101 /regulator-sd-3v3"
+  ],
+  "meson-sm1-bananapi-m2-pro.dts": [
+   "warning PWR-101 /regulator-tflash-vdd"
+  ],
+  "meson-sm1-bananapi-m5.dts": [
+   "warning PWR-101 /regulator-tflash-vdd"
+  ],
+  "meson-sm1-odroid-c4.dts": [
+   "warning PWR-101 /regulator-tflash-vdd",
+   "warning PWR-101 /regulator-vcc-5v"
+  ],
+  "meson-sm1-odroid-hc4.dts": [
+   "warning PWR-101 /regulator-tflash-vdd",
+   "warning PWR-101 /regulator-vcc-5v"
+  ],
+  "meson-sm1-s905d3-libretech-cc.dts": [
+   "warning PWR-101 /regulator-vcc-5v"
+  ],
+  "msm8996-mtp.dts": [
+   "error PIN-301 /soc@0/serial@75b0000"
+  ],
+  "msm8996-sony-xperia-tone-dora.dts": [
+   "error PIN-301 /soc@0/serial@75b0000"
+  ],
+  "msm8996-sony-xperia-tone-kagura.dts": [
+   "error PIN-301 /soc@0/serial@75b0000"
+  ],
+  "msm8996-sony-xperia-tone-keyaki.dts": [
+   "error PIN-301 /soc@0/serial@75b0000"
+  ],
+  "msm8998-oneplus-cheeseburger.dts": [
+   "error MM-006 /reserved-memory/memory@8cc00000",
+   "error MM-006 /reserved-memory/memory@93c00000",
+   "error MM-006 /reserved-memory/memory@94100000",
+   "error MM-006 /reserved-memory/memory@94300000",
+   "error MM-006 /reserved-memory/memory@95200000",
+   "error MM-006 /reserved-memory/memory@95210000",
+   "error MM-006 /reserved-memory/memory@95600000",
+   "error MM-006 /reserved-memory/memory@95700000"
+  ],
+  "msm8998-oneplus-dumpling.dts": [
+   "error MM-006 /reserved-memory/memory@8cc00000",
+   "error MM-006 /reserved-memory/memory@93c00000",
+   "error MM-006 /reserved-memory/memory@94100000",
+   "error MM-006 /reserved-memory/memory@94300000",
+   "error MM-006 /reserved-memory/memory@95200000",
+   "error MM-006 /reserved-memory/memory@95210000",
+   "error MM-006 /reserved-memory/memory@95600000",
+   "error MM-006 /reserved-memory/memory@95700000"
+  ],
+  "qcm6490-fairphone-fp5.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcm6490-idp.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcm6490-particle-tachyon.dts": [
+   "error MM-006 /reserved-memory/adsp@86100000",
+   "error MM-006 /reserved-memory/cdsp@88900000",
+   "error MM-006 /reserved-memory/ipa-fw@8b300000",
+   "error MM-006 /reserved-memory/ipa-gsi@8b310000",
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000"
+  ],
+  "qcm6490-shift-otter.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcs6490-radxa-dragon-q6a.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcs6490-rb3gen2.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcs6490-thundercomm-minipc-g1iot.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcs6490-thundercomm-rubikpi3.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2",
+   "warning PWR-101 /regulator-usbhub-pwr-1v8",
+   "warning PWR-101 /regulator-wifi-1v8"
+  ],
+  "qcs6490-vicharak-axon-mini.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "rk3308-roc-cc.dts": [
+   "warning PWR-101 /regulator-vcc-sd"
+  ],
+  "rk3308-rock-s0.dts": [
+   "warning PWR-101 /regulator-3v3-vcc-sd"
+  ],
+  "rk3308-unihiker-m10-v1.2.dts": [
+   "warning PD-007 /regulator-vdd-core"
+  ],
+  "rk3318-a95x-z2.dts": [
+   "warning PD-007 /regulator-vdd-arm",
+   "warning PD-007 /regulator-vdd-log"
+  ],
+  "rk3368-evb-act8846.dts": [
+   "error PIN-203 /pwm@ff680000"
+  ],
+  "rk3368-geekbox.dts": [
+   "warning PWR-102 /i2c@ff650000/pmic@1b"
+  ],
+  "rk3368-lba3368.dts": [
+   "warning PWR-101 /regulator-vcc-otg"
+  ],
+  "rk3368-lion-haikou.dts": [
+   "error PIN-301 /serial@ff1b0000",
+   "warning PWR-102 /i2c@ff650000/pmic@1b"
+  ],
+  "rk3368-orion-r68-meta.dts": [
+   "error PIN-203 /serial@ff690000",
+   "error PIN-203 /serial@ff690000"
+  ],
+  "rk3368-px5-evb.dts": [
+   "warning PWR-102 /i2c@ff650000/pmic@1b"
+  ],
+  "rk3399-eaidk-610.dts": [
+   "warning PD-007 /regulator-vdd-log",
+   "warning PWR-101 /regulator-vcc5v0-host3",
+   "warning PWR-101 /regulator-vcc5v0-typec"
+  ],
+  "rk3399-evb.dts": [
+   "warning PD-007 /regulator-vdd-center"
+  ],
+  "rk3399-ficus.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-firefly.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host",
+   "warning PWR-101 /regulator-vcc5v0-typec"
+  ],
+  "rk3399-hugsun-x99.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host",
+   "warning PWR-101 /regulator-vcc5v0-typec"
+  ],
+  "rk3399-khadas-edge-captain.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-khadas-edge-v.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-khadas-edge.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-kobol-helios64.dts": [
+   "warning PWR-101 /regulator-vcc5v0-usb"
+  ],
+  "rk3399-nanopc-t4.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd"
+  ],
+  "rk3399-nanopi-m4.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd"
+  ],
+  "rk3399-nanopi-m4b.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd"
+  ],
+  "rk3399-nanopi-neo4.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd"
+  ],
+  "rk3399-nanopi-r4s-enterprise.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd"
+  ],
+  "rk3399-nanopi-r4s.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd"
+  ],
+  "rk3399-orangepi.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-pinephone-pro.dts": [
+   "warning PD-007 /i2c@ff3c0000/regulator@40",
+   "warning PD-007 /i2c@ff3c0000/regulator@41"
+  ],
+  "rk3399-roc-pc-mezzanine.dts": [
+   "warning PWR-101 /regulator-vcc-vbus-typec1",
+   "warning PWR-101 /regulator-vcc3v3-ngff"
+  ],
+  "rk3399-roc-pc-plus.dts": [
+   "warning PWR-101 /regulator-vcc-vbus-typec1"
+  ],
+  "rk3399-roc-pc.dts": [
+   "warning PWR-101 /regulator-vcc-vbus-typec1"
+  ],
+  "rk3399-rock-4c-plus.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rock-4se.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rock-pi-4a-plus.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rock-pi-4a.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rock-pi-4b-plus.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rock-pi-4b.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rock-pi-4c.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rock960.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-rockpro64-v2.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host",
+   "warning PWR-101 /regulator-vcc5v0-typec"
+  ],
+  "rk3399-rockpro64.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host",
+   "warning PWR-101 /regulator-vcc5v0-typec"
+  ],
+  "rk3399-sapphire-excavator.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd",
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3399-sapphire.dts": [
+   "warning PWR-101 /regulator-vcc3v0-sd",
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3566-anbernic-rg-arc-d.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-anbernic-rg-arc-s.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-anbernic-rg353p.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-anbernic-rg353ps.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-anbernic-rg353v.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-anbernic-rg353vs.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-anbernic-rg503.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-bigtreetech-cb2-manta.dts": [
+   "warning PWR-101 /regulator-vcc5v0-usb2b",
+   "warning PWR-101 /regulator-vcc5v0-usb2t"
+  ],
+  "rk3566-bigtreetech-pi2.dts": [
+   "warning PWR-101 /regulator-vcc5v0-usb2b",
+   "warning PWR-101 /regulator-vcc5v0-usb2t"
+  ],
+  "rk3566-box-demo.dts": [
+   "error PIN-203 /spdif@fe460000"
+  ],
+  "rk3566-powkiddy-rgb10max3.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-powkiddy-rgb20sx.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-powkiddy-rgb30.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-powkiddy-rk2023.dts": [
+   "warning PWR-101 /regulator-vcc-wifi"
+  ],
+  "rk3566-quartz64-b.dts": [
+   "warning PWR-101 /regulator-vcc5v0-usb30-host"
+  ],
+  "rk3566-roc-pc.dts": [
+   "error PIN-203 /serial@fe650000/bluetooth",
+   "error PIN-203 /serial@fe650000/bluetooth",
+   "error PIN-203 /serial@fe650000/bluetooth",
+   "warning PWR-101 /regulator-vcc5v0-usb30-host"
+  ],
+  "rk3568-9tripod-x3568-v4.dts": [
+   "error PIN-203 /pdm@fe440000",
+   "error PIN-203 /spdif@fe460000"
+  ],
+  "rk3568-anbernic-rg-ds.dts": [
+   "warning PWR-101 /regulator-vcc-wifi",
+   "warning PWR-101 /regulator-vcc3v3-sd"
+  ],
+  "rk3568-graperain-g3568-v2.dts": [
+   "error PIN-203 /pdm@fe440000",
+   "error PIN-203 /spdif@fe460000"
+  ],
+  "rk3568-qnap-ts233.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3568-qnap-ts433.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3568-roc-pc.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3576-roc-pc.dts": [
+   "warning PWR-101 /regulator-vcc5v0-device-s0"
+  ],
+  "rk3588-armsom-sige7.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-armsom-w3.dts": [
+   "warning PWR-101 /regulator-vcc3v3-pcie2x1l0",
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-coolpi-cm5-evb.dts": [
+   "warning PWR-101 /regulator-vcc5v0-usb-host"
+  ],
+  "rk3588-coolpi-cm5-genbook.dts": [
+   "warning PWR-101 /regulator-vcc5v0-usb"
+  ],
+  "rk3588-edgeble-neu6a-io.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-edgeble-neu6b-io.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-evb1-v10.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-evb2-v10.dts": [
+   "warning PWR-101 /vcc5v0-host"
+  ],
+  "rk3588-firefly-itx-3588j.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-lubancat-5io.dts": [
+   "warning PWR-101 /regulator-vcc5v0-usb20-hub",
+   "warning PWR-101 /regulator-vcc5v0-usb30-otg"
+  ],
+  "rk3588-quartzpro64.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-roc-rt.dts": [
+   "warning PWR-101 /regulator-vcc3v3-sd-s0",
+   "warning PWR-101 /regulator-vcc5v0-host3"
+  ],
+  "rk3588-rock-5-itx.dts": [
+   "warning PWR-101 /regulator-vcc3v3-ekey"
+  ],
+  "rk3588-rock-5b-plus.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-rock-5b.dts": [
+   "warning PWR-101 /regulator-vcc3v3-pcie2x1l0",
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-rock-5t.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588-toybrick-x0.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588s-evb1-v10.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588s-khadas-edge2.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3588s-odroid-m2.dts": [
+   "warning PWR-101 /regulator-5v0-vcc-sys"
+  ],
+  "rk3588s-rock-5a.dts": [
+   "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "sc7180-acer-aspire1.dts": [
+   "warning PD-007 /bridge-1p2-regulator"
+  ],
+  "sdm845-db845c.dts": [
+   "warning PD-007 /lt9611-vdd18-regulator"
+  ],
+  "sm7325-motorola-dubai-csot.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "sm7325-motorola-dubai-tianma.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "sm7325-motorola-dubai.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "sm7325-nothing-spacewar.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000"
+  ],
+  "sm7325-xiaomi-lisa.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000"
+  ],
+  "sm7325-xiaomi-taoyao.dts": [
+   "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
+   "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "sm8150-sony-xperia-kumano-bahamut.dts": [
+   "error PIN-301 /soc@0/mmc@8804000"
+  ],
+  "sm8150-sony-xperia-kumano-griffin.dts": [
+   "error PIN-301 /soc@0/mmc@8804000"
+  ],
+  "sm8250-xiaomi-pipa.dts": [
+   "error MM-006 /reserved-memory/xbl-aop@80700000"
+  ],
+  "sm8350-sony-xperia-sagami-pdx214.dts": [
+   "error PIN-301 /soc@0/geniqup@8c0000/spi@880000"
+  ],
+  "sm8350-sony-xperia-sagami-pdx215.dts": [
+   "error PIN-301 /soc@0/geniqup@8c0000/spi@880000"
+  ],
+  "sun20i-d1-clockworkpi-v3.14.dts": [
+   "warning PWR-101 /soc/i2c@2502000/pmic@34/regulators/dldo1"
+  ],
+  "sun20i-d1-devterm-v3.14.dts": [
+   "warning PWR-101 /soc/i2c@2502000/pmic@34/regulators/dldo1"
+  ],
+  "sun50i-a64-amarula-relic.dts": [
+   "warning PWR-101 /soc/rsb@1f03400/pmic@3a3/regulators/aldo1"
+  ],
+  "sun50i-a64-bananapi-m64.dts": [
+   "warning PWR-101 /soc/rsb@1f03400/pmic@3a3/regulators/dc1sw"
+  ],
+  "sun50i-a64-nanopi-a64.dts": [
+   "error MM-006 /soc/ethernet@1c30000/mdio/ethernet-phy@1"
+  ],
+  "sun50i-h6-orangepi-lite2.dts": [
+   "warning PWR-101 /soc/i2c@7081400/pmic@36/regulators/cldo2"
+  ],
+  "sun50i-h616-orangepi-zero2.dts": [
+   "warning PWR-101 /soc/rsb@7083000/pmic@745/regulators/dcdce"
+  ],
+  "sun50i-h616-x96-mate.dts": [
+   "warning PWR-101 /soc/rsb@7083000/pmic@745/regulators/dcdce"
+  ],
+  "sun50i-h618-longanpi-3h.dts": [
+   "error PIN-301 /soc/serial@5000000"
+  ],
+  "sun8i-h2-plus-bananapi-m2-zero.dts": [
+   "warning PD-007 /vdd-cpux-regulator"
+  ],
+  "sun8i-h3-nanopi-duo2.dts": [
+   "warning PD-007 /vdd-cpux-regulator"
+  ],
+  "sun8i-h3-nanopi-m1-plus.dts": [
+   "error MM-006 /soc/ethernet@1c30000/mdio-mux/mdio@2/ethernet-phy@1"
+  ],
+  "sun8i-h3-orangepi-plus.dts": [
+   "error MM-006 /soc/ethernet@1c30000/mdio-mux/mdio@2/ethernet-phy@1"
+  ]
+ },
+ "check_dtb": {},
+ "analyze": {
+  "imx8mm-tqma8mqml-mba8mx.dts": [
+   "IRQ-C01 gpio@23 gpio@27"
+  ],
+  "imx8mn-tqma8mqnl-mba8mx.dts": [
+   "IRQ-C01 gpio@23 gpio@27"
+  ],
+  "imx8mp-ab2.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-aristainetos3-adpismarc.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-aristainetos3-helios.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-aristainetos3-proton2s.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-beacon-kit.dts": [
+   "IRQ-C01 gpio@20 hdmi@3d gpio@20 gpio@21",
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-cubox-m.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-data-modul-edm-sbc.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-debix-model-a.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-debix-som-a-bmb-08.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-dhcom-drc02.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-dhcom-pdk2.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-dhcom-pdk3.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-dhcom-picoitx.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-edm-g-wb.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-evk.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-frdm.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-hummingboard-iiot.dts": [
+   "IRQ-C01 light-sensor@44 accelerometer@53",
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-hummingboard-mate.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-hummingboard-pro.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-hummingboard-pulse.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-hummingboard-ripple.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-icore-mx8mp-edimm2.2.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-iota2-lumpy.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-kontron-bl-osm-s.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-kontron-smarc-eval-carrier.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-libra-rdk-fpsc.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-msc-sm2s-ep1.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-navqp.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-nitrogen-enc-carrier-board.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-nitrogen-smarc-universal-board.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-phyboard-pollux-rdk.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-prt8ml.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-basic.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-revb-hdmi.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-revb-lt6.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-revb-mi1010ait-1cp1.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-revc-bd500.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-revc-hdmi.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-revc-jutouch-jt101tm023.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-skov-revc-tian-g07017.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-toradex-smarc-dev.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-tqma8mpql-mba8mp-ras314.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-tqma8mpql-mba8mpxl.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-tqma8mpqs-mb-smarc-2.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-tx8p-ml81-moduline-display-106.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-ultra-mach-sbc.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-var-dart-sonata.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-var-som-symphony.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-venice-gw71xx-2x.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-venice-gw72xx-2x.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-venice-gw73xx-2x.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-venice-gw74xx.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-venice-gw75xx-2x.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-venice-gw82xx-2x.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-nonwifi-dahlia.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-nonwifi-dev.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-nonwifi-ivy.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-nonwifi-mallow.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-nonwifi-yavia.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-nonwifi-zinnia.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-wifi-dahlia.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-wifi-dev.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-wifi-ivy.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-wifi-mallow.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-wifi-yavia.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mp-verdin-wifi-zinnia.dts": [
+   "IRQ-C01 timer@306e0000 timer@306f0000"
+  ],
+  "imx8mq-tqma8mq-mba8mx.dts": [
+   "IRQ-C01 gpio@23 gpio@25"
+  ],
+  "imx95-19x19-evk-sof.dts": [
+   "MM-002 cm7-cpu@80000000 memory@80000000",
+   "MM-002 memory@80000000 cm7-cpu@80000000"
+  ],
+  "msm8998-sony-xperia-yoshino-lilac.dts": [
+   "MM-002 memory@85800000 memory@85e00000",
+   "MM-002 memory@85800000 memory@86200000",
+   "MM-002 memory@85800000 smem-mem@86000000"
+  ],
+  "msm8998-sony-xperia-yoshino-maple.dts": [
+   "MM-002 memory@85800000 memory@85e00000",
+   "MM-002 memory@85800000 memory@86200000",
+   "MM-002 memory@85800000 smem-mem@86000000"
+  ],
+  "msm8998-sony-xperia-yoshino-poplar.dts": [
+   "MM-002 memory@85800000 memory@85e00000",
+   "MM-002 memory@85800000 memory@86200000",
+   "MM-002 memory@85800000 smem-mem@86000000"
+  ],
+  "qcm6490-fairphone-fp5.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "qcm6490-particle-tachyon.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "qcs6490-rb3gen2.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "qcs6490-thundercomm-minipc-g1iot.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "qcs6490-thundercomm-rubikpi3.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7180-idp.dts": [
+   "MM-002 memory@86000000 memory@8b700000"
+  ],
+  "sc7280-herobrine-crd-pro.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-crd.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-evoker-lte.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-evoker.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-herobrine-r1.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-villager-r0.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-villager-r1-lte.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-villager-r1.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-zombie-lte.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-zombie-nvme-lte.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-zombie-nvme.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sc7280-herobrine-zombie.dts": [
+   "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ]
+ },
+ "analyze_dtb": {},
+ "unreviewed": []
+}

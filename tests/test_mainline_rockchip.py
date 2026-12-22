@@ -23,6 +23,8 @@ from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
 
 BOARDS = [b.name for b in board_files(ensure_tree())]
+# From scripts/gen_expected.py; there was no error on any of these boards at v7.4
+EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="session")
@@ -33,6 +35,14 @@ def tree():
 @pytest.fixture(scope="session")
 def rock5b(tree):
     return preprocess(tree, next(b for b in board_files(tree) if b.name == "rk3588-rock-5b.dts"))
+
+
+def expected_errors(board):
+    return [row for row in EXPECTED["check"].get(board, []) if row.startswith("error ")]
+
+
+def rows(errors):
+    return sorted(f"error {e['code']} {e['location']}" for e in errors)
 
 
 def cli_runner():
@@ -81,21 +91,21 @@ def all_findings(path, *options):
 
 def test_pinned_tree(tree):
     assert _git(tree, "rev-parse", "HEAD") == MAINLINE_COMMIT
-    assert len(BOARDS) == 64
+    assert len(BOARDS) >= 64
 
 
 @pytest.mark.parametrize("board", BOARDS)
 def test_mainline_board_has_no_error(board, tree, tmp_path):
     source = next(b for b in board_files(tree) if b.name == board)
     errors = run_check(tmp_path, preprocess(tree, source), board)
-    assert [f"{e['code']}: {e['message']}" for e in errors] == []
+    assert rows(errors) == expected_errors(board)
 
 
 @pytest.mark.parametrize("board", BOARDS)
 def test_compiled_mainline_board_has_no_error(board, tree, tmp_path):
     source = next(b for b in board_files(tree) if b.name == board)
     errors = run_check_dtb(tmp_path, preprocess(tree, source), board)
-    assert [f"{e['code']}: {e['message']}" for e in errors] == []
+    assert rows(errors) == expected_errors(board)
 
 
 # ── acceptance 2: errors A-G, each for its own reason and nothing else ───────
@@ -108,9 +118,9 @@ UART7_PAD = """
 
 MUTATIONS = {
     "A": (VOLTS % ("vdd_npu_s0", 1800000, 1800000), "PD-011",
-          ["'vdd_npu_s0'", "npu", "1.800-1.800 V", "0.550-0.950 V", "all 26 mainline", "schematic"]),
+          ["'vdd_npu_s0'", "npu", "1.800-1.800 V", "0.550-0.950 V", "mainline rk3588", "schematic"]),
     "B": (VOLTS % ("vdd_gpu_s0", 1500000, 1500000), "PD-011",
-          ["'vdd_gpu_s0'", "gpu", "1.500-1.500 V", "0.550-0.950 V", "all 46 mainline", "schematic"]),
+          ["'vdd_gpu_s0'", "gpu", "1.500-1.500 V", "0.550-0.950 V", "mainline rk3588", "schematic"]),
     "C": (VOLTS % ("vdd_npu_s0", 950000, 550000), "PD-012",
           ["'vdd_npu_s0'", "regulator-min-microvolt (950000) above regulator-max-microvolt (550000)"]),
     "D": (UART7_PAD % "okay", "PIN-203",

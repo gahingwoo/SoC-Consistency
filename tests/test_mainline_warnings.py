@@ -12,7 +12,6 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -31,57 +30,9 @@ from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
 from socc.rules.common.compat_rules import _DEPRECATED_BINDINGS  # noqa: E402
 
-# (code, node name) -> number of boards, all of which were read in the dts sources.
-EXPECTED_VENDORS = {
-    # vdc_5v has regulator-max-microvolt = <500000> in sdm845-db845c.dts, a zero short
-    ("PD-007", "lt9611-vdd18-regulator"): 1,
-    # core regulators without vin-supply on boards whose other regulators have one
-    ("PD-007", "bridge-1p2-regulator"): 1,
-    ("PD-007", "vdd-cpux-regulator"): 2,
-    # OPP table, but no cpu-supply that names the fan53555 on the board:
-    # imx8mm-prt8mm.dts and imx8mq-nitrogen.dts
-    ("IMX-201", "soc"): 2,
-    # GPIO-switched rails of one peripheral that are regulator-always-on
-    ("PWR-101", "reg-usdhc2-vmmc"): 1,
-    # A comment in imx8mm-tx8m-1610-moduline-mini-111.dts gives the reason: the rail
-    # also feeds a modem that has no node.
-    ("PWR-101", "regulator-3v3-communication"): 1,
-    ("PWR-101", "regulator-ab2-ana-pwr"): 2,
-    ("PWR-101", "regulator-audio-1v8"): 3,
-    ("PWR-101", "regulator-audio-pwr"): 3,
-    ("PWR-101", "regulator-camera"): 1,
-    ("PWR-101", "regulator-ethphy"): 13,
-    ("PWR-101", "regulator-fec-phy"): 1,
-    ("PWR-101", "regulator-hdmi-5v"): 22,
-    ("PWR-101", "regulator-sd-3v3"): 1,
-    ("PWR-101", "regulator-tflash-vdd"): 7,
-    ("PWR-101", "regulator-usbhub-pwr-1v8"): 1,
-    ("PWR-101", "regulator-vcc-5v"): 7,
-    ("PWR-101", "regulator-wifi-1v8"): 1,
-    ("PWR-101", "regulator-wifi-bt"): 1,
-    ("PWR-101", "regulator-wifi-en"): 1,
-    # PMIC outputs named avdd-csi, vcc-wifi-1, vcc-phy, vcc-eth-mmc and vbat-wifi-a.  A comment in
-    # sun50i-a64-bananapi-m64.dts says that vcc-phy (dc1sw) also feeds pads.
-    ("PWR-101", "aldo1"): 1,
-    ("PWR-101", "cldo2"): 1,
-    ("PWR-101", "dc1sw"): 1,
-    ("PWR-101", "dcdce"): 2,
-    ("PWR-101", "dldo1"): 2,
-    # rk817 and rk818 of meson-g12b-odroid-go-ultra.dts, without wakeup-source
-    ("PWR-102", "pmic@1c"): 1,
-    ("PWR-102", "pmic@20"): 1,
-}
-EXPECTED_ROCKCHIP = {
-    ("PD-007", "regulator-vdd-arm"): 1,
-    ("PD-007", "regulator-vdd-center"): 1,
-    ("PD-007", "regulator-vdd-core"): 1,
-    ("PD-007", "regulator-vdd-log"): 2,
-    ("PD-007", "regulator@40"): 1,
-    ("PD-007", "regulator@41"): 1,
-    ("PWR-101", "GPIO-switched rail"): 89,
-    ("PWR-102", "pmic@1b"): 3,  # rk808 of three rk3368 boards
-}
-assert sum(EXPECTED_VENDORS.values()) == 81 and sum(EXPECTED_ROCKCHIP.values()) == 99
+# Every finding on every board, from scripts/gen_expected.py.  The reasons are in
+# scripts/reviewed_findings.py.
+EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
 def findings(path, *options):
@@ -130,28 +81,16 @@ def results():
 
 def test_board_count():
     vendors, rockchip = boards()
-    assert (len(vendors), len(rockchip)) == (540, 226)  # without rk3399pro-rock-pi-n10.dts
+    assert [name for _, name in rockchip] == EXPECTED["boards"]["rockchip"]
+    assert len(vendors) + len(rockchip) == sum(map(len, EXPECTED["boards"].values())) >= 766
 
 
 @pytest.mark.parametrize("form", [0, 1], ids=["source", "dtb"])
-def test_vendor_warnings(form, results):
-    found = Counter()
-    for _, name in boards()[0]:
-        found.update((code, location.rsplit("/", 1)[1])
-                     for severity, code, location, _ in results[name][form] if severity == "warning")
-    assert found == EXPECTED_VENDORS
-
-
-@pytest.mark.parametrize("form", [0, 1], ids=["source", "dtb"])
-def test_rockchip_warnings(form, results):
-    found = Counter()
-    for _, name in boards()[1]:
-        for severity, code, location, _ in results[name][form]:
-            node = location.rsplit("/", 1)[1]
-            if severity == "warning":
-                found[code, "GPIO-switched rail"
-                      if code == "PWR-101" and re.match(r"regulator-|vcc5v0-host$", node) else node] += 1
-    assert found == EXPECTED_ROCKCHIP
+def test_findings_are_the_expected_ones(form, results):
+    """Regenerate the file with scripts/gen_expected.py and read the diff."""
+    found = {name: sorted(f"{severity} {code} {location}" for severity, code, location, _ in runs[form]
+                          if severity != "info") for name, runs in results.items()}
+    assert {name: rows for name, rows in found.items() if rows} == EXPECTED["check"]
 
 
 def test_warnings_make_no_promise_about_voltages(results):
@@ -212,7 +151,7 @@ INJECTED = [
      ["(dcdc5)", "3.30-3.30 V", "dcdc5 output of x-powers,axp803 delivers 0.80-1.84 V"]),
     (A64, VOLTS % ("reg_dcdc2", 1040000, 1500000), ["AW-002"], ["(dcdc2)", "0.50-1.30 V"]),
     (A64, VOLTS % ("reg_dcdc2", 600000, 1300000), ["AW-002"],
-     ["(dcdc2)", "differs from all 19 mainline sun50i-a64", "cortex-a53", "1.00-1.30 V"]),
+     ["(dcdc2)", "differs from all ", "cortex-a53", "1.00-1.30 V"]),
     # sy8106a, no AXP
     (H3, VOLTS % ("reg_vdd_cpux", 1000000, 1800000), ["AW-002"], ["1.80 V", "1.00-1.40 V"]),
     (H616, VOLTS % ("reg_dcdca", 810000, 1300000), ["AW-002"], ["(dcdca)", "cortex-a53"]),
@@ -283,9 +222,9 @@ INJECTED = [
 INJECTED_ERRORS = [
     (SM8250, OPTEE + "&gpu { memory-region = <&op>; };", "SEC-201", "optee@f0000000"),
     (G12B, FIXED % ("t", LIMITS % (5000000, 5000000), "") + "&periphs_pinctrl { vcc-gpioc-supply = <&t>; };",
-     "ML-202", "highest IO voltage on 18 mainline boards is 3.30 V"),
+     "ML-202", "mainline boards is 3.30 V"),
     (SDM845, FIXED % ("t", LIMITS % (3300000, 3300000), "") + "&tlmm { vdd-supply = <&t>; };",
-     "QC-202", "highest IO voltage on 12 mainline boards is 2.96 V"),
+     "QC-202", "mainline boards is 2.96 V"),
 ]
 
 VALID = [

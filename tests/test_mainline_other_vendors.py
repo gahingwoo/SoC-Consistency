@@ -5,7 +5,6 @@ Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang
 or gcc.  A missing prerequisite is a failure, not a skip.
 """
 
-import fnmatch
 import inspect
 import json
 import re
@@ -22,124 +21,66 @@ from click.testing import CliRunner
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import gen_expected  # noqa: E402
 import gen_soc_data  # noqa: E402
 import mainline_tree  # noqa: E402
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.commands._shared import detect_soc_from_model  # noqa: E402
 from socc.commands.core import check  # noqa: E402
 
-# SoC -> (number of boards, SoC names they are detected as)
-EXPECTED_BOARDS = {
-    "allwinner/a527": (4, {"sun55i-a527", "sun55i-a523"}),
-    "allwinner/a64": (19, {"sun50i-a64"}),
-    "allwinner/d1": (10, {"sun20i-d1"}),
-    "allwinner/h5": (13, {"sun50i-h5"}),
-    "allwinner/h3": (26, {"sun8i-h3", "sun8i-h2-plus"}),
-    "allwinner/h6": (9, {"sun50i-h6"}),
-    "allwinner/h616": (15, {"sun50i-h616"}),
-    "amlogic/a1": (2, {"amlogic-a1"}),
-    "amlogic/a4": (1, {"amlogic-a4"}),
-    "amlogic/a5": (1, {"amlogic-a5"}),
-    "amlogic/axg": (4, {"meson-axg"}),
-    "amlogic/c3": (2, {"amlogic-c3"}),
-    "amlogic/g12a": (5, {"meson-g12a"}),
-    "amlogic/g12b": (18, {"meson-g12b"}),
-    "amlogic/gxbb": (11, {"meson-gxbb"}),
-    "amlogic/gxl": (21, {"meson-gxl"}),
-    "amlogic/gxm": (13, {"meson-gxm"}),
-    "amlogic/s4": (2, {"amlogic-s4"}),
-    "amlogic/sm1": (12, {"meson-sm1"}),
-    "amlogic/t7": (2, {"amlogic-t7"}),
-    "nxp/imx8mm": (46, {"imx8mm"}),
-    "nxp/imx8mn": (15, {"imx8mn"}),
-    "nxp/imx8mp": (66, {"imx8mp"}),
-    "nxp/imx8mq": (15, {"imx8mq"}),
-    "nxp/imx8ulp": (2, {"imx8ulp"}),
-    "nxp/imx93": (18, {"imx93"}),
-    "nxp/imx95": (28, {"imx95"}),
-    "qualcomm/msm8996": (12, {"msm8996"}),
-    "qualcomm/msm8998": (11, {"msm8998"}),
-    "qualcomm/qcs6490": (9, {"qcs6490"}),
-    "qualcomm/qcs9100": (3, {"qcs9100"}),
-    "qualcomm/sc7180": (52, {"sc7180"}),
-    "qualcomm/sc7280": (21, {"sc7280"}),
-    "qualcomm/sc8280xp": (7, {"sc8280xp"}),
-    "qualcomm/sdm845": (19, {"sdm845"}),
-    "qualcomm/sm8150": (6, {"sm8150"}),
-    "qualcomm/sm8250": (10, {"sm8250"}),
-    "qualcomm/sm8350": (5, {"sm8350"}),
-    "qualcomm/sm8450": (5, {"sm8450"}),
+# SoC -> SoC names its boards are detected as
+DETECTED_AS = {
+    "allwinner/a527": {"sun55i-a527", "sun55i-a523"},
+    "allwinner/a64": {"sun50i-a64"},
+    "allwinner/d1": {"sun20i-d1"},
+    "allwinner/h5": {"sun50i-h5"},
+    "allwinner/h3": {"sun8i-h3", "sun8i-h2-plus"},
+    "allwinner/h6": {"sun50i-h6"},
+    "allwinner/h616": {"sun50i-h616"},
+    "amlogic/a1": {"amlogic-a1"},
+    "amlogic/a4": {"amlogic-a4"},
+    "amlogic/a5": {"amlogic-a5"},
+    "amlogic/axg": {"meson-axg"},
+    "amlogic/c3": {"amlogic-c3"},
+    "amlogic/g12a": {"meson-g12a"},
+    "amlogic/g12b": {"meson-g12b"},
+    "amlogic/gxbb": {"meson-gxbb"},
+    "amlogic/gxl": {"meson-gxl"},
+    "amlogic/gxm": {"meson-gxm"},
+    "amlogic/s4": {"amlogic-s4"},
+    "amlogic/sm1": {"meson-sm1"},
+    "amlogic/t7": {"amlogic-t7"},
+    "nxp/imx8mm": {"imx8mm"},
+    "nxp/imx8mn": {"imx8mn"},
+    "nxp/imx8mp": {"imx8mp"},
+    "nxp/imx8mq": {"imx8mq"},
+    "nxp/imx8ulp": {"imx8ulp"},
+    "nxp/imx93": {"imx93"},
+    "nxp/imx95": {"imx95"},
+    "qualcomm/msm8996": {"msm8996"},
+    "qualcomm/msm8998": {"msm8998"},
+    "qualcomm/qcs6490": {"qcs6490"},
+    "qualcomm/qcs9100": {"qcs9100"},
+    "qualcomm/sc7180": {"sc7180"},
+    "qualcomm/sc7280": {"sc7280"},
+    "qualcomm/sc8280xp": {"sc8280xp"},
+    "qualcomm/sdm845": {"sdm845"},
+    "qualcomm/sm8150": {"sm8150"},
+    "qualcomm/sm8250": {"sm8250"},
+    "qualcomm/sm8350": {"sm8350"},
+    "qualcomm/sm8450": {"sm8450"},
 }
 
-# Mistakes in the mainline sources themselves: (boards, code, words of the message).
-# A unit address must equal the first reg address (DT specification 2.2.1).
-GENUINE = [
-    # meson-gx.dtsi: scp-sram@0 { reg = <0x13000 0x400>; }, scp-sram@200 { reg = <0x13400 0x400>; }
-    ("meson-gx[blm]*", "MM-006", "'scp-sram@0'"),
-    ("meson-gx[blm]*", "MM-006", "'scp-sram@200'"),
-    # &sn, &eth_mac and &bid get a new reg but keep the names from meson-gx.dtsi
-    ("meson-gxl-s905w-jethome-jethub-j80.dts", "MM-006", "'sn@14'"),
-    ("meson-gxl-s905w-jethome-jethub-j80.dts", "MM-006", "'eth-mac@34'"),
-    ("meson-gxl-s905w-jethome-jethub-j80.dts", "MM-006", "'bid@46'"),
-    # &i2c0 { status = "okay"; } without pins, unlike i2c1, i2c2 and i2c3
-    ("meson-g12b-bananapi-cm4-mnt-reform2.dts", "PIN-301", "i2c@1f000"),
-    # &pwm_ij { status = "okay"; } without pwm_j_pins of meson-s4.dtsi, unlike pwm_ef
-    ("meson-s4-*.dts", "PIN-301", "pwm@60000"),
-    # ethernet-phy@1 { reg = <7>; } and, on orangepi-plus, { reg = <0>; }
-    ("sun50i-a64-nanopi-a64.dts", "MM-006", "'ethernet-phy@1'"),
-    ("sun8i-h3-nanopi-m1-plus.dts", "MM-006", "'ethernet-phy@1'"),
-    ("sun8i-h3-orangepi-plus.dts", "MM-006", "'ethernet-phy@1'"),
-    # &uart0 { status = "okay"; } without uart0_ph_pins, which other H616 boards set
-    ("sun50i-h618-longanpi-3h.dts", "PIN-301", "serial@5000000"),
-    # imx8mm-venice-gw700x.dtsi: fan-controller@0 { reg = <0x0a>; }
-    ("imx8mm-venice-gw7[123]xx-0x.dts", "MM-006", "'fan-controller@0'"),
-    ("imx8mm-venice-gw75xx-0x.dts", "MM-006", "'fan-controller@0'"),
-    # imx95.dtsi, efuse@47510000: mac-address@0 { reg = <0x0514 0x6>; } and so on
-    ("imx95-*", "MM-006", "'mac-address@0'"),
-    ("imx95-*", "MM-006", "'mac-address@1'"),
-    ("imx95-*", "MM-006", "'mac-address@2'"),
-    # imx8mp-venice-gw702x.dtsi: fan-controller@0 { reg = <0x0a>; }
-    ("imx8mp-venice-gw7[1235]xx-2x.dts", "MM-006", "'fan-controller@0'"),
-    ("imx8mp-venice-gw82xx-2x.dts", "MM-006", "'fan-controller@0'"),
-    # imx8mp-hummingboard-pulse-common.dtsi: &uart3 { status = "okay"; } without pins,
-    # which imx8mp-hummingboard-iiot.dts sets
-    ("imx8mp-hummingboard-mate.dts", "PIN-301", "serial@30880000"),
-    ("imx8mp-hummingboard-p*.dts", "PIN-301", "serial@30880000"),
-    ("imx8mp-hummingboard-ripple.dts", "PIN-301", "serial@30880000"),
-    # kodiak.dtsi: xbl-uefi-res@80880000 { reg = <0x0 0x80884000 0x0 0x10000>; }
-    ("qc[ms]6490-*", "MM-006", "'xbl-uefi-res@80880000'"),
-    ("sm7325-*", "MM-006", "'xbl-uefi-res@80880000'"),
-    # &blsp2_uart2 { status = "okay"; } without blsp2_uart2_2pins_default of
-    # msm8996.dtsi, which the other boards set
-    ("msm8996-mtp.dts", "PIN-301", "serial@75b0000"),
-    ("msm8996-sony-xperia-tone-*.dts", "PIN-301", "serial@75b0000"),
-    # msm8998-oneplus-common.dtsi moves eight regions and keeps their old names
-    *(("msm8998-oneplus-*.dts", "MM-006", f"'memory@{old}'") for old in (
-        "8cc00000", "93c00000", "94100000", "94300000", "95200000", "95210000",
-        "95600000", "95700000")),
-    # sm8150-sony-xperia-kumano.dtsi, &sdhc_2: no pins, unlike sm8150.dtsi for
-    # sdc2_on in sa8155p-adp.dts
-    ("sm8150-sony-xperia-kumano-*.dts", "PIN-301", "mmc@8804000"),
-    # sm8350-sony-xperia-sagami.dtsi: &spi14 { status = "okay"; }, no pins anywhere
-    ("sm8350-sony-xperia-sagami-*.dts", "PIN-301", "spi@880000"),
-    # qcm6490-particle-tachyon.dts moves four regions and keeps their old names
-    ("qcm6490-particle-tachyon.dts", "MM-006", "'adsp@86100000'"),
-    ("qcm6490-particle-tachyon.dts", "MM-006", "'cdsp@88900000'"),
-    ("qcm6490-particle-tachyon.dts", "MM-006", "'ipa-fw@8b300000'"),
-    ("qcm6490-particle-tachyon.dts", "MM-006", "'ipa-gsi@8b310000'"),
-    # sm8250-xiaomi-pipa.dts: xbl-aop@80700000 { reg = <0x0 0x80600000 ...>; }
-    ("sm8250-xiaomi-pipa.dts", "MM-006", "'xbl-aop@80700000'"),
-]
-# pm7250b.dtsi: channel@2 { reg = <ADC5_CHG_TEMP>; } (6), on the boards that include it
-PM7250B = ("MM-006", "'channel@2'")
+# Every finding on every board, from scripts/gen_expected.py.  The reasons are in
+# scripts/reviewed_findings.py.
+EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 BOARDS = [(soc, board.name) for soc in gen_soc_data.SOCS
           for board in gen_soc_data.board_files(ensure_tree(), soc)]
 
 
-def expected(board, includes_pm7250b):
-    rows = [(code, words) for pattern, code, words in GENUINE if fnmatch.fnmatch(board, pattern)]
-    return rows + ([PM7250B] if includes_pm7250b else [])
+def expected_errors(board):
+    return [row.split(" ")[1:] for row in EXPECTED["check"].get(board, []) if row.startswith("error ")]
 
 
 def run_check(path, *options):
@@ -165,7 +106,7 @@ def check_source_and_dtb(directory, name, text):
 def survey(tree, directory, name):
     text = preprocess(tree, tree / directory / name)
     with tempfile.TemporaryDirectory() as tmp:
-        return "pm7250b-thermal" in text, check_source_and_dtb(tmp, name, text)
+        return check_source_and_dtb(tmp, name, text)
 
 
 @pytest.fixture(scope="session")
@@ -186,21 +127,26 @@ def results(pool):
 # ── every mainline board ─────────────────────────────────────────────────────
 
 def test_board_list():
-    counts = {soc: sum(s == soc for s, _ in BOARDS) for soc in gen_soc_data.SOCS}
-    assert counts == {soc: count for soc, (count, _) in EXPECTED_BOARDS.items()}
+    assert EXPECTED["commit"] == mainline_tree.MAINLINE_COMMIT, "run scripts/gen_expected.py"
+    boards = {soc: [board for s, board in BOARDS if s == soc] for soc in gen_soc_data.SOCS}
+    assert {**boards, "rockchip": EXPECTED["boards"]["rockchip"]} == EXPECTED["boards"]
+    assert set(boards) == set(DETECTED_AS)
+
+
+def test_unreviewed_findings_are_listed():
+    """Listed, not forbidden: the monthly update of the pin finds new boards."""
+    rows = [(kind, board, row) for kind in ("check", "analyze")
+            for board, found in EXPECTED[kind].items() for row in found]
+    assert EXPECTED["check_dtb"] == EXPECTED["analyze_dtb"] == {}
+    assert EXPECTED["unreviewed"] == [
+        f"{board}: {row}" for kind, board, row in rows if not gen_expected.is_reviewed(kind, board, row)]
 
 
 @pytest.mark.parametrize("soc,board", BOARDS)
 def test_mainline_board(soc, board, results):
-    includes_pm7250b, runs = results[board]
-    for detected, errors in runs:  # source, then compiled
-        assert detected in EXPECTED_BOARDS[soc][1]
-        left = [(e["code"], e["message"]) for e in errors]
-        for code, words in expected(board, includes_pm7250b):
-            match = next((e for e in left if e[0] == code and words in e[1]), None)
-            assert match, f"{code} {words} is no longer reported"
-            left.remove(match)
-        assert left == []
+    for detected, errors in results[board]:  # source, then compiled
+        assert detected in DETECTED_AS[soc]
+        assert sorted([e["code"], e["location"]] for e in errors) == sorted(expected_errors(board))
 
 
 # ── injected errors: each is found, for its own reason and nothing else ──────
@@ -352,12 +298,12 @@ def check_changed(board, text):
 
 @pytest.fixture(scope="session")
 def new_errors(pool, sources, results):
-    """{(board, DTS): errors that the unchanged board, see GENUINE, does not have}."""
+    """{(board, DTS): errors that the unchanged board, see mainline_expected.json, does not have}."""
     cases = [row[:2] for row in INJECTED + VALID]
     texts = [f"{sources[board]}\n{dts}\n" for board, dts in cases]
     changed = {}
     for case, runs in zip(cases, pool.map(check_changed, [board for board, _ in cases], texts)):
-        before = {(e["code"], e["location"]) for _, errors in results[case[0]][1] for e in errors}
+        before = {(e["code"], e["location"]) for _, errors in results[case[0]] for e in errors}
         changed[case] = [[e for e in errors if (e["code"], e["location"]) not in before]
                          for _, errors in runs]
     return changed
@@ -425,7 +371,7 @@ def test_soc_is_detected_without_the_file_name(pool):
     """Only the root compatible tells the SoC."""
     socs = list(gen_soc_data.SOCS)
     detected = dict(zip(socs, pool.map(detect_by_compatible, [ensure_tree()] * len(socs), socs)))
-    assert {soc: name for soc, name in detected.items() if name not in EXPECTED_BOARDS[soc][1]} == {}
+    assert {soc: name for soc, name in detected.items() if name not in DETECTED_AS[soc]} == {}
 
 
 def test_overlay_that_extends_a_thermal_zone(tmp_path):

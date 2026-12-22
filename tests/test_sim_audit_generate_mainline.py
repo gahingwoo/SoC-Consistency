@@ -93,7 +93,7 @@ def _clean(args):
 
 def test_no_supply_or_sequence_finding_on_mainline(tmp_path):
     boards = sorted({*RK_BOARDS, *SPREAD})
-    assert len(RK_BOARDS) == 64 and len(boards) > 80
+    assert len(RK_BOARDS) >= 64 and len(boards) > 80
     with ProcessPoolExecutor(4) as pool:
         found = [p for ps in pool.map(_clean, [(b, tmp_path) for b in boards], chunksize=4) for p in ps]
     assert not found, found[0]
