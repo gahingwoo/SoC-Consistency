@@ -162,8 +162,8 @@ def test_soc_is_detected_without_a_telling_file_name(rock5b, tmp_path):
     "    r2 { compatible = \"regulator-fixed\"; regulator-name = \"r2\"; gpio = <&gpio3 31 0>; }; };",
     "&uart7 { vcc-supply = <&{/regulator-vcc5v0-sys}>; };",
     # chips on I2C have their own channel counts
-    "&i2c1 { fan: fan@2f { compatible = \"microchip,emc2301\"; reg = <0x2f>; #pwm-cells = <3>; }; };"
-    "/ { fan-user { pwms = <&fan 26000 0 1>; }; };",
+    "&i2c1 { fan2: fan@2f { compatible = \"microchip,emc2301\"; reg = <0x2f>; #pwm-cells = <3>; }; };"
+    "/ { fan-user { pwms = <&fan2 26000 0 1>; }; };",
     # rk356x-base.dtsi: a fixed-clock with pinctrl-0 gets no device in Linux
     "&pinctrl { t { ck: ck { rockchip,pins = <4 9 1 &pcfg_pull_none>; }; }; };"
     "/ { xin32k { compatible = \"fixed-clock\"; pinctrl-0 = <&ck>; #clock-cells = <0>; }; };",
