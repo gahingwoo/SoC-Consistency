@@ -1,0 +1,65 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The declared minimum and the newest version in pyproject.toml.
+        # setup-python has no Python 3.8 build for ubuntu-26.04.  The two
+        # images also cover both dtc output styles: 1.7.0 decompiles string
+        # lists to "a\0b", 1.7.2 to "a", "b".
+        include:
+          - python-version: "3.8"
+            os: ubuntu-24.04
+          - python-version: "3.13"
+            os: ubuntu-26.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # git, clang and gcc are part of the runner image.
+      - name: Install dtc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends device-tree-compiler
+
+      - name: Install socc
+        run: python -m pip install -e ".[dev]"
+
+      # No restore-keys: mainline_tree.py reuses an existing tree as is.
+      - name: Cache the pinned mainline tree
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/socc-mainline
+          key: socc-mainline-${{ hashFiles('scripts/mainline_tree.py') }}
+
+      - name: Fetch the pinned mainline tree
+        run: python scripts/mainline_tree.py
+
+      - name: Show tool versions
+        run: |
+          python --version
+          git --version
+          clang --version
+          dtc --version
+
+      - name: Run tests
+        run: python -m pytest -ra
