@@ -5,6 +5,28 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- Rules for mistakes that `check` never looked for, on all vendors. Of about 3,000 injected
+  mistakes `check` now finds 77 %, before 39 %:
+  - REF-101: an entry of `clocks`, `resets`, `*-gpios` and so on has too few or too many cells.
+  - REF-102: an enabled device uses a disabled regulator, clock, reset, PHY, PWM, GPIO or the
+    like. An error where Linux asks for the resource in any case, else a warning.
+  - REF-103: `clock-names` and the like have more names than there are entries.
+  - REF-104: `pwm-fan`, `pwm-backlight`, `adc-keys` and the like name no PWM, channel or GPIO.
+  - GEN-403: a `status` that Linux does not know, such as `"enabled"`.
+  - THM-006: a CPU thermal zone without trips.
+- PIN-201 (one GPIO with two functions) runs for all vendors, not for Rockchip only.
+- `autofix` also corrects `status = "on"`, `"off"`, `"true"`, `"false"`, `"yes"` and `"no"`.
+
+### Fixed
+
+- PIN-201 no longer reports `wireless-wlan` next to `sdio-pwrseq` in Rockchip's kernel.
+
+---
+
 ## [1.8.0] — 2026-12-23
 
 `check`, `analyze memory` and `analyze irq` now cover 92 more SoCs, tested on 1,234
