@@ -55,6 +55,14 @@ class SoC:
         """True if *ref*, which leads nowhere here, may lead to a node of the full tree."""
         return self.is_partial or ref in self.missing_refs
 
+    def is_below_missing(self, node: IRNode) -> bool:
+        """True if *node* is in the block of a label that the source tree lacks, so that
+        properties of the nodes around it may be missing."""
+        top = node
+        while top.parent is not None:
+            top = top.parent
+        return f"&{top.name}" in self.missing_refs
+
     def resolve(self, ref: Union[str, int]) -> Optional[IRNode]:
         """Return the node a phandle cell points to, or None if it dangles.
 
@@ -121,8 +129,10 @@ class SoC:
         while i < len(cells):
             ref = cells[i]
             i += 1
-            if ref == 0:
-                continue  # <0> is an empty entry
+            if ref == 0 or ref is True:
+                # <0> is an empty entry; so is a property without a value, such as
+                # sensor0_avdd-supply in Allwinner's sun55iw3p1.dtsi
+                continue
             if isinstance(ref, int) and not self.phandles:
                 continue  # source DTS: references are labels, this is a stray cell
             if not isinstance(ref, int) and not str(ref).startswith("&"):

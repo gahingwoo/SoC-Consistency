@@ -151,7 +151,7 @@ class RegNameMismatchRule(BaseRule):
                 continue
             parent = node.parent
             if (parent is not None and "#address-cells" not in parent.properties
-                    and (model.is_partial or f"&{parent.name}" in model.missing_refs)):
+                    and (model.is_partial or model.is_below_missing(node))):
                 continue  # the cell sizes are in the base tree or in a missing .dtsi
             leftover = _incomplete_reg(node)
             if leftover:

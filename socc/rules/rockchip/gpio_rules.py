@@ -82,12 +82,21 @@ def _are_peer_hubs(model: SoC, paths: List[str]) -> bool:
     return peers == [paths[1]]
 
 
+def _pin_states(node) -> List[Any]:
+    """Values of pinctrl-0, pinctrl-1, ... that Linux can select, i.e. those with a name.
+
+    rk3568-boardcon-sbc-v4.dts (Rockchip's 6.12 kernel) sets pinctrl-0 of &spi2 and one
+    name; pinctrl-1 of the .dtsi stays, but nothing selects it.
+    """
+    names = _flatten(node.properties.get("pinctrl-names", []))
+    return [v for p, v in node.properties.items()
+            if p.startswith("pinctrl-") and p[8:].isdigit() and (not names or int(p[8:]) < len(names))]
+
+
 def _pads(model: SoC, node) -> set:
     """(bank, pin, function) of all pin groups that *node* selects."""
-    states = [v for p, v in node.properties.items()
-              if p.startswith("pinctrl-") and p[8:].isdigit()]
     pads = set()
-    for _, group, _ in model.phandle_args(states, None):
+    for _, group, _ in model.phandle_args(_pin_states(node), None):
         cells = _flatten(group.properties.get("rockchip,pins", [])) if group is not None else []
         pads.update(zip(cells[0::4], cells[1::4], cells[2::4]))
     return pads
@@ -274,8 +283,7 @@ class PIN203PadConflict(BaseRule):
                 # Nor for a part of another device: key-power in gpio-keys
                 # (rk3399-sapphire-excavator.dtsi of Rockchip's kernel).
                 continue
-            states = [v for p, v in node.properties.items()
-                      if p.startswith("pinctrl-") and p[8:].isdigit()]
+            states = _pin_states(node)
             if not states:
                 continue
             if (any(c.endswith("-pinctrl") for c in iter_compatibles(node))

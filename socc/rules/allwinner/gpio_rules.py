@@ -6,7 +6,9 @@ from typing import Iterator, List, Tuple
 from socc.model import SoC, IRNode, Violation
 
 from .._mainline import mainline_data
+from .._vendor_tree import is_vendor_tree
 from ..base import BaseRule, CheckContext, iter_compatibles
+from ..rockchip._supplies import voltage_limits_uv
 
 
 def bank_supplies(model: SoC) -> Iterator[Tuple[str, IRNode, int]]:
@@ -108,6 +110,9 @@ class AW202BankVoltageMismatch(BaseRule):
         for bank, regulator, limit in bank_supplies(model):
             if limit <= used["microvolt"]:
                 continue
+            low, _ = voltage_limits_uv(regulator)
+            if is_vendor_tree(model) and low is not None and low <= used["microvolt"]:
+                continue  # Allwinner's boards give the range of the PMIC, not of the rail
             violations.append(self._create_violation(
                 message=(
                     f"GPIO bank {bank} is supplied by {regulator.name!r} with up to "

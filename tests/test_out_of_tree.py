@@ -236,6 +236,12 @@ def test_pwm_whose_user_is_missing():
     assert "PIN-301" not in codes(check(body + missing, "allwinner,sun50i-h6", skip_missing=True))
 
 
+def test_everything_in_a_missing_block_may_lack_properties():
+    # mt7987a-glinet-gl-mt3600be.dts of OpenWrt
+    body = "&pcie0 { status = \"okay\"; pcie@0,0 { reg = <0 0 0 0 0>; wifi@0,0 { reg = <0 0 0 0 0>; }; }; };"
+    assert codes(check(body, "mediatek,mt7987a", skip_missing=True)) == ["SE-002"]
+
+
 def test_guest_of_a_hypervisor_has_no_pins_and_clocks():
     # imx8mm-evk-inmate.dts of NXP, for Jailhouse
     host = '/ { pci@bb800000 { compatible = "%s"; reg = <0xbb800000 0x100000>; }; };'
@@ -330,6 +336,24 @@ def test_vendor_tree_is_not_compared_with_mainline(body, soc, code):
     assert code not in found(vendor_blocks() + body, soc)
 
 
+def test_supply_property_without_a_value():
+    # sensor0_avdd-supply; in sun55iw3p1.dtsi: compiled, True was read as phandle 1
+    body = """/ { s { compatible = "a,s"; sensor0_avdd-supply; }; g: g { phandle = <1>; };
+        t { phandle = <2>; }; };"""
+    assert "AW-001" not in found(body, "allwinner,sun55i-a527")
+
+
+def test_ranges_and_queues_of_allwinner_boards():
+    # sun55i-t527-longanpi-4b.dtb and sun60i-a733-cubie-a7z.dtb in Armbian's packages
+    body = """/ { r: r { compatible = "regulator-fixed"; regulator-name = "dcdc4";
+        regulator-min-microvolt = <1000000>; regulator-max-microvolt = <3700000>; };
+    pio: pinctrl@2000000 { compatible = "allwinner,sun55i-a523-pinctrl"; reg = <0x2000000 0x800>; vcc-pd-supply = <&r>; };
+    m: m { compatible = "allwinner,iommu-v15-sun55iw3"; #iommu-cells = <1>; };
+    a@1000 { compatible = "a,a"; reg = <0x1000 1>; iommus = <&m 1>; }; b@2000 { compatible = "a,a"; reg = <0x2000 1>; iommus = <&m 1>; }; };"""
+    assert {"AW-202", "AW-301"} <= set(found(body, "allwinner,sun55i-a527"))
+    assert found(vendor_blocks("allwinner") + body, "allwinner,sun55i-a527") == []
+
+
 def test_vendor_tree_with_a_voltage_no_board_uses():
     body = ('/ { cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { device_type = "cpu"; reg = <0>; '
             'compatible = "arm,cortex-a35"; cpu-supply = <&v>; }; }; v: v { regulator-name = "vdd_arm"; '
@@ -368,6 +392,14 @@ def test_init_state_of_the_pin_controller_takes_no_pins():
       a { compatible = "a,a"; pinctrl-0 = <&g>; }; };"""
     assert "PIN-203" not in found(body % "init", "rockchip,rk3588")
     assert "PIN-203" in found(body % "default", "rockchip,rk3588")
+
+
+def test_pin_state_without_a_name_is_never_selected():
+    body = """/ { pinctrl { g: g { rockchip,pins = <1 9 0 &n>; }; h: h { rockchip,pins = <1 8 0 &n>; }; n: n { }; };
+      a { compatible = "a,a"; pinctrl-0 = <&g>; };
+      b { compatible = "a,b"; pinctrl-names = "default"%s; pinctrl-0 = <&h>; pinctrl-1 = <&g>; }; };"""
+    assert "PIN-203" not in found(body % "", "rockchip,rk3568")
+    assert "PIN-203" in found(body % ', "high_speed"', "rockchip,rk3568")
 
 
 # ── BUS-401 and IRQ-501: one block, several nodes ────────────────────────────
@@ -481,6 +513,8 @@ def test_name_that_nothing_defines():
     body = "/ { a: a { pinctrl-1 = <&no_pins>; }; b { clocks = <&a SCLK_X>, <&no_pins>; names = \"SCLK_Y\"; }; };"
     named = [f["message"] for f in check(body)["findings"] if f["code"] == "GEN-402"]
     assert named == ["Label &no_pins is not defined (used in /b).", "Macro SCLK_X is not defined (used in /b)."]
+    # text that looks like a reference, as in __overrides__ of bcm2710-rpi-2-b.dtb
+    assert "GEN-402" not in codes(check('/ { __overrides__ { bt = "", "&status"; }; };'))
     # an overlay and a snippet leave names to another file
     for source in ("/dts-v1/;\n/plugin/;\n" + body, body):
         assert "GEN-402" not in codes(check_source(source.encode(), "x.dts"))

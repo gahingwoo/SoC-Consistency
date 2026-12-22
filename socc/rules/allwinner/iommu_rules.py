@@ -19,6 +19,7 @@ AW-301  IOMMU master-ID collision
 from typing import Dict, List, Tuple
 
 from socc.model import SoC, Violation
+from .._vendor_tree import is_vendor_tree
 from ..base import BaseRule, CheckContext
 
 
@@ -63,7 +64,9 @@ class AW301IommuMasterIdCollision(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if not model.devices:
+        if not model.devices or is_vendor_tree(model):
+            # Allwinner's kernel has a node per queue of one master: 36 scaler nodes
+            # with <&mmu_aw 4 1> in sun50iw10p1.dtsi
             return violations
 
         # (controller, master_id) -> [device names]
@@ -85,17 +88,12 @@ class AW301IommuMasterIdCollision(BaseRule):
                         f"{len(devs)} devices: {', '.join(sorted(devs))}."
                     ),
                     impact=(
-                        "The colliding masters land in the same IOMMU "
-                        "translation context: they can access each other's DMA "
-                        "buffers and a page-table update for one corrupts the "
-                        "other.  The isolation the iommus binding promised is "
-                        "silently lost."
+                        "At most one of these masters has that ID.  The IOMMU does not "
+                        "translate the DMA of the others as Linux expects."
                     ),
                     suggestion=(
-                        "Assign a distinct master-ID cell to each device, e.g. "
-                        f"`iommus = <{ctrl} 0>;` and `iommus = <{ctrl} 1>;`.  "
-                        "Master IDs are defined by the SoC IOMMU wiring — see the "
-                        "vendor IOMMU binding for the correct per-engine values."
+                        "The IDs are wired in the SoC; take them from its mainline .dtsi "
+                        "or from the IOMMU chapter of the user manual."
                     ),
                     location=f"/{sorted(devs)[0]}",
                     affected_nodes=sorted(devs),

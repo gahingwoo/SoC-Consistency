@@ -224,7 +224,10 @@ def _pwm_consumer_selects_pad(model: SoC, controller) -> bool:
         if not any(p is not None and p.path == controller.path for _, p, _ in used):
             continue
         for _, group, _ in model.phandle_args(consumer.properties["pinctrl-0"], None):
-            if group is not None and str(group.properties.get("function", "")).startswith("pwm"):
+            # The function of an i.MX pad is a number in fsl,pins; pwm-fan of
+            # imx93-phyboard-nash-pwm-fan.dtso selects the pad of &tpm6 as fangrp
+            if group is not None and (str(group.properties.get("function", "")).startswith("pwm")
+                                      or "fsl,pins" in group.properties):
                 return True
     return False
 
@@ -345,8 +348,8 @@ class PIN301PhantomPinmux(BaseRule):
                     model, model.nodes.get(ir_node.path, ir_node)):
                 continue
 
-            # The bus this chip is on is a block of a label that the tree lacks
-            if ir_node.parent is not None and f"&{ir_node.parent.name}" in model.missing_refs:
+            # The bus this chip is on may be a block of a label that the tree lacks
+            if model.is_below_missing(ir_node):
                 continue
 
             # Check for pinctrl binding

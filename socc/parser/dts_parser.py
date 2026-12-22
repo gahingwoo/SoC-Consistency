@@ -349,6 +349,7 @@ class DTSParser:
         self.pos = 0
         self._missing = missing
         self._macros: Dict[str, int] = {}  # words left in <...> -> line
+        self._refs: Set[str] = set()  # references in property values; "&status" may be text
         self._detached: Dict[str, Dict[str, Any]] = {}  # missing label -> its blocks
         self.include_dirs = include_dirs
         self._root: Dict[str, Any] = {}
@@ -482,7 +483,7 @@ class DTSParser:
             for value in node["properties"].values():
                 for item in value if isinstance(value, list) else (value,):
                     for ref in item if isinstance(item, list) else (item,):
-                        if (isinstance(ref, str) and ref.startswith("&")
+                        if (isinstance(ref, str) and ref in self._refs
                                 and self._find_ref(ref) is None):
                             found.setdefault(ref, node["line"])
         return found
@@ -805,6 +806,7 @@ class DTSParser:
             elif kind is TokenType.PHANDLE:
                 self.pos += 1
                 values.append(token.value)
+                self._refs.add(token.value)
             elif kind is TokenType.BYTESTRING:
                 self.pos += 1
                 values.append(Cells(bytes.fromhex(token.value), 8))
@@ -854,6 +856,7 @@ class DTSParser:
                     raise DTSSyntaxError(f"{token.value} needs an array with 32-bit"
                                          f" elements (line {token.line})")
                 array.append(token.value)
+                self._refs.add(token.value)
                 self.pos += 1
             elif kind is TokenType.LABEL:
                 self.pos += 1
