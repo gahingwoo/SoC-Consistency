@@ -262,7 +262,7 @@ def generate_report(dts_file: str, output_format: str,
               type=click.Choice(["github", "gitlab", "both"]),
               default="github", show_default=True,
               help="Target CI platform.")
-@click.option("--soc", default="auto", show_default=True, metavar="SOC",
+@click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), default="auto", show_default=True, metavar="SOC",
               help="Default SoC for the workflow (auto = filename-based detection).")
 @click.option("--strict", "ci_strict", is_flag=True, default=False,
               help="Fail the CI job on warnings as well as errors (--strict mode).")
@@ -292,23 +292,29 @@ def generate_ci(platform: str, soc: str, ci_strict: bool,
     strict_flag = "--strict" if ci_strict else ""
     soc_flag = f"--soc {soc}" if soc != "auto" else ""
 
+    try:
+        github = render_github_actions_workflow(
+            dts_glob=dts_glob, soc_flag=soc_flag, strict_flag=strict_flag)
+        gitlab = render_gitlab_ci_job(
+            dts_glob=dts_glob, soc_flag=soc_flag, strict_flag=strict_flag)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--dts-glob")
+
     if platform in ("github", "both"):
         gh_dir = out_dir / ".github" / "workflows"
         gh_dir.mkdir(parents=True, exist_ok=True)
         gh_path = gh_dir / "socc-check.yml"
-        content = render_github_actions_workflow(
-            dts_glob=dts_glob, soc_flag=soc_flag, strict_flag=strict_flag,
-        )
-        gh_path.write_text(content, encoding="utf-8")
+        gh_path.write_text(github, encoding="utf-8")
         click.echo(f"GitHub Actions workflow written to: {gh_path}")
         click.echo("  Add to your repo:  git add .github/workflows/socc-check.yml")
 
     if platform in ("gitlab", "both"):
         gl_path = out_dir / ".gitlab-ci.yml"
-        content = render_gitlab_ci_job(
-            dts_glob=dts_glob, soc_flag=soc_flag, strict_flag=strict_flag,
-        )
-        gl_path.write_text(content, encoding="utf-8")
+        if gl_path.exists():
+            click.echo(f"Error: {gl_path} exists; add the job by hand:\n\n{gitlab}", err=True)
+            raise SystemExit(1)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        gl_path.write_text(gitlab, encoding="utf-8")
         click.echo(f"GitLab CI config written to: {gl_path}")
 
 
