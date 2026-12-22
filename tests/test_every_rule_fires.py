@@ -113,6 +113,7 @@ FAULTS = [
     ("THM-004", RK3588, "/ { thermal-zones { package-thermal { /delete-property/ thermal-sensors; }; }; };"),
     ("THM-005", RK3399, "/ { thermal-zones { t-thermal { thermal-sensors = <&tsadc 0>; trips { "
      + TRIP % ("t0", "passive", 80000) + TRIP % ("t1", "critical", 90000) + " }; }; }; };"),
+    ("THM-006", SDM845, "/ { thermal-zones { cpu0-thermal { /delete-node/ trips; }; }; };"),
     # ── Rockchip ──
     ("BND-001", RK3588, "/ { k { reset-gpios = <&gpio1 35 0>; }; };"),
     ("BND-002", RK3588, "&uart2 { dmas = <&dmac0 77>, <&dmac0 9>; };"),

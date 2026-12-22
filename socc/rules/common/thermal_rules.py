@@ -9,6 +9,7 @@ THM-001  Trip of an on-die sensor above what mainline uses, or at Tj_MAX
 THM-002  On-die thermal zone has no critical trip point (no last resort shutdown)
 THM-003  Passive zone is not polled and its sensor has no interrupt
 THM-005  On-die zone has a passive trip but nothing to cool with
+THM-006  CPU zone has no trips at all
 """
 
 from __future__ import annotations
@@ -501,6 +502,38 @@ class THM005MissingCoolingDevice(BaseRule):
 # ── Registration ──────────────────────────────────────────────────────────────
 
 
+class THM006CpuZoneWithoutTrips(BaseRule):
+    """THM-006: a CPU zone has no trips, though other zones have a critical one.
+
+    thermal_of_trips_init() in drivers/thermal/thermal_of.c takes a zone without trips as it
+    is; Linux then reads its temperature and does nothing about it.  THM-002 looks at zones
+    with trips only.
+
+    Only told from the tree itself: sun50i-a100.dtsi and tegra264.dtsi have no trips in any
+    zone, and other zones than those of a CPU often got theirs later (gpu0-thermal of
+    sun50i-a64.dtsi has none in v6.1).
+    """
+
+    code = "THM-006"
+    name = "CPU Thermal Zone Without Trips"
+    description = "The thermal zone of a CPU has no trips, so Linux does not react to its temperature."
+    severity = "error"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        data = mainline_data(context.soc_name)
+        if model.is_partial or not _another_zone_protects(model, data, "critical"):
+            return []
+        return [self._create_violation(
+            message=f"Thermal zone '{name}' has no trips, but other zones of the SoC have critical ones.",
+            impact="Linux neither slows this CPU down nor shuts the board down when it gets too hot.",
+            suggestion="Restore the trips of the SoC .dtsi, or add them as in the other zones.",
+            location=f"/thermal-zones/{name}",
+            affected_nodes=[name],
+        ) for name, zone in model.thermal_zones.items()
+            if not zone.trips and zone.has_sensor
+            and _is_unprotected_cpu(model, name) and sensor_is_on_die(model, name, data)]
+
+
 def register_thermal_rules(registry, soc_name: str = "common") -> None:
     """Register all THM rules into *registry*."""
     registry.register(THM001CriticalTripOverTjMax(), soc_name)
@@ -508,6 +541,7 @@ def register_thermal_rules(registry, soc_name: str = "common") -> None:
     registry.register(THM003PassiveZeroPollingDelay(), soc_name)
     registry.register(THM004MissingThermalSensor(), soc_name)
     registry.register(THM005MissingCoolingDevice(), soc_name)
+    registry.register(THM006CpuZoneWithoutTrips(), soc_name)
 
 
 __all__ = [
@@ -516,6 +550,7 @@ __all__ = [
     "THM003PassiveZeroPollingDelay",
     "THM004MissingThermalSensor",
     "THM005MissingCoolingDevice",
+    "THM006CpuZoneWithoutTrips",
     "register_thermal_rules",
     "_TJ_MAX_MC",
     "_tj_max",

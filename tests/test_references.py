@@ -1,4 +1,4 @@
-"""REF-101, REF-102, REF-103, REF-104 and GEN-403: faults that a board author makes, and
+"""REF-101, REF-102, REF-103, REF-104, GEN-403 and THM-006: faults that a board author makes, and
 the valid forms next to them, which must stay silent.
 
 Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang or gcc.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.api import check_source  # noqa: E402
 
-NEW = {"REF-101", "REF-102", "REF-103", "REF-104", "GEN-403"}
+NEW = {"REF-101", "REF-102", "REF-103", "REF-104", "GEN-403", "THM-006"}
 EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
@@ -239,6 +239,20 @@ def test_unknown_status(value, severity):
 @pytest.mark.parametrize("value", ["okay", "ok", "disabled", "reserved", "fail", "fail-needs-probe"])
 def test_known_status(value):
     assert codes(tree(DEVICE % f'status = "{value}";')) == []
+
+
+# ── THM-006 ──────────────────────────────────────────────────────────────────
+
+def test_cpu_zone_without_trips():
+    text = board("sdm845-db845c.dts")
+    fault = "\n/ { thermal-zones { cpu0-thermal { /delete-node/ trips; }; }; };\n"
+    assert codes(text + fault) == ["THM-006"]
+    assert codes(text + fault.replace("cpu0", "aoss0")) == []  # no CPU
+
+
+def test_soc_without_any_trips():
+    """sun50i-a100.dtsi has none in any zone, and says nothing about the board."""
+    assert codes(board("sun50i-a133-liontron-h-a133l.dts")) == []
 
 
 # ── all of them ──────────────────────────────────────────────────────────────

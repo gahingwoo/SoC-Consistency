@@ -137,6 +137,7 @@ report begins with SE-002, which lists them.
 | DMA-001    | W   | IOMMU      | Device not attached to the IOMMU, unlike on mainline      |
 | DMA-002    | E   | IOMMU      | <a id="dma-002"></a>`iommus` refers to an IOMMU that does not exist           |
 | THM-005    | W   | Thermal    | On-die zone has a passive trip but no cooling device      |
+| THM-006    | E   | Thermal    | CPU zone without trips, unlike other zones of the SoC     |
 | SE-002     | W   | Suppression | <a id="se-002"></a>`--skip-missing`: labels and files that the tree lacks, so the check is incomplete |
 | SE-001     | I   | Suppression | <a id="se-001"></a>A `socc-expect` comment names a finding that did not occur |
 
@@ -544,6 +545,17 @@ Not reported: zones of a PMIC or a board thermistor, where the trip only notifie
 and trips that the SoC dtsi itself leaves without a cooling device
 (`zones_without_cooling` in the data file), such as those of H616 and QCS9100.  A trip
 added by the board, or a zone that lost the `cooling-maps` of the dtsi, is reported.
+
+---
+
+#### <a id="thm-006"></a>THM-006 — CPU zone without trips
+
+**Severity**: error | **Applies to**: all SoCs
+
+The zone of a CPU has a sensor but no trips, so Linux reads the temperature and does nothing
+about it (`thermal_of_trips_init()` in `drivers/thermal/thermal_of.c`).  Reported only if
+another on-die zone of the tree has a critical trip and no other zone covers the same CPU;
+`sun50i-a100.dtsi` and `tegra264.dtsi` have no trips at all.
 
 ---
 
