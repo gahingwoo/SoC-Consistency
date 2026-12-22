@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Tuple
 
 from socc.bounds import check_bounds
 from socc.model import SoC
+from socc.rules._vendor_tree import is_vendor_tree
 from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
 
 
@@ -55,6 +56,10 @@ def _gpio_claims(model: SoC, device) -> List[Tuple[str, int, str]]:
     for prop, value in device.properties.items():
         if prop not in ("gpio", "gpios") and not prop.endswith(("-gpio", "-gpios")):
             continue
+        if prop == "rockchip,power-ctrl-gpios":
+            # rk3399-box.dtsi of Rockchip's kernel names the pins of its regulators for the
+            # firmware, which drives them in suspend; Linux does not request them
+            continue
         for ref, target, args in model.phandle_args(value, "#gpio-cells"):
             if target is not None and args:
                 claims.append((target.path, args[0], f"{model.ref_name(ref, target)}_{args[0]}"))
@@ -75,6 +80,38 @@ def _are_peer_hubs(model: SoC, paths: List[str]) -> bool:
     peers = [t.path for _, t, _ in model.phandle_args(
         model.nodes[paths[0]].properties.get("peer-hub", []), None) if t is not None]
     return peers == [paths[1]]
+
+
+def _pads(model: SoC, node) -> set:
+    """(bank, pin, function) of all pin groups that *node* selects."""
+    states = [v for p, v in node.properties.items()
+              if p.startswith("pinctrl-") and p[8:].isdigit()]
+    pads = set()
+    for _, group, _ in model.phandle_args(states, None):
+        cells = _flatten(group.properties.get("rockchip,pins", [])) if group is not None else []
+        pads.update(zip(cells[0::4], cells[1::4], cells[2::4]))
+    return pads
+
+
+def _are_second_source(model: SoC, paths: List[str]) -> bool:
+    """True for parts of a vendor's reference board of which one is fitted.
+
+    rk3576-evb1-v10.dtsi of Rockchip's kernel enables the touch controllers gt1x@14
+    and hynitron@5a with the same interrupt and reset line, and up to six cameras on
+    one connector.  The driver of a missing chip fails and gives its pins back.
+    Such parts are on one bus and share at least two signals; a single
+    shared pin is more likely a mistake.  Mainline describes what is fitted.
+    """
+    if not is_vendor_tree(model):
+        return False
+    nodes = [model.nodes[p] for p in paths]
+    bus = nodes[0].parent
+    if (bus is None or bus.properties.get("#size-cells") not in (0, [0])
+            or any(n.parent is not bus for n in nodes)):
+        return False
+    signals = [{claim[:2] for claim in _gpio_claims(model, n)}
+               | {pad for pad in _pads(model, n) if pad[2] != 0} for n in nodes]
+    return all(len(a & b) >= 2 for i, a in enumerate(signals) for b in signals[i + 1:])
 
 
 class PIN201DuplicateDefinition(BaseRule):
@@ -102,14 +139,18 @@ class PIN201DuplicateDefinition(BaseRule):
         # report pins claimed by multiple devices
         for pin_name, devices in pin_definitions.values():
             if model.nodes and (all(_is_regulator(model.nodes[d]) for d in devices)
-                                or _are_peer_hubs(model, devices)):
+                                or _are_peer_hubs(model, devices)
+                                or len(devices) > 1 and _are_second_source(model, devices)):
                 continue
             if len(devices) > 1:
                 violations.append(
                     self._create_violation(
                         message=f"GPIO pin {pin_name!r} is claimed by multiple devices: {', '.join(devices)}.",
-                        impact="Hardware conflict; multiple drivers may short-circuit or corrupt logic.",
-                        suggestion="Reassign GPIO pins so each device has a unique pin.",
+                        impact="Linux gives a GPIO to one device; the request of the other fails with -EBUSY.",
+                        suggestion=(
+                            "Correct the GPIO of the device that is not wired to it, or disable "
+                            "the one that is not fitted."
+                        ),
                         location=f"/gpio/{pin_name}",
                         affected_nodes=[pin_name] + devices,
                     )
@@ -229,6 +270,10 @@ class PIN203PadConflict(BaseRule):
                 # Linux creates no device for a fixed-clock, so its pinctrl
                 # state is never applied (rk356x-base.dtsi: xin32k).
                 continue
+            if "compatible" not in node.properties and "reg" not in node.properties:
+                # Nor for a part of another device: key-power in gpio-keys
+                # (rk3399-sapphire-excavator.dtsi of Rockchip's kernel).
+                continue
             states = [v for p, v in node.properties.items()
                       if p.startswith("pinctrl-") and p[8:].isdigit()]
             if not states:
@@ -254,7 +299,7 @@ class PIN203PadConflict(BaseRule):
                 others.update({p: g for p, g in claims.items() if p not in others})
 
         for (bank, pin), claims in owners.items():
-            if len(claims) < 2:
+            if len(claims) < 2 or _are_second_source(model, list(claims)):
                 continue
             pad = _pad_name(bank, pin)
             users = ", ".join(f"{path} (group {group})" for path, group in claims.items())

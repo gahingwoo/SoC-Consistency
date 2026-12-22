@@ -127,7 +127,9 @@ class ML203AOPinctrlCrossing(BaseRule):
     In a device tree: a device on the AO bus that takes its pins from
     periphs-pinctrl.  Its UARTs, IR receiver, I2C and PWM have pins of
     aobus-pinctrl on all mainline boards; cec@100 has cec_ao_a_h_pins of the other
-    one (meson-g12-common.dtsi) and is left out.
+    one (meson-g12-common.dtsi) and is left out.  Some pads of the other domain carry
+    AO signals too: uart_ao_b_z_pins of periphs-pinctrl in meson-axg.dtsi has the
+    function "uart_ao_b_z" (meson-axg-amper-gateway-am-gz80x.dts of Armbian).
     """
 
     code = "ML-203"
@@ -176,6 +178,8 @@ class ML203AOPinctrlCrossing(BaseRule):
                 owner = group.parent if group is not None else None
                 if owner is None or not any(
                         c.endswith("-periphs-pinctrl") for c in iter_compatibles(owner)):
+                    continue
+                if any("_ao_" in str(mux.properties.get("function", "")) for mux in group.children):
                     continue
                 violations.append(self._create_violation(
                     message=(
