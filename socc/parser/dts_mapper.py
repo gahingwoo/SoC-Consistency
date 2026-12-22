@@ -184,6 +184,7 @@ class DTSMapper:
                 name=zone_name,
                 polling_delay=_get_int_prop(props, "polling-delay", 1_000),
                 polling_delay_passive=_get_int_prop(props, "polling-delay-passive", 250),
+                has_sensor="thermal-sensors" in props,
             )
             # scan children for trips{} and cooling-maps{}
             for child in zone_node.get("children", []):
@@ -255,7 +256,7 @@ class DTSMapper:
         """
         self._regulator_nodes: List[tuple] = []  # (reg_name, dts_node)
 
-        def traverse(node: Dict[str, Any]) -> None:
+        def traverse(node: Dict[str, Any], path: str = "") -> None:
             node_type = node.get("type")
             if node_type not in ("node", "root"):
                 return
@@ -263,26 +264,25 @@ class DTSMapper:
             node_name = node.get("name", "")
             props = node.get("properties", {})
             
-            # Detect regulator nodes by name patterns or regulator-* properties
-            is_regulator = (
-                "regulator" in node_name.lower() or
-                "vdd" in node_name.lower() or
-                "ldo" in node_name.lower() or
-                "buck" in node_name.lower() or
-                "dcdc" in node_name.lower() or
-                "pmic" in node_name.lower() or
-                any(k.startswith("regulator-") for k in props.keys())
+            # A regulator declares regulator-* properties or a regulator-*
+            # binding.  Names prove nothing: `pmic@0`, its `regulators`
+            # container and the `pmic-pins` pinctrl group are not rails.
+            compatible = props.get("compatible", [])
+            is_regulator = any(k.startswith("regulator-") for k in props) or any(
+                str(c).startswith("regulator-")
+                for c in (compatible if isinstance(compatible, list) else [compatible])
             )
             # regulator-state-* sub-nodes describe operating modes, not devices
             if node_name.lower().startswith("regulator-state"):
                 is_regulator = False
-            
+
             if is_regulator and node_type == "node":  # skip root
-                self._extract_regulator(node)
+                self._extract_regulator(node, f"{path}/{node_name}")
             
             # recurse
+            child_path = path if node_name in ("", "/") else f"{path}/{node_name}"
             for child in node.get("children", []):
-                traverse(child)
+                traverse(child, child_path)
 
         traverse(self.dts_tree)
         self._link_regulator_parents()
@@ -307,7 +307,7 @@ class DTSMapper:
                 self.power_tree.nodes[reg_name].parent = parent_name
                 self.power_tree.add_edge(parent_name, reg_name)
 
-    def _extract_regulator(self, node: Dict[str, Any]) -> None:
+    def _extract_regulator(self, node: Dict[str, Any], path: str) -> None:
         """Extract a single regulator from a DTS node."""
         node_name = node.get("name", "regulator")
         props = node.get("properties", {})
@@ -333,6 +333,7 @@ class DTSMapper:
         
         reg = Regulator(
             name=actual_name,
+            path=path,
             type=reg_type,
             voltage_min=voltage_min,
             voltage_max=voltage_max,
@@ -358,9 +359,10 @@ class DTSMapper:
             node_name = node.get("name", "")
             props = node.get("properties", {})
 
-            # detect clock providers by node name OR by #clock-cells property
-            if (any(x in node_name.lower() for x in ["clock", "pll", "osc", "xtal"])
-                    or "#clock-cells" in props):
+            # A provider has #clock-cells, or at least a clock-frequency under a
+            # clock-like name; pinctrl groups such as `aupll-clk` have neither.
+            if "#clock-cells" in props or ("clock-frequency" in props and any(
+                    x in node_name.lower() for x in ["clock", "pll", "osc", "xtal"])):
                 self._extract_clock_provider(node)
 
             # recurse

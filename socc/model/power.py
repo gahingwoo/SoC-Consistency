@@ -20,6 +20,7 @@ class Regulator:
     ramp_delay_us: int = 0  # regulator-ramp-delay from DTS (µs)
     max_current_ma: int = 0  # max output current from YAML spec (mA); 0 = unspecified
     sequence_order: int = 999  # lower = powered on earlier (derived from tree depth)
+    path: str = ""  # device tree path; empty for hand-built models
 
 
 class PowerTree:

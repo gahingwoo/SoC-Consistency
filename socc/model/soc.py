@@ -1,7 +1,7 @@
 """SoC top-level model."""
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple, Union
 
 from .base import IRNode
 from .clock import ClockTree
@@ -47,6 +47,36 @@ class SoC:
         else:
             path = self.labels.get(ref.lstrip("&"))
         return self.nodes.get(path) if path else None
+
+    def interrupt_parent(self, node: IRNode) -> Optional[IRNode]:
+        """Find the interrupt controller of *node* as the DT specification does."""
+        current: Optional[IRNode] = node
+        while current is not None:
+            if "interrupt-parent" in current.properties:
+                return next((target for _, target, _ in self.phandle_args(
+                    current.properties["interrupt-parent"], None)), None)
+            current = current.parent
+            if current is not None and "#interrupt-cells" in current.properties:
+                return current
+        return None
+
+    def referenced_paths(self) -> Set[str]:
+        """Paths of all nodes that some property refers to by label or path."""
+        paths = set()
+        for node in self.nodes.values():
+            for value in node.properties.values():
+                for cell in _flatten(value):
+                    if isinstance(cell, str) and cell.startswith("&"):
+                        target = self.resolve(cell)
+                        if target is not None:
+                            paths.add(target.path)
+        return paths
+
+    def is_built_on(self, vendor: str) -> bool:
+        """True if the root ``compatible`` names a SoC of *vendor*."""
+        root = self.nodes.get("/")
+        compatible = _flatten(root.properties.get("compatible", [])) if root else []
+        return any(str(c).startswith(f"{vendor},") for c in compatible)
 
     @staticmethod
     def ref_name(ref: Union[str, int], target: Optional[IRNode]) -> str:
