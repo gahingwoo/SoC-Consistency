@@ -291,10 +291,9 @@ socc analyze COMMAND [OPTIONS] DTS_FILE
 | `socc analyze irq` | `socc check-irq` | IRQ collision and reserved-PPI checker |
 | `socc analyze gc` | `socc gc` | Lists disabled nodes that nothing in use refers to |
 
-These, and the `audit`, `generate`, `sim`, `viz` and `socdef` commands that read a board, take
-a `.dtb` or preprocessed source.  For source with `#include` add `--preprocess` and
-`--include`, as for `socc check`.  Only `audit matrix`, `audit overlay` and `sim trace` do
-not have these options.
+All commands that read a board take a `.dtb` or preprocessed source.  For source with
+`#include` add `--preprocess` and `--include`, as for `socc check`; only `audit matrix`,
+`audit overlay` and `sim trace` do not have these options.
 
 #### socc analyze gc
 
