@@ -4,7 +4,40 @@ from typing import List
 
 from socc.model import SoC, Violation
 
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
+
+
+# Clocks described entirely by the device tree (rk3588-base.dtsi and rk3576.dtsi
+# have fixed clocks; boards such as rk3588-rock-5b-5bp-5t.dtsi add
+# "pcie_refclk_gen" as "gated-fixed-clock").  Their parent is their `clocks`.
+_DERIVED_CLOCKS = {"fixed-factor-clock", "gpio-gate-clock", "gpio-mux-clock",
+                   "gated-fixed-clock", "pwm-clock"}
+
+
+def _derived_clock_cycles(model: SoC) -> List[List[str]]:
+    """Find loops among clocks that are derived from each other in the DTS."""
+    parents = {}
+    for node in model.nodes.values():
+        if _DERIVED_CLOCKS.intersection(iter_compatibles(node)):
+            parents[node.path] = [
+                target.path for _, target, _ in model.phandle_args(
+                    node.properties.get("clocks", []), "#clock-cells")
+                if target is not None
+            ]
+    cycles: List[List[str]] = []
+    done = set()
+
+    def visit(path: str, trail: List[str]) -> None:
+        if path in trail:
+            cycles.append([model.nodes[p].name for p in trail[trail.index(path):] + [path]])
+        elif path in parents and path not in done:
+            for parent in parents[path]:
+                visit(parent, trail + [path])
+            done.add(path)
+
+    for path in parents:
+        visit(path, [])
+    return cycles
 
 
 class CK101ClockTreeCycleDetected(BaseRule):
@@ -19,7 +52,7 @@ class CK101ClockTreeCycleDetected(BaseRule):
         """Check for cycles in the clock tree."""
         violations: List[Violation] = []
 
-        cycles = model.clock_tree.detect_cycles()
+        cycles = model.clock_tree.detect_cycles() + _derived_clock_cycles(model)
         for cycle in cycles:
             violations.append(
                 self._create_violation(
@@ -74,6 +107,11 @@ class CK102ClockProviderNotFound(BaseRule):
         return violations
 
 
+def _provider_node(model: SoC, name: str):
+    node = model.resolve(f"&{name}")
+    return node or next((n for n in model.nodes.values() if n.name == name), None)
+
+
 class CK104ClockProviderOrphaned(BaseRule):
     """CK-104: Clock Provider Orphaned"""
 
@@ -87,7 +125,20 @@ class CK104ClockProviderOrphaned(BaseRule):
         violations: List[Violation] = []
 
         orphaned = model.clock_tree.get_all_orphaned_providers()
+        referenced = model.referenced_paths()
         for provider_name in orphaned:
+            node = _provider_node(model, provider_name)
+            if node is not None and (
+                node.path in referenced
+                or "phandle" in node.properties
+                # Linux looks these up by name: xin24m, xin32k and spll in
+                # rk3588-base.dtsi feed the CRU without a phandle.
+                or "clock-output-names" in node.properties
+                # A device that happens to have a clock output, e.g. the
+                # hym8563 RTC of rk3588-rock-5b-5bp-5t.dtsi.
+                or "reg" in node.properties
+            ):
+                continue
             violations.append(
                 self._create_violation(
                     message=f"Clock provider {provider_name!r} is not used by any device.",
@@ -185,8 +236,23 @@ class CK105DividerInvalid(BaseRule):
         """
         violations: List[Violation] = []
         
-        # Demonstration rule; real implementation would parse dividers from DTS.
-        
+        # fixed-factor-clock: output = parent * clock-mult / clock-div
+        for node in model.nodes.values():
+            if "fixed-factor-clock" not in iter_compatibles(node):
+                continue
+            for prop in ("clock-div", "clock-mult"):
+                value = node.properties.get(prop)
+                value = value[0] if isinstance(value, list) and value else value
+                if type(value) is int and value > 0:
+                    continue
+                violations.append(self._create_violation(
+                    message=f"Clock {node.name!r} has {prop} = {value}; it must be a positive integer.",
+                    impact="The output rate is undefined; the clock is not registered.",
+                    suggestion=f"Set {prop} to the factor used by the hardware.",
+                    location=node.path,
+                    affected_nodes=[node.name],
+                ))
+
         constraints = context.metadata.get("constraints", {})
         if "clock_dividers" in constraints:
             divider_spec = constraints["clock_dividers"]
@@ -319,6 +385,8 @@ class CK107AssignedClockRatesMissing(BaseRule):
         )
 
         for dev_name, dev_node in model.devices.items():
+            if not model.is_enabled(dev_node):
+                continue
             compat = dev_node.properties.get("compatible", "")
             if isinstance(compat, (list, tuple)):
                 compat_str = " ".join(str(c) for c in compat).lower()
@@ -338,6 +406,8 @@ class CK107AssignedClockRatesMissing(BaseRule):
                 "syscon" in compat_str
                 or "-connector" in compat_str
                 or compat_str.split(",")[-1].strip().endswith("-phy")
+                or "pwrseq" in compat_str
+                or (model.nodes and "reg" not in dev_node.properties)  # panel, no SoC block
             ):
                 continue
 
@@ -345,7 +415,9 @@ class CK107AssignedClockRatesMissing(BaseRule):
             has_assigned_clocks = dev_node.has_property("assigned-clocks")
             has_assigned_rates = dev_node.has_property("assigned-clock-rates")
 
-            if has_assigned_clocks and not has_assigned_rates:
+            # assigned-clock-parents alone selects the source and inherits its rate
+            if (has_assigned_clocks and not has_assigned_rates
+                    and not dev_node.has_property("assigned-clock-parents")):
                 violations.append(self._create_violation(
                     message=(
                         f"Device '{dev_name}' declares 'assigned-clocks' "
@@ -366,8 +438,11 @@ class CK107AssignedClockRatesMissing(BaseRule):
                     location=f"/{dev_name}",
                     affected_nodes=[dev_name],
                 ))
-            elif not has_assigned_clocks and not has_assigned_rates:
-                # No clock assignment at all for a rate-critical device
+            elif (not has_assigned_clocks and not has_assigned_rates
+                    and not dev_node.has_property("clocks")):
+                # Only suspicious if the device has no clock at all: with
+                # `clocks`, its driver sets the rate (rk3588-base.dtsi has no
+                # assigned-clock-rates on hdmi, dsi, pcie or usb).
                 violations.append(self._create_violation(
                     message=(
                         f"Rate-critical device '{dev_name}' has neither "
