@@ -161,7 +161,7 @@ def _values_equal(soc_a: SoC, a: List[Atom], soc_b: SoC, b: List[Atom]) -> bool:
     if any(isinstance(v, Ref) for v in a + b) or (
             len(a) == len(b) and all(type(v) is int for v in a + b)):
         return False
-    a, b = ([] if v == [True] else v for v in (a, b))
+    a, b = ([] if v and v[0] is True else v for v in (a, b))  # `prop;`; 1 == True
     return not set(_encodings(a)).isdisjoint(_encodings(b))
 
 
