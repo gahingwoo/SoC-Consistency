@@ -86,3 +86,15 @@ def voltage_limits_uv(regulator: IRNode) -> Tuple[Optional[int], Optional[int]]:
             value = value[0] if value else None
         values.append(value if isinstance(value, int) and not isinstance(value, bool) else None)
     return values[0], values[1]
+
+
+def supply_consumers(model: SoC) -> Dict[str, int]:
+    """Number of nodes supplied by each regulator, keyed by regulator path."""
+    users: Dict[str, set] = {}
+    for node in model.nodes.values():
+        for prop, value in node.properties.items():
+            if prop.endswith("-supply"):
+                for _, regulator, _ in model.phandle_args(value, None):
+                    if regulator is not None:
+                        users.setdefault(regulator.path, set()).add(node.path)
+    return {path: len(nodes) for path, nodes in users.items()}

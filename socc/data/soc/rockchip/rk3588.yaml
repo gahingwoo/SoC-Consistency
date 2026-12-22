@@ -1,3 +1,5 @@
+# Only the GENERATED block comes from mainline Linux. Everything else in this file
+# (voltages, PMIC channels, package pins, ...) is unverified and not used by `socc check`.
 # Rockchip RK3588 SoC 约束定义
 # 本文件定义了 RK3588 的电源、时钟、引脚等约束条件
 
@@ -67,6 +69,9 @@ supply_ranges:
   - {block: npu, property: domain-supply, min_uv: 550000, max_uv: 950000, boards: 24}
   - {block: npu, property: npu-supply, min_uv: 550000, max_uv: 950000, boards: 26}
   - {block: npu, property: sram-supply, min_uv: 550000, max_uv: 950000, boards: 26}
+
+# Most nodes supplied by one regulator on any of these boards
+max_supply_consumers: 12
 # END GENERATED
 
 clock_specifications:

@@ -1,3 +1,5 @@
+# Only the GENERATED block comes from mainline Linux. Everything else in this file
+# (voltages, PMIC channels, package pins, ...) is unverified and not used by `socc check`.
 # Rockchip RK3576 SoC constraint definitions
 # CPU: 4x Cortex-A72 (up to 2.2 GHz) + 4x Cortex-A53 (up to 1.8 GHz)
 # GPU: Mali-G52 MC3 (up to 850 MHz)
@@ -79,6 +81,9 @@ supply_ranges:
   - {block: cortex-a53, property: cpu-supply, min_uv: 550000, max_uv: 950000, boards: 13}
   - {block: cortex-a72, property: cpu-supply, min_uv: 550000, max_uv: 950000, boards: 13}
   - {block: gpu, property: mali-supply, min_uv: 550000, max_uv: 900000, boards: 12}
+
+# Most nodes supplied by one regulator on any of these boards
+max_supply_consumers: 10
 # END GENERATED
 
 clock_specifications:
