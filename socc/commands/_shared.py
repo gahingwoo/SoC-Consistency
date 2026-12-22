@@ -174,9 +174,9 @@ def auto_detect_soc(filename: str) -> str:
         return "sun50i-h616"
     if "sun50i-h64" in fn:  # sun50i-h64-remix-mini-pc.dts includes sun50i-a64.dtsi
         return "sun50i-a64"
-    if "sun50i-h6" in fn or "h6-" in fn or "-h6." in fn:
+    if "sun50i-h6" in fn or _word("h6(?![a-z0-9])", fn):
         return "sun50i-h6"
-    if "sun50i-a64" in fn or "a64" in fn:
+    if _word("a64(?![a-z0-9])", fn):  # not in k3-am642-tqma64xxl-mbax4xxl.dts (TI)
         return "sun50i-a64"
     # H5 and H2+ first: sun50i-h5-libretech-all-h3-cc.dts, sun8i-h2-plus-libretech-all-h3-cc.dts
     if "sun50i-h5" in fn or _word("h5-", fn):
@@ -230,7 +230,7 @@ def auto_detect_soc(filename: str) -> str:
         return "meson-g12b"
     if "g12a" in fn or "s905x2" in fn or "s905d2" in fn:
         return "meson-g12a"
-    if "sm1" in fn or "s905x3" in fn or "s905d3" in fn or "odroid-c4" in fn:
+    if _word("sm1(?![a-z0-9])", fn) or "s905x3" in fn or "s905d3" in fn or "odroid-c4" in fn:
         return "meson-sm1"
     if "axg" in fn or "a113d" in fn or "a113x" in fn:
         return "meson-axg"
