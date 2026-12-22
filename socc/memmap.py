@@ -184,6 +184,41 @@ def _is_outside_ranges(bus: IRNode, space: int, address: int) -> bool:
     return False
 
 
+def _is_no_cpu_address(soc: SoC, node: IRNode, index: int, address: int) -> bool:
+    """True for a window that Linux never maps, so that no ``ranges`` has to cover it."""
+    compatibles = iter_compatibles(node)
+    if "ti,sci-intr" in compatibles and "ti,sci" in node.properties:
+        # The registers of the TI interrupt router belong to the firmware (binding
+        # interrupt-controller/ti,sci-intr.yaml), and drivers/irqchip/irq-ti-sci-intr.c maps
+        # none.  interrupt-controller@a00000 is in the ranges of no K3 .dtsi.
+        return True
+    if not index or "msi-controller" not in node.properties:
+        return False
+    # The PCI address that devices write their MSIs to (binding
+    # interrupt-controller/brcm,bcm2712-msix.yaml): 0xfffffff000 of
+    # msi-controller@1000131000 in bcm2712.dtsi, which is a PCI address in the dma-ranges
+    # of the host bridge that has it as msi-parent.
+    return any(
+        start <= address < start + size
+        for bridge in soc.nodes.values()
+        if bridge.properties.get("device_type") == "pci"
+        and any(target is node for _, target, _ in soc.phandle_args(
+            bridge.properties.get("msi-parent", []), "#msi-cells"))
+        for _, start, size in _child_windows(bridge, "dma-ranges"))
+
+
+def _child_windows(bus: IRNode, name: str) -> List[Tuple[int, int, int]]:
+    """``(space, address, size)`` on *bus* for each entry of its ``ranges`` or ``dma-ranges``."""
+    cells = _flatten(bus.properties.get(name, []))
+    n_child = _cell_count(bus, "#address-cells", 2)
+    n_parent = _cell_count(bus.parent, "#address-cells", 2)
+    step = n_child + n_parent + _cell_count(bus, "#size-cells", 1)
+    if len(cells) % step or not all(type(cell) is int for cell in cells):
+        return []
+    return [_split_address(cells[i:i + n_child]) + (_number(cells[i + n_child + n_parent:i + step]),)
+            for i in range(0, len(cells), step)]
+
+
 def build_regions(soc: SoC) -> List[MemRegion]:
     """Windows of all enabled nodes, at CPU addresses."""
     return _scan(soc).regions
@@ -204,7 +239,8 @@ def _scan(soc: SoC) -> MemMapReport:
             region = _translate(node.parent, *entry)
             if region is None:
                 space, address, size = entry
-                if enabled and _is_outside_ranges(node.parent, space, address):
+                if (enabled and _is_outside_ranges(node.parent, space, address)
+                        and not _is_no_cpu_address(soc, node, index, address)):
                     report.issues.append(_outside_issue(node, index, address, size))
                 else:
                     report.unmapped += 1
@@ -407,6 +443,25 @@ def _names_window(window: MemRegion, block: MemRegion) -> bool:
     return block.node_name.partition("@")[0] in _reg_name(window).split("_")
 
 
+def _is_flash_window(r: MemRegion) -> bool:
+    """An extra window that maps a memory behind the controller, as large as a bus lets through.
+
+    The 4 GiB at 0x500000000 of spi@fc40000 (k3-am62-main.dtsi) are an entry of their own in
+    the ranges of bus@f0000 (k3-am62.dtsi, "FSS0 DAT3").  An address decoder has its
+    window at a multiple of its size, which a typing error in the size hardly keeps.
+    """
+    if not r.index or r.base % r.size:
+        return False
+    space, address, size = _bus_regions(r.node)[r.index]
+    bus = r.node.parent
+    while bus.parent is not None:
+        if isinstance(bus.properties.get("ranges"), list):
+            return any(entry == space and start <= address and address + size <= start + length
+                       for entry, start, length in _child_windows(bus, "ranges"))
+        bus = bus.parent
+    return False
+
+
 # ── Sweep-line overlap detection ──────────────────────────────────────────────
 
 def detect_overlaps(soc: SoC, regions: List[MemRegion]) -> List[MemIssue]:
@@ -556,7 +611,7 @@ def detect_single_node_problems(regions: List[MemRegion]) -> List[MemIssue]:
                     "A driver cannot ioremap this window; it can only use the address."
                 ),
             ))
-        elif r.size > _MAX_PLAUSIBLE_SIZE and not _is_reserved(r):
+        elif r.size > _MAX_PLAUSIBLE_SIZE and not _is_reserved(r) and not _is_flash_window(r):
             # Reserved RAM has no such limit: harq-buffer@800000000 in
             # qdu1000-idp.dts has 2 GiB.
             issues.append(MemIssue(
