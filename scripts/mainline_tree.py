@@ -1,13 +1,17 @@
 """Provide the pinned mainline Linux tree used by tests and data generation.
 
-Only the directories needed to preprocess Rockchip arm64 boards are checked
-out.  The checkout lives in ``~/.cache/socc-mainline/<commit>`` and is reused.
+Only the directories needed to preprocess the boards of the supported SoCs are
+checked out.  The checkout lives in ``~/.cache/socc-mainline/<commit>-<paths>``,
+where ``<paths>`` is a hash of SPARSE_PATHS: a changed list gets a directory of
+its own, so an older checkout is neither reused with files missing nor modified
+under a process that reads it.
 Set ``SOCC_LINUX_TREE`` to use an existing kernel tree instead; it must be at
-the pinned commit.
+the pinned commit and contain all of SPARSE_PATHS.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -18,9 +22,17 @@ from typing import List
 MAINLINE_COMMIT = "c912c0c963de8cfd561de2f7711a06eb3a623f6c"
 MAINLINE_URL = "https://github.com/torvalds/linux.git"
 SPARSE_PATHS = (
+    "/arch/arm/boot/dts/*.dtsi",  # cros-ec-*.dtsi, included by sc7180 boards
+    "/arch/arm/boot/dts/allwinner/",
+    "/arch/arm64/boot/dts/allwinner/",
+    "/arch/arm64/boot/dts/amlogic/",
+    "/arch/arm64/boot/dts/freescale/",
+    "/arch/arm64/boot/dts/qcom/",
     "/arch/arm64/boot/dts/rockchip/",
+    "/drivers/pinctrl/sunxi/",  # pads per bank; the dtsi does not have them
     "/include/dt-bindings/",
     "/include/uapi/linux/",
+    "/scripts/dtc/include-prefixes/",
 )
 DTS_DIR = "arch/arm64/boot/dts/rockchip"
 
@@ -29,6 +41,12 @@ def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
     ).stdout.strip()
+
+
+def cache_dir() -> Path:
+    """Where the checkout for this commit and this list of paths lives."""
+    paths = hashlib.sha256("\n".join(SPARSE_PATHS).encode()).hexdigest()[:12]
+    return Path.home() / ".cache" / "socc-mainline" / f"{MAINLINE_COMMIT}-{paths}"
 
 
 def ensure_tree() -> Path:
@@ -41,10 +59,13 @@ def ensure_tree() -> Path:
             raise RuntimeError(
                 f"SOCC_LINUX_TREE is at {head}, expected {MAINLINE_COMMIT}"
             )
+        missing = [p for p in SPARSE_PATHS if not list(tree.glob(p.strip("/")))]
+        if missing:
+            raise RuntimeError(f"SOCC_LINUX_TREE lacks {', '.join(missing)}")
         return tree
 
-    cache = Path.home() / ".cache" / "socc-mainline"
-    tree = cache / MAINLINE_COMMIT
+    tree = cache_dir()
+    cache = tree.parent
     if tree.is_dir():
         return tree
     cache.mkdir(parents=True, exist_ok=True)
@@ -59,7 +80,13 @@ def ensure_tree() -> Path:
         _git(tmp, "fetch", "-q", "--depth", "1", "--filter=blob:none",
              "origin", MAINLINE_COMMIT)
         _git(tmp, "checkout", "-q", MAINLINE_COMMIT)
-        tmp.rename(tree)
+        try:
+            tmp.rename(tree)
+        except OSError:
+            if not tree.is_dir():
+                raise
+            # Another process finished the same checkout first; use that one.
+            shutil.rmtree(tmp, ignore_errors=True)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
@@ -79,8 +106,8 @@ def preprocess(tree: Path, source: Path) -> str:
         raise RuntimeError("clang or gcc is required to preprocess DTS files")
     return subprocess.run(
         [cpp, "-E", "-x", "assembler-with-cpp", "-P", "-nostdinc", "-undef",
-         "-D__DTS__", "-I", str(tree / "include"), "-I", str(tree / DTS_DIR),
-         str(source)],
+         "-D__DTS__", "-I", str(tree / "include"),
+         "-I", str(tree / "scripts/dtc/include-prefixes"), str(source)],
         check=True, capture_output=True, text=True,
     ).stdout
 
