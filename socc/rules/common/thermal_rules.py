@@ -280,6 +280,9 @@ class THM002MissingCriticalTrip(BaseRule):
             only_notifies = all(t.trip_type == "hot" for t in zone.trips)
             if not has_critical and not only_notifies and _sensor_is_on_die(model, zone_name, data):
                 max_temp = zone.max_trip_temp
+                highest = data.get("max_trip", {}).get("millicelsius")  # what THM-001 accepts
+                proposed = (f"<{highest}>;  // the highest of its mainline boards" if highest
+                            else "<...>;  // millidegrees Celsius")
                 violations.append(self._create_violation(
                     message=(
                         f"Thermal zone '{zone_name}' has {len(zone.trips)} trip(s) "
@@ -293,7 +296,7 @@ class THM002MissingCriticalTrip(BaseRule):
                         "Add a critical trip point below the junction limit in the "
                         "datasheet:\n"
                         "  cpu_crit: cpu_crit {\n"
-                        "      temperature = <...>;  // millidegrees Celsius\n"
+                        f"      temperature = {proposed}\n"
                         "      hysteresis = <0>;\n"
                         "      type = \"critical\";\n"
                         "  };"

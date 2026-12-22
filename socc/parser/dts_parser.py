@@ -470,7 +470,7 @@ class DTSParser:
         self._check_duplicates()
         if self._omittable and (self._complete or root.get("plugin")):
             self._omit_unreferenced()
-        if self._missing is not None:
+        if self._missing is not None or self._complete:
             root["dangling"] = self._dangling()
             root["macros"] = self._macros
         return root

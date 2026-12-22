@@ -165,6 +165,7 @@ class DTSMapper:
             for top in self.dts_tree.get("children", [])
             for child in top.get("children", [])
         )
+        soc.undefined = (*self.dts_tree.get("dangling", ()), *self.dts_tree.get("macros", ()))
         soc.missing_refs = frozenset(self.dts_tree.get("missing_refs", ()))
         soc.missing_includes = tuple(self.dts_tree.get("missing_includes", ()))
         for top in self.dts_tree.get("children", []):

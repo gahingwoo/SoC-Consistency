@@ -93,7 +93,7 @@ class IRQ501DuplicateInterrupt(BaseRule):
         for number, nodes in users.items():
             strangers = [
                 (a, b) for i, a in enumerate(nodes) for b in nodes[i + 1:]
-                if not _share_by_design(model, a, b)
+                if not (_share_by_design(model, a, b) or _are_one_block(a, b))
             ]
             if strangers:
                 names = sorted({n.name for pair in strangers for n in pair})
@@ -127,6 +127,10 @@ def _gic_interrupts(model: SoC, node: IRNode) -> List[list]:
     return [cells[i:i + size[0]] for i in range(0, len(cells), size[0])]
 
 
+def _are_one_block(a: IRNode, b: IRNode) -> bool:
+    return a.parent is b.parent and _unit_address(a) >> 16 == _unit_address(b) >> 16 >= 0
+
+
 def _unit_address(node: IRNode) -> int:
     try:
         return int(node.name.partition("@")[2], 16)
@@ -146,9 +150,6 @@ def _node_below(iommu: IRNode) -> Optional[IRNode]:
 
 def _share_by_design(model: SoC, a: IRNode, b: IRNode) -> bool:
     if a.parent is b or b.parent is a:
-        return True
-    pages = [_unit_address(node) >> 16 for node in (a, b)]
-    if a.parent is b.parent and pages[0] == pages[1] >= 0:
         return True
     for device, iommu in ((a, b), (b, a)):
         if ("#iommu-cells" in iommu.properties and "#iommu-cells" not in device.properties

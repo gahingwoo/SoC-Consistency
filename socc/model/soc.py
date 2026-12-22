@@ -36,6 +36,9 @@ class SoC:
     # Set only if the check was told to go on without them, see socc.missing
     missing_refs: FrozenSet[str] = frozenset()  # "&label" that the source tree does not have
     missing_includes: Tuple[str, ...] = ()
+    # Labels ("&vcc") and macros that properties use and nothing defines; dtc refuses them.
+    # Empty for an overlay or a fragment, which may leave them to another file.
+    undefined: Tuple[str, ...] = ()
     # A PCI host at the root whose only binding is "pci-host-ecam-generic" is made by a
     # hypervisor; its guest does not see the clocks, pads and rails of the board
     # (imx8mm-evk-inmate.dts for Jailhouse in NXP's kernel).

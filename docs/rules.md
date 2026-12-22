@@ -82,6 +82,7 @@ report begins with SE-002, which lists them.
 | NET-602    | W   | Netlist     | Netlist pin has no matching DTS pinctrl entry             |
 | COMP-101   | W   | Compat      | Deprecated vendor BSP compatible string                   |
 | GEN-401    | I   | General     | Device node without registers or any reference            |
+| GEN-402    | W   | General     | Property uses a label or macro that nothing defines       |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
 | PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
 | AW-001     | E   | Allwinner   | AXP PMIC supply missing                                   |

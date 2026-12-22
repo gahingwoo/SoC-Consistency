@@ -147,9 +147,39 @@ class GEN401OrphanedNode(BaseRule):
         return violations
 
 
+class GEN402UndefinedName(BaseRule):
+    """GEN-402: A property uses a label or a macro that nothing defines
+
+    socc keeps such a name so that it does not hide other findings, but dtc refuses the
+    source: pwm_d_a_pins in meson-g12b-a311d-cainiao-cniot-core.dts and SCLK_I2SOUT_SRC in
+    rk3399-orangepi-4.dts, both of Armbian.  No mainline board has one.
+    """
+
+    code = "GEN-402"
+    name = "Undefined Label or Macro"
+    description = "Every label and macro that a property uses must be defined, or dtc refuses the source."
+    severity = "warning"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        if model.is_partial or model.missing_refs:
+            return []  # SE-002 lists them
+        users = {name: node for node in model.nodes.values()
+                 for value in node.properties.values()
+                 for name in _flatten(value) if name in model.undefined}
+        return [self._create_violation(
+            message=f"{'Label' if name.startswith('&') else 'Macro'} {name} is not defined"
+                    + (f" (used in {users[name].path})." if name in users else "."),
+            impact="dtc refuses the source; no device tree is built from it.",
+            suggestion="Correct the name, or include the file of the kernel that defines it.",
+            location=users[name].path if name in users else "/",
+            affected_nodes=[name],
+        ) for name in model.undefined]
+
+
 def register_common_rules(registry, soc_name: str = "common") -> None:
     """Register common rules into *registry*."""
     registry.register(GEN401OrphanedNode(), soc_name)
+    registry.register(GEN402UndefinedName(), soc_name)
     register_iommu_rules(registry, soc_name)
     register_netlist_rules(registry, soc_name)
     register_common_power_rules(registry, soc_name)
@@ -168,6 +198,7 @@ def register_common_rules(registry, soc_name: str = "common") -> None:
 __all__ = [
     "register_common_rules",
     "GEN401OrphanedNode",
+    "GEN402UndefinedName",
     "register_netlist_rules",
     "register_common_power_rules",
     "register_pin_rules",

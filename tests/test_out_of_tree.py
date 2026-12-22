@@ -476,6 +476,17 @@ def test_switched_rail_of_a_peripheral():
     assert finding["suggestion"].startswith("Keep the property if")
 
 
+def test_name_that_nothing_defines():
+    # meson-g12b-a311d-cainiao-cniot-core.dts and rk3399-orangepi-4.dts of Armbian; dtc refuses both
+    body = "/ { a: a { pinctrl-1 = <&no_pins>; }; b { clocks = <&a SCLK_X>, <&no_pins>; names = \"SCLK_Y\"; }; };"
+    named = [f["message"] for f in check(body)["findings"] if f["code"] == "GEN-402"]
+    assert named == ["Label &no_pins is not defined (used in /b).", "Macro SCLK_X is not defined (used in /b)."]
+    # an overlay and a snippet leave names to another file
+    for source in ("/dts-v1/;\n/plugin/;\n" + body, body):
+        assert "GEN-402" not in codes(check_source(source.encode(), "x.dts"))
+    assert "GEN-402" not in codes(check(body + "&gone { };", skip_missing=True))
+
+
 def test_unconnected_node():
     lone = '/ { zz { compatible = "a,b"; }; osc { compatible = "fixed-clock"; #clock-cells = <0>; }; };'
     result = check(lone)
