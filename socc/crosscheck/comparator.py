@@ -21,7 +21,8 @@ import textwrap
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
-from socc.model import SoC
+from socc import dt
+from socc.model import SoC, IRNode
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -64,8 +65,10 @@ def _compat_to_str(compatible) -> str:
 
 def _classify_device(name: str, compatible: str) -> Optional[str]:
     """Return a category tag for a device, or None if not critical."""
-    n = name.lower()
+    n = name.rsplit("/", 1)[-1].lower()
     c = compatible.lower()
+    if not c and not n.startswith("memory"):
+        return None  # ports, pin groups and other nodes without a driver
     for kw in _UART_KEYWORDS:
         if kw in n or kw in c:
             return "uart"
@@ -81,13 +84,38 @@ def _classify_device(name: str, compatible: str) -> Optional[str]:
     return None
 
 
-def _reg_fingerprint(reg) -> str:
+def _reg_fingerprint(model: SoC, name: str) -> str:
     """Compact representation of a regulator for comparison."""
-    return (
-        f"{reg.voltage_min:.2f}V–{reg.voltage_max:.2f}V "
-        f"seq={reg.sequence_order} "
-        f"delay={reg.startup_delay_us}us"
-    )
+    return f"{dt.voltage_text(model, name)}, enable delay {dt.enable_delay_us(model, name)} us"
+
+
+def _state(model: SoC, node: IRNode) -> str:
+    where = ", ".join(f"0x{base:x}+0x{size:x}" for base, size in dt.regions(node))
+    return ("enabled" if model.is_enabled(node) else "disabled") + (f" at {where}" if where else "")
+
+
+def _compare_state(cat: str, name: str, bl: SoC, kn: SoC) -> List[StageDiff]:
+    """Status and address of a device that both trees have.
+
+    Linux commonly enables more devices than the bootloader; the other way
+    round, a device the bootloader relies on is gone after the handoff.
+    """
+    bl_node, kn_node = (dt.tree_node(m, m.devices[name]) for m in (bl, kn))
+    diffs = []
+    if dt.regions(bl_node) != dt.regions(kn_node):
+        diffs.append((
+            "error", f"{cat.upper()} device '{name}' has different addresses or sizes in the two trees.",
+            "Compare both reg properties with the hardware; one of them is wrong."))
+    if bl.is_enabled(bl_node) and not kn.is_enabled(kn_node):
+        diffs.append((
+            "error" if cat in {"uart", "emmc"} else "warning",
+            f"{cat.upper()} device '{name}' is enabled in the bootloader DTS but disabled in the "
+            "kernel DTS. A console or boot medium stops working after the handoff.",
+            f"Enable '{name}' in the kernel DTS if the board uses it."))
+    return [StageDiff(category=cat, item=name, change_type="CHANGED", severity=severity,
+                      bl_value=_state(bl, bl_node), kn_value=_state(kn, kn_node),
+                      message=message, suggestion=suggestion)
+            for severity, message, suggestion in diffs]
 
 
 def _clock_fingerprint(clk) -> str:
@@ -121,6 +149,9 @@ def _compare_devices(bl: SoC, kn: SoC) -> List[StageDiff]:
         cat = _classify_device(name, bl_compat or kn_compat)
         if cat is None:
             continue
+
+        if name in bl_devs and name in kn_devs:
+            diffs.extend(_compare_state(cat, name, bl, kn))
 
         if name not in bl_devs:
             diffs.append(StageDiff(
@@ -197,7 +228,7 @@ def _compare_power(bl: SoC, kn: SoC) -> List[StageDiff]:
                 change_type="ADDED",
                 severity="warning",
                 bl_value="(not present)",
-                kn_value=_reg_fingerprint(kn_regs[name]),
+                kn_value=_reg_fingerprint(kn, name),
                 message=(
                     f"Regulator '{name}' is defined in the kernel DTS but not in the "
                     "bootloader.  If the kernel expects this supply to already be "
@@ -210,7 +241,7 @@ def _compare_power(bl: SoC, kn: SoC) -> List[StageDiff]:
                 item=name,
                 change_type="REMOVED",
                 severity="warning",
-                bl_value=_reg_fingerprint(bl_regs[name]),
+                bl_value=_reg_fingerprint(bl, name),
                 kn_value="(not present)",
                 message=(
                     f"Regulator '{name}' is configured by the bootloader but absent "
@@ -219,12 +250,12 @@ def _compare_power(bl: SoC, kn: SoC) -> List[StageDiff]:
                 ),
             ))
         else:
-            bl_fp = _reg_fingerprint(bl_regs[name])
-            kn_fp = _reg_fingerprint(kn_regs[name])
+            bl_fp = _reg_fingerprint(bl, name)
+            kn_fp = _reg_fingerprint(kn, name)
             if bl_fp != kn_fp:
                 # Voltage change is an error; sequencing change is a warning
-                bl_v = (bl_regs[name].voltage_min, bl_regs[name].voltage_max)
-                kn_v = (kn_regs[name].voltage_min, kn_regs[name].voltage_max)
+                bl_v = dt.voltage_range(bl, name)
+                kn_v = dt.voltage_range(kn, name)
                 sev = "error" if bl_v != kn_v else "warning"
                 diffs.append(StageDiff(
                     category="power",
@@ -238,8 +269,8 @@ def _compare_power(bl: SoC, kn: SoC) -> List[StageDiff]:
                         f"bootloader → {bl_fp} | kernel → {kn_fp}."
                     ),
                     suggestion=(
-                        "Ensure both DTS files target the same PMIC OTP and that "
-                        "regulator-min/max-microvolt are consistent."
+                        "Compare both voltages with the schematic; the two trees "
+                        "describe the same regulator."
                     ),
                 ))
 
@@ -411,7 +442,7 @@ def _format_text(
         "",
     ]
     if not diffs:
-        lines.append("No divergences found.  Bootloader and kernel DTS are consistent.")
+        lines.append("No divergence found in console, memory, storage, I2C, regulators and critical pins.")
         return "\n".join(lines)
 
     # Group by category

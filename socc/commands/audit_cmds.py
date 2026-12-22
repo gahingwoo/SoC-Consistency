@@ -239,15 +239,15 @@ def audit_matrix(boards_dir: str, change_type: Optional[str], change_name: Optio
 @click.option("--color/--no-color", default=None)
 def audit_cross_check(bootloader_dts: str, kernel_dts: str, soc: str,
                       report: str, output: Optional[str], color: Optional[bool]):
-    """Cross-validate Bootloader vs Linux DTS for critical node divergence."""
+    """Cross-validate Bootloader vs Linux DTS for critical node divergence.
+
+    Compares console, memory, storage and I2C devices (presence, status, address,
+    compatible), regulators and critical pins. Exits with 1 if there is an error.
+    """
     from socc.crosscheck.comparator import compare_dts_stages, format_report
-    soc_name = auto_detect_soc(Path(kernel_dts).name) if soc == "auto" else soc
-    try:
-        bl_model = parse_dts_file(bootloader_dts, soc_name)
-        kn_model = parse_dts_file(kernel_dts, soc_name)
-    except Exception as e:
-        click.echo(f"Error parsing DTS: {e}", err=True)
-        raise SystemExit(1)
+    kn_model = load_model(kernel_dts, soc)
+    soc_name = kn_model.name
+    bl_model = load_model(bootloader_dts, soc_name)
     diffs = compare_dts_stages(bl_model, kn_model)
     result_text = format_report(diffs, fmt=report, use_color=color,
                                 bootloader_path=bootloader_dts,
