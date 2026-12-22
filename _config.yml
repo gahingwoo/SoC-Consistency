@@ -1,0 +1,4 @@
+# GitHub Pages: https://blog.gahingwoo.com/SoC-Consistency/
+# README.md and docs/ are the pages; the plugin lists them in sitemap.xml.
+plugins:
+  - jekyll-sitemap
