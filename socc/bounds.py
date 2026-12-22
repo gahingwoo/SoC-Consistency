@@ -230,9 +230,8 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
 
     for prop_name, prop_val in node.properties.items():
         # ── GPIO ─────────────────────────────────────────────────────────────
-        if prop_name in ("gpios", "cs-gpios", "reset-gpios", "enable-gpios",
-                         "cd-gpios", "wp-gpios", "irq-gpios",
-                         "pwr-gpios", "panel-gpios"):
+        if (prop_name in ("gpio", "gpios")
+                or prop_name.endswith(("-gpio", "-gpios"))):
             # prop_val may be a flat list: [&bank, pin, flags, &bank2, pin2, flags2, ...]
             # or a list-of-lists (one sub-list per <...> entry).
             # Check EVERY entry, not just the first (GPIO stride = 3 cells).
@@ -330,8 +329,7 @@ def check_bounds(soc: SoC) -> BoundsReport:
     """Run physical-bounds audit on the SoC model."""
     report = BoundsReport()
     for node in soc.devices.values():
-        status = node.properties.get("status", "okay")
-        if str(status).lower() not in ("okay", "ok"):
+        if not soc.is_enabled(node):
             continue  # only check active nodes
         new_issues = _audit_node(node, soc.name)
         report.checked_props += len(node.properties)

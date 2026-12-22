@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List, Tuple
 
+from socc.bounds import check_bounds
 from socc.model import SoC
 from socc.rules.base import BaseRule, Violation, CheckContext
 
@@ -48,7 +49,7 @@ class PIN201DuplicateDefinition(BaseRule):
 
     code = "PIN-201"
     name = "Duplicate Pin Definition"
-    description = "A GPIO pin must not be claimed by more than one device."
+    description = "A GPIO pin must not be claimed by more than one enabled device."
     severity = "error"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
@@ -61,6 +62,8 @@ class PIN201DuplicateDefinition(BaseRule):
         # walk device list
         if hasattr(model, "devices") and model.devices:
             for device_name, device in model.devices.items():
+                if not model.is_enabled(device):
+                    continue
                 for controller, pin in _extract_gpio_claims(device):
                     pin_name = f"{controller}_{pin}"
                     if pin_name not in pin_definitions:
@@ -152,7 +155,124 @@ class PIN202VoltageMismatch(BaseRule):
         return violations
 
 
+def _pad_name(bank: int, pin: int) -> str:
+    return f"GPIO{bank}_{'ABCD'[pin // 8]}{pin % 8}" if 0 <= pin < 32 else f"GPIO{bank} pin {pin}"
+
+
+# Pinctrl groups of the SoC dtsi that mux signals a board may leave unwired.
+#
+# rk3588-base-pinctrl.dtsi has one `pmic-pins` group with all six PMIC_SLEEP
+# outputs; every board PMIC takes the whole group, whichever outputs are wired.
+# rk3588-edgeble-neu6a-common.dtsi uses the PMIC_SLEEP4 pad (GPIO0_C2) for its
+# LED.  The group therefore does not prove that a PMIC_SLEEP pad is in use.
+# Its GPIO entry (pmic_int_l, function 0) is still checked.
+_OPTIONAL_SIGNAL_GROUPS = {"rk3588": {"pmic-pins"}}
+
+
+class PIN203PadConflict(BaseRule):
+    """PIN-203: Pad Claimed by Two Enabled Devices
+
+    Follows ``pinctrl-N`` of every enabled node to its groups and compares the
+    ``rockchip,pins = <bank pin function &config>`` entries.
+
+    Basis: rk3588-base-pinctrl.dtsi for the entry format and
+    rk3588-rock-5b-5bp-5t.dtsi, where hdmi0 selects hdmi0_tx_on_h =
+    <4 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>.  A pad has one owner even if both
+    devices ask for the same function.
+    """
+
+    code = "PIN-203"
+    name = "Pad Conflict"
+    description = "A pad must not be selected by the pinctrl groups of two enabled devices."
+    severity = "error"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        """Report every pad with more than one enabled owner."""
+        optional = _OPTIONAL_SIGNAL_GROUPS.get(context.soc_name, set())
+        owners: Dict[Tuple[int, int], Dict[str, str]] = {}  # pad -> node path -> group
+        for node in model.nodes.values():
+            states = [v for p, v in node.properties.items()
+                      if p.startswith("pinctrl-") and p[8:].isdigit()]
+            if not states or not model.is_enabled(node):
+                continue
+            for _, group, _ in model.phandle_args(states, None):
+                if group is None:
+                    continue
+                cells = _flatten(group.properties.get("rockchip,pins", []))
+                for bank, pin, func in zip(cells[0::4], cells[1::4], cells[2::4]):
+                    if not (isinstance(bank, int) and isinstance(pin, int)):
+                        continue
+                    if group.name in optional and func != 0:
+                        continue
+                    owners.setdefault((bank, pin), {}).setdefault(node.path, group.name)
+
+        violations: List[Violation] = []
+        for (bank, pin), claims in owners.items():
+            if len(claims) < 2:
+                continue
+            pad = _pad_name(bank, pin)
+            users = ", ".join(f"{path} (group {group})" for path, group in claims.items())
+            violations.append(self._create_violation(
+                message=f"Pad {pad} is selected by {len(claims)} enabled devices: {users}.",
+                impact="Only one device can own a pad; pinctrl refuses it to the other.",
+                suggestion=f"Use another pad for one of the devices, or disable the one that does not use {pad}.",
+                location=list(claims)[-1],
+                affected_nodes=[pad, *claims],
+            ))
+        return violations
+
+
+class _BoundsRule(BaseRule):
+    """Expose the findings of ``socc analyze bounds`` for one rule code."""
+
+    severity = "error"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        return [
+            self._create_violation(
+                message=f"{issue.node_name}: {issue.prop_name}: {issue.description}.",
+                impact="The controller has no such line; the request fails at probe.",
+                suggestion=issue.suggestion,
+                location=issue.node_path,
+                affected_nodes=[issue.node_name, issue.resource],
+            )
+            for issue in check_bounds(model).issues
+            if issue.rule_id == self.code
+        ]
+
+
+class BND001GpioOutOfRange(_BoundsRule):
+    """BND-001. Basis: rk3588-base.dtsi and rk3576.dtsi, where every GPIO bank
+    has ``gpio-ranges = <&pinctrl N 0 32>`` (32 pins per bank)."""
+
+    code = "BND-001"
+    name = "GPIO Index Out of Range"
+    description = "A GPIO specifier must use a pin that exists in the bank."
+
+
+class BND002DmaOutOfRange(_BoundsRule):
+    """BND-002. Basis: no enabled node of any rk3588*.dts / rk3576*.dts uses a
+    ``dmas`` request line above 31 (rk3588-base.dtsi, rk3576.dtsi)."""
+
+    code = "BND-002"
+    name = "DMA Channel Out of Range"
+    description = "A DMA specifier must use a channel that exists in the controller."
+
+
+class BND003PwmOutOfRange(_BoundsRule):
+    """BND-003. Basis: ``pwms`` entries of all rk3588*.dts / rk3576*.dts; each
+    Rockchip PWM node has a single output, index 0."""
+
+    code = "BND-003"
+    name = "PWM Channel Out of Range"
+    description = "A PWM specifier must use a channel that exists in the controller."
+
+
 def register_rockchip_gpio_rules(registry, soc_name: str) -> None:
     """Register Rockchip GPIO rules."""
     registry.register(PIN201DuplicateDefinition(), soc_name)
     registry.register(PIN202VoltageMismatch(), soc_name)
+    registry.register(PIN203PadConflict(), soc_name)
+    registry.register(BND001GpioOutOfRange(), soc_name)
+    registry.register(BND002DmaOutOfRange(), soc_name)
+    registry.register(BND003PwmOutOfRange(), soc_name)
