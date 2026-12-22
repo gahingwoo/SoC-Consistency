@@ -625,58 +625,59 @@ def autofix(dts_file: str, apply: bool, generate_patch: bool,
 # ── diff ─────────────────────────────────────────────────────────────────────
 
 @click.command()
-@click.argument("before_dts", type=click.Path(exists=True))
-@click.argument("after_dts", type=click.Path(exists=True))
+@click.argument("before_dts", type=click.Path(exists=True, dir_okay=False))
+@click.argument("after_dts", type=click.Path(exists=True, dir_okay=False))
 @click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), default=None,
               metavar="SOC",
-              help="Target SoC (default: auto-detect from filename).")
+              help="Target SoC (default: auto-detect from the file name or the board).")
 @click.option("--color/--no-color", default=None,
               help="Force colored output on or off.")
 @click.option("--format", "output_format",
               type=click.Choice(["text", "json", "annotations"]),
               default="text", help="Output format.")
 @click.option("--ci", is_flag=True,
-              help="CI mode: exit non-zero on ANY regression, not just errors.")
+              help="CI mode: also exit non-zero for regressions at warning level.")
+@input_options
 def diff(before_dts: str, after_dts: str, soc: Optional[str],
-         color: Optional[bool], output_format: str, ci: bool):
+         color: Optional[bool], output_format: str, ci: bool,
+         do_preprocess: bool, include_paths: tuple):
     """Show violations introduced between two DTS versions (regressions only).
 
     \b
     Exit codes:
       0  No regressions.
+      1  A file could not be read or checked.
       2  Regressions at warning level (--ci only).
       3  Regressions at error level.
     """
     use_color = color
-    registry = build_registry()
+    # Rules name a node by its label, which a DTB does not have.  To compare a
+    # source with a DTB, compile the source first.
+    from socc.preprocess import is_dtb
+    mixed = is_dtb(before_dts) != is_dtb(after_dts)
 
-    def _detect(path: str) -> str:
-        if soc and soc != "auto":
-            return soc
-        return auto_detect_soc(Path(path).name)
+    def _run(path: str) -> list:
+        if not mixed or is_dtb(path):
+            return _check_board(path, load_board(path, soc, do_preprocess, include_paths))
+        with _compiled(path, do_preprocess, include_paths) as dtb:
+            return _check_board(path, load_board(dtb, soc))
 
-    def _run(path: str, soc_name: str):
-        try:
-            model = parse_dts_cached(path, soc_name)
-        except Exception as e:
-            click.echo(f"Error parsing {path}: {e}", err=True)
-            raise SystemExit(1)
-        checker = Checker(registry)
-        return checker.check(model, soc_name, source_file=str(Path(path).resolve()))
-
-    violations_before = _run(before_dts, _detect(before_dts))
-    violations_after  = _run(after_dts,  _detect(after_dts))
-
-    before_keys = {(v.code, v.message) for v in violations_before}
-    regressions = [v for v in violations_after if (v.code, v.message) not in before_keys]
+    # Counted, not just compared: a second finding with the same text is new.
+    known = Counter((v.code, v.location, v.message) for v in _run(before_dts))
+    regressions = []
+    for v in _run(after_dts):
+        key = (v.code, v.location, v.message)
+        if known[key]:
+            known[key] -= 1
+        else:
+            regressions.append(v)
 
     if output_format == "json":
         data = [{"code": v.code, "severity": v.severity, "message": v.message,
                  "location": v.location, "suggestion": v.suggestion} for v in regressions]
         click.echo(_json.dumps(data, indent=2))
     elif output_format == "annotations":
-        checker_obj = Checker(registry)
-        click.echo(checker_obj._generate_annotations_report(regressions))
+        click.echo(Checker(build_registry())._generate_annotations_report(regressions))
     else:
         if not regressions:
             if use_color is not False:
@@ -694,12 +695,37 @@ def diff(before_dts: str, after_dts: str, soc: Optional[str],
                 click.echo()
 
     # ── exit code ─────────────────────────────────────────────────────────
-    if ci:
-        exit_code = _compute_exit_code(regressions, strict=True)
-    else:
-        exit_code = 3 if any(v.severity == "error" for v in regressions) else 0
+    exit_code = _compute_exit_code(regressions, strict=ci)
     if exit_code:
         raise SystemExit(exit_code)
+
+
+@contextmanager
+def _compiled(dts_file: str, do_preprocess: bool, include_paths: tuple):
+    """Compile *dts_file* with dtc into a temporary DTB of the same name."""
+    import shutil
+    import subprocess
+    import tempfile
+    from socc.preprocess import preprocess_file
+
+    if shutil.which("dtc") is None:
+        click.echo("Error: comparing a .dts with a .dtb needs dtc on PATH.", err=True)
+        raise SystemExit(1)
+    try:
+        text = (preprocess_file(dts_file, list(include_paths)) if do_preprocess
+                else Path(dts_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1)
+    with tempfile.TemporaryDirectory(prefix="socc-") as tmp:
+        dtb = str(Path(tmp) / f"{Path(dts_file).stem}.dtb")
+        result = subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", dtb, "-"],
+                                input=text.encode(), capture_output=True)
+        if result.returncode != 0:
+            click.echo(f"Error: dtc cannot compile {dts_file}:\n"
+                       f"{result.stderr.decode(errors='replace').strip()}", err=True)
+            raise SystemExit(1)
+        yield dtb
 
 
 # ── semantic diff filter ─────────────────────────────────────────────────────
