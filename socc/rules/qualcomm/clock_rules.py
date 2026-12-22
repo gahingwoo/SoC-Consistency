@@ -10,6 +10,7 @@ Key pitfalls:
 - DSP/subsystem clocks referenced without the corresponding clock controller
 """
 
+import re
 from typing import List
 
 from socc.model import SoC, Violation
@@ -27,62 +28,44 @@ class QC101GCCMissing(BaseRule):
     )
     severity = "error"
 
-    _GCC_COMPATIBLES = (
-        "qcom,sdm845-gcc",
-        "qcom,sm8250-gcc",
-        "qcom,sc7180-gcc",
-        "qcom,qcs6490-gcc",
-        "qcom,sm8150-gcc",
-        "qcom,sm8350-gcc",
-        "qcom,sm8450-gcc",
-        "qcom,sc8280xp-gcc",
-        "qcom,msm8996-gcc",
-        "qcom,msm8998-gcc",
-    )
+    # "qcom,gcc-sm8250" (sm8250.dtsi) or "qcom,sa8775p-gcc" (lemans.dtsi)
+    _GCC_RE = re.compile(r"^qcom,(gcc-.+|.+-gcc)$")
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
+        # model.devices has no *clock* nodes
         found = any(
-            any(
-                gcc_compat in compat
-                for compat in iter_compatibles(node)
-                for gcc_compat in self._GCC_COMPATIBLES
-            )
-            for node in model.devices.values()
+            self._GCC_RE.match(compat)
+            for node in (model.nodes or model.devices).values() if model.is_enabled(node)
+            for compat in iter_compatibles(node)
         )
 
-        if not found:
-            gcc_in_tree = any(
-                "gcc" in n.lower() for n in model.clock_tree.providers
-            ) or any(
-                "gcc" in n.lower() for n in model.clock_tree.clocks
-            )
-            if not gcc_in_tree:
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            "No Qualcomm GCC (Global Clock Controller) node found. "
-                            "GCC is the root clock provider for most SoC peripherals."
-                        ),
-                        impact=(
-                            "USB, PCIe, SPI, I2C, UART, and most other peripherals "
-                            "will fail to obtain clocks and will not probe."
-                        ),
-                        suggestion=(
-                            "Add a GCC clock controller node, e.g.:\n"
-                            "  gcc: clock-controller@100000 {\n"
-                            "    compatible = \"qcom,sdm845-gcc\";\n"
-                            "    reg = <0 0x00100000 0 0x1f0000>;\n"
-                            "    #clock-cells = <1>;\n"
-                            "    #reset-cells = <1>;\n"
-                            "    #power-domain-cells = <1>;\n"
-                            "  };"
-                        ),
-                        location="/soc",
-                        affected_nodes=["gcc"],
-                    )
+        if not found and not model.is_overlay:
+            violations.append(
+                self._create_violation(
+                    message=(
+                        "No Qualcomm GCC (Global Clock Controller) node found. "
+                        "GCC is the root clock provider for most SoC peripherals."
+                    ),
+                    impact=(
+                        "USB, PCIe, SPI, I2C, UART, and most other peripherals "
+                        "will fail to obtain clocks and will not probe."
+                    ),
+                    suggestion=(
+                        "Add a GCC clock controller node, e.g.:\n"
+                        "  gcc: clock-controller@100000 {\n"
+                        "    compatible = \"qcom,gcc-sdm845\";\n"
+                        "    reg = <0 0x00100000 0 0x1f0000>;\n"
+                        "    #clock-cells = <1>;\n"
+                        "    #reset-cells = <1>;\n"
+                        "    #power-domain-cells = <1>;\n"
+                        "  };"
+                    ),
+                    location="/soc",
+                    affected_nodes=["gcc"],
                 )
+            )
 
         return violations
 

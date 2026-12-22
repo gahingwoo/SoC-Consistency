@@ -10,10 +10,24 @@ Common mistakes:
 - SPMI PMIC bus missing (no battery charging, no rail control)
 """
 
+import re
 from typing import List
 
 from socc.model import SoC, Violation
 from ..base import BaseRule, CheckContext, iter_compatibles
+
+
+def _rpm_domain_providers(model: SoC) -> list:
+    """Enabled RPM / RPMh power domain controllers.
+
+    Basis: sm8250.dtsi, ``rpmhpd: power-controller`` with "qcom,sm8250-rpmhpd";
+    msm8998.dtsi, "qcom,msm8998-rpmpd".  model.devices has no *power* nodes.
+    """
+    return [
+        node for node in (model.nodes or model.devices).values()
+        if model.is_enabled(node)
+        and any(re.search(r"^qcom,(.*-)?rpmh?pd$", c) for c in iter_compatibles(node))
+    ]
 
 
 class QC001RPMhMissing(BaseRule):
@@ -27,60 +41,32 @@ class QC001RPMhMissing(BaseRule):
     )
     severity = "error"
 
-    _RPMH_COMPATIBLES = (
-        "qcom,rpmhpd",
-        "qcom,rpmpd",
-        "qcom,sm8250-rpmhpd",
-        "qcom,sdm845-rpmpd",
-        "qcom,sc7180-rpmhpd",
-        "qcom,qcs6490-rpmhpd",
-    )
-
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        found = any(
-            any(
-                rpmh_compat in compat
-                for compat in iter_compatibles(node)
-                for rpmh_compat in self._RPMH_COMPATIBLES
-            )
-            # model.devices excludes *power*-named nodes such as
-            # `rpmhpd: power-controller`, so look at the whole tree.
-            for node in (model.nodes or model.devices).values()
-        )
-
-        if not found:
-            # Also check power tree nodes for any rpmh-compatible name.
-            rpmh_in_tree = any(
-                "rpmh" in n.lower()
-                or "rpmpd" in n.lower()
-                or "power-controller" in n.lower()
-                for n in (*model.power_tree.nodes, *(x.name for x in model.nodes.values()))
-            )
-            if not rpmh_in_tree:
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            "No RPMh/RPMPD power domain provider found in the device tree. "
-                            "Qualcomm platforms require qcom,rpmhpd or qcom,rpmpd."
-                        ),
-                        impact=(
-                            "All power-domain consumers (GPU, USB, modem, camera) will "
-                            "fail to probe.  System may not suspend/resume correctly."
-                        ),
-                        suggestion=(
-                            "Add an rpmhpd node:\n"
-                            "  rpmhpd: power-controller {\n"
-                            "    compatible = \"qcom,rpmhpd\";\n"
-                            "    #power-domain-cells = <1>;\n"
-                            "    operating-points-v2 = <&rpmhpd_opp_table>;\n"
-                            "  };"
-                        ),
-                        location="/soc",
-                        affected_nodes=["rpmhpd"],
-                    )
+        if not model.is_overlay and not _rpm_domain_providers(model):
+            violations.append(
+                self._create_violation(
+                    message=(
+                        "No RPMh/RPMPD power domain provider found in the device tree. "
+                        "Qualcomm platforms require qcom,*-rpmhpd or qcom,*-rpmpd."
+                    ),
+                    impact=(
+                        "All power-domain consumers (GPU, USB, modem, camera) will "
+                        "fail to probe.  System may not suspend/resume correctly."
+                    ),
+                    suggestion=(
+                        "Add an rpmhpd node:\n"
+                        "  rpmhpd: power-controller {\n"
+                        "    compatible = \"qcom,sdm845-rpmhpd\";\n"
+                        "    #power-domain-cells = <1>;\n"
+                        "    operating-points-v2 = <&rpmhpd_opp_table>;\n"
+                        "  };"
+                    ),
+                    location="/soc",
+                    affected_nodes=["rpmhpd"],
                 )
+            )
 
         return violations
 
@@ -144,7 +130,12 @@ class QC002SPMIMissing(BaseRule):
 
 
 class QC003CXRailMissing(BaseRule):
-    """QC-003: CX (core logic) power rail not present in power tree."""
+    """QC-003: CX (core logic) power rail not present in power tree.
+
+    Basis: sdm845.dtsi.  CX and MX are no regulators but domains of rpmhpd, used
+    as ``power-domains = <&rpmhpd SDM845_CX>``; a provider without
+    #power-domain-cells offers neither.
+    """
 
     code = "QC-003"
     name = "CX Power Rail Missing"
@@ -156,6 +147,10 @@ class QC003CXRailMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        if model.is_overlay or any(
+            "#power-domain-cells" in node.properties for node in _rpm_domain_providers(model)
+        ):
+            return violations
 
         has_cx = any(
             "cx" in n.lower() or "vdd_cx" in n.lower()

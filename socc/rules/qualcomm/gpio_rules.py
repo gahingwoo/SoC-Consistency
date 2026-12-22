@@ -11,6 +11,7 @@ Common mistakes:
 - 3.3V signals connected to a 1.8V TLMM pad without a level-shifter
 """
 
+import re
 from typing import List
 
 from socc.model import SoC, Violation
@@ -28,61 +29,45 @@ class QC201TLMMControllerMissing(BaseRule):
     )
     severity = "error"
 
-    _TLMM_COMPATIBLES = (
-        "qcom,sdm845-tlmm",
-        "qcom,sm8250-tlmm",
-        "qcom,sc7180-tlmm",
-        "qcom,qcs6490-tlmm",
-        "qcom,sm8150-tlmm",
-        "qcom,sm8350-tlmm",
-        "qcom,sm8450-tlmm",
-        "qcom,sc8280xp-tlmm",
-        "qcom,msm8996-tlmm",
-        "qcom,msm8998-tlmm",
-    )
+    # "qcom,sdm845-pinctrl" (sdm845.dtsi) or "qcom,sm8450-tlmm" (sm8450.dtsi);
+    # "qcom,sm8250-lpass-lpi-pinctrl" only has the audio pads.
+    _TLMM_RE = re.compile(r"^qcom,.+(?<!-lpi)-(pinctrl|tlmm)$")
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
         found = any(
-            any(
-                tlmm_compat in compat
-                for compat in iter_compatibles(node)
-                for tlmm_compat in self._TLMM_COMPATIBLES
-            )
-            for node in model.devices.values()
+            self._TLMM_RE.match(compat)
+            for node in (model.nodes or model.devices).values() if model.is_enabled(node)
+            for compat in iter_compatibles(node)
         )
 
-        if not found:
-            tlmm_in_devices = any(
-                "tlmm" in dev.lower() for dev in model.devices
-            )
-            if not tlmm_in_devices:
-                violations.append(
-                    self._create_violation(
-                        message=(
-                            "No Qualcomm TLMM (qcom,*-tlmm) GPIO controller node found. "
-                            "All pinmux configurations will be silently ignored by the kernel."
-                        ),
-                        impact=(
-                            "Peripheral pin assignments (UART, I2C, SPI, display, camera) "
-                            "will not be applied; devices may probe but behave incorrectly."
-                        ),
-                        suggestion=(
-                            "Add the TLMM controller node:\n"
-                            "  tlmm: pinctrl@3400000 {\n"
-                            "    compatible = \"qcom,sdm845-tlmm\";\n"
-                            "    reg = <0 0x03400000 0 0xc00000>;\n"
-                            "    gpio-controller;\n"
-                            "    #gpio-cells = <2>;\n"
-                            "    interrupt-controller;\n"
-                            "    #interrupt-cells = <2>;\n"
-                            "  };"
-                        ),
-                        location="/soc",
-                        affected_nodes=["tlmm"],
-                    )
+        if not found and not model.is_overlay:
+            violations.append(
+                self._create_violation(
+                    message=(
+                        "No Qualcomm TLMM (qcom,*-pinctrl or qcom,*-tlmm) GPIO controller node found. "
+                        "All pinmux configurations will be silently ignored by the kernel."
+                    ),
+                    impact=(
+                        "Peripheral pin assignments (UART, I2C, SPI, display, camera) "
+                        "will not be applied; devices may probe but behave incorrectly."
+                    ),
+                    suggestion=(
+                        "Add the TLMM controller node:\n"
+                        "  tlmm: pinctrl@3400000 {\n"
+                        "    compatible = \"qcom,sdm845-pinctrl\";\n"
+                        "    reg = <0 0x03400000 0 0xc00000>;\n"
+                        "    gpio-controller;\n"
+                        "    #gpio-cells = <2>;\n"
+                        "    interrupt-controller;\n"
+                        "    #interrupt-cells = <2>;\n"
+                        "  };"
+                    ),
+                    location="/soc",
+                    affected_nodes=["tlmm"],
                 )
+            )
 
         return violations
 
