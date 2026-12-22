@@ -5,6 +5,10 @@ click group hierarchy and registers backward-compatible flat aliases so
 existing scripts continue to work unchanged.
 """
 
+import io
+import re
+import sys
+
 import click
 
 from socc import __version__
@@ -30,13 +34,17 @@ from socc.commands.socdef_cmds   import socdef_group
 # ── main group ────────────────────────────────────────────────────────────────
 
 class _InputErrors(click.Group):
-    """Reports an unreadable device tree as an error message in every command."""
+    """Reports a file that cannot be read or written as an error message."""
 
     def invoke(self, ctx):
         try:
             return super().invoke(ctx)
         except (DTSSyntaxError, UnpreprocessedDTSError) as exc:
             raise click.ClickException(str(exc)) from exc
+        except OSError as exc:
+            if exc.filename is None:  # a closed pipe; click handles it
+                raise
+            raise click.ClickException(f"{exc.filename}: {exc.strerror}") from exc
 
 
 @click.group(cls=_InputErrors)
@@ -151,8 +159,33 @@ def _simulate_alias(action, node_name, dts_file, soc, color):
 
 # ── entry point ───────────────────────────────────────────────────────────────
 
+class _Terminal(io.TextIOWrapper):
+    """Shows control characters instead of sending them to the terminal.
+
+    Strings and comments of a device tree can hold any byte, and an escape
+    sequence can retitle the window, move the cursor over a finding or fill the
+    clipboard.  Only colours pass.
+    """
+
+    _CONTROL = re.compile(r"(\x1b\[[0-9;]*m)|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+    def write(self, text):
+        super().write(self._CONTROL.sub(
+            lambda m: m.group(1) or f"\\x{ord(m.group()):02x}", text))
+        return len(text)
+
+
+def _guard_terminal():
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if sys.platform != "win32" and isinstance(stream, io.TextIOWrapper) and stream.isatty():
+            setattr(sys, name, _Terminal(
+                stream.buffer, encoding=stream.encoding, errors=stream.errors, line_buffering=True))
+
+
 def main():
     """CLI main entry point."""
+    _guard_terminal()
     cli()
 
 
