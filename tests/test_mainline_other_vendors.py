@@ -299,6 +299,8 @@ INJECTED = [
     (MSM8998, OTHER % "gcc", ["QC-101"], ["No Qualcomm GCC"]),
     (MSM8998, "&blsp1_uart3 { /delete-property/ pinctrl-0; };", ["PIN-301"], ["serial@c171000"]),
     (SM8150, "&uart13 { /delete-property/ pinctrl-0; };", ["PIN-301"], ["serial@c8c000"]),
+    # uart2 without pins is fine as long as it is the console
+    (SM8150, '/ { chosen { stdout-path = "serial1:115200n8"; }; };', ["PIN-301"], ["serial@a90000"]),
     (SM8450, OTHER % "tlmm", ["QC-201"], ["No Qualcomm TLMM"]),
     (SM8450, TRIP % ("cpu4-top-thermal", "cpu-crit", 'type = "passive";'), ["THM-002"], ["cpu4-top-thermal"]),
     (SM8450, TRIP % ("aoss0-thermal", "reset-mon-cfg", "temperature = <126000>;"), ["THM-001"],

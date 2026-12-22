@@ -162,6 +162,15 @@ def _is_console(model: SoC, node) -> bool:
     return target is not None and target.path == node.path
 
 
+def _may_be_console(model: SoC, node) -> bool:
+    """False if the board names another console.
+
+    amlogic-a4-a113l2-ba400.dts and msm8998-xiaomi-sagit.dts have no stdout-path.
+    """
+    chosen = model.nodes.get("/chosen")
+    return chosen is None or not chosen.properties.get("stdout-path") or _is_console(model, node)
+
+
 def uarts(model: SoC) -> Iterator[Tuple[IRNode, bool]]:
     """Yield (enabled UART of the SoC, whether it has pinctrl-0).
 
@@ -186,10 +195,11 @@ class PIN301PhantomPinmux(BaseRule):
     but its signal lines will never be routed to physical pads — the classic
     phantom-peripheral failure.
 
-    A UART that no mainline board of the SoC gives pins is not reported
-    (`uarts_without_pins` in the data file): the boot loader has set up the pads
-    of these consoles.  E.g. ``&uart2 { status = "okay"; }`` in sm8150-hdk.dts and
-    every other SM8150 board, and serial@a90000 of sm8150.dtsi has no pins.
+    A UART that no mainline board of the SoC gives pins (`uarts_without_pins` in
+    the data file) is not reported unless the board names another console: the
+    boot loader has set up the pads of these consoles.  E.g. ``&uart2 { status =
+    "okay"; }`` in sm8150-hdk.dts and every other SM8150 board, and serial@a90000
+    of sm8150.dtsi has no pins.
     """
 
     code = "PIN-301"
@@ -235,7 +245,8 @@ class PIN301PhantomPinmux(BaseRule):
             if bus_type is None:
                 continue
 
-            if ir_node.path in without_pins or _pads_need_no_pinctrl(model, ir_node):
+            if ((ir_node.path in without_pins and _may_be_console(model, ir_node))
+                    or _pads_need_no_pinctrl(model, ir_node)):
                 continue
 
             # Bus slaves (e.g. a spi-nor flash under a SPI controller) get
