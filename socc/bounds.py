@@ -27,6 +27,7 @@ CLI:
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -43,9 +44,18 @@ _BANK_PINS = 32
 _PL330_LINES = 32
 _PWM_CHANNELS = 16  # hand-built models only
 
-# .ngpios of the drivers that have one line more than gpio-ranges in the dtsi.
-# That line is the UFS reset, which boards use like a GPIO.
+# tegra186_gpio_of_xlate() in drivers/gpio/gpio-tegra186.c: a specifier is
+# port * 8 + pin, while gpio-ranges counts the pins that exist
+# (tegra194-p2888.dtsi, key-power: <&gpio_aon TEGRA194_AON_GPIO(EE, 4) ..>)
+_TEGRA_GPIO = re.compile(r"nvidia,tegra(186|194|234|264)-gpio")
+
+# .ngpios of the drivers that have a line or two more than gpio-ranges in the dtsi.
+# The last one is the UFS reset, which boards use like a GPIO.
 _GPIO_LINES = {
+    "qcom,eliza-tlmm": 186,      # pinctrl-eliza.c, eliza.dtsi; two such lines
+    "qcom,glymur-tlmm": 251,     # pinctrl-glymur.c, glymur.dtsi; two such lines
+    "qcom,nord-tlmm": 182,       # pinctrl-nord.c, nord.dtsi
+    "qcom,shikra-tlmm": 166,     # pinctrl-shikra.c, shikra.dtsi
     "qcom,sc7280-pinctrl": 176,  # drivers/pinctrl/qcom/pinctrl-sc7280.c, kodiak.dtsi
     "qcom,sa8775p-tlmm": 150,    # drivers/pinctrl/qcom/pinctrl-sa8775p.c, lemans.dtsi
 }
@@ -76,8 +86,12 @@ def _gpio_line(soc: SoC, bank: IRNode, args: List[int]) -> Optional[Tuple[str, i
         return _allwinner_line(soc, bank, args[0], args[1])
     if not args:
         return None
+    if any(_TEGRA_GPIO.match(c) for c in _compatibles(bank)):
+        return None
     count = next((_GPIO_LINES[c] for c in _compatibles(bank) if c in _GPIO_LINES),
                  _number(bank, "ngpios"))
+    if count is None:
+        count = _number(bank, "ti,ngpio")  # k3-am62-main.dtsi, main_gpio0
     if count is None:
         # <&pinctrl first-gpio first-pin count>; count is 0 for a named group
         cells = _flatten(bank.properties.get("gpio-ranges", []))
