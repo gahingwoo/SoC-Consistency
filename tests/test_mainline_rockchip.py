@@ -1,10 +1,11 @@
 """``socc check`` against mainline RK3588 / RK3576 boards at a pinned commit.
 
-Needs git (network on first use; see scripts/mainline_tree.py) and clang or
-gcc.  A missing prerequisite is a failure, not a skip.
+Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang
+or gcc.  A missing prerequisite is a failure, not a skip.
 """
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import gen_rockchip_data  # noqa: E402
-from mainline_tree import MAINLINE_COMMIT, _git, board_files, ensure_tree, preprocess  # noqa: E402
+from mainline_tree import DTS_DIR, MAINLINE_COMMIT, _git, board_files, ensure_tree, preprocess  # noqa: E402
 from socc.commands.core import check  # noqa: E402
 from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
@@ -37,7 +38,20 @@ def run_check(tmp_path, text, name="rk3588-rock-5b.dts"):
     """Run the real command and return its error findings."""
     dts = tmp_path / name
     dts.write_text(text)
-    result = CliRunner().invoke(check, [str(dts), "--no-cache", "--format", "json"])
+    return check_file(dts)
+
+
+def run_check_dtb(tmp_path, text, name="rk3588-rock-5b.dts"):
+    """Compile with dtc and check the binary, which has no labels."""
+    dts = tmp_path / name
+    dts.write_text(text)
+    dtb = dts.with_suffix(".dtb")
+    subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", str(dtb), str(dts)], check=True)
+    return check_file(dtb, "--preprocess")
+
+
+def check_file(path, *options):
+    result = CliRunner().invoke(check, [str(path), "--no-cache", "--format", "json", *options])
     assert "raised an exception" not in result.stderr
     violations = json.loads(result.stdout)["violations"]
     errors = [v for v in violations if v["severity"] == "error"]
@@ -59,6 +73,13 @@ def test_mainline_board_has_no_error(board, tree, tmp_path):
     assert [f"{e['code']}: {e['message']}" for e in errors] == []
 
 
+@pytest.mark.parametrize("board", BOARDS)
+def test_compiled_mainline_board_has_no_error(board, tree, tmp_path):
+    source = next(b for b in board_files(tree) if b.name == board)
+    errors = run_check_dtb(tmp_path, preprocess(tree, source), board)
+    assert [f"{e['code']}: {e['message']}" for e in errors] == []
+
+
 # ── acceptance 2: errors A-G, each for its own reason and nothing else ───────
 
 VOLTS = "&%s { regulator-min-microvolt = <%d>; regulator-max-microvolt = <%d>; };"
@@ -69,7 +90,7 @@ UART7_PAD = """
 
 MUTATIONS = {
     "A": (VOLTS % ("vdd_npu_s0", 1800000, 1800000), "PD-011",
-          ["'vdd_npu_s0'", "npu", "1.800-1.800 V", "0.550-0.950 V", "all 24 mainline", "schematic"]),
+          ["'vdd_npu_s0'", "npu", "1.800-1.800 V", "0.550-0.950 V", "all 26 mainline", "schematic"]),
     "B": (VOLTS % ("vdd_gpu_s0", 1500000, 1500000), "PD-011",
           ["'vdd_gpu_s0'", "gpu", "1.500-1.500 V", "0.550-0.950 V", "all 46 mainline", "schematic"]),
     "C": (VOLTS % ("vdd_npu_s0", 950000, 550000), "PD-012",
@@ -97,6 +118,13 @@ def test_injected_error_is_reported(case, rock5b, tmp_path):
         assert word not in json.dumps(errors[0]).lower()
 
 
+@pytest.mark.parametrize("case", sorted(set(MUTATIONS) - {"E"}))  # dtc itself rejects E
+def test_injected_error_is_reported_in_dtb(case, rock5b, tmp_path):
+    dts, code, _ = MUTATIONS[case]
+    errors = run_check_dtb(tmp_path, f"{rock5b}\n{dts}\n")
+    assert [e["code"] for e in errors] == [code]
+
+
 def test_soc_is_detected_without_a_telling_file_name(rock5b, tmp_path):
     errors = run_check(tmp_path, f"{rock5b}\n{MUTATIONS['A'][0]}\n", "board.dts")
     assert [e["code"] for e in errors] == ["PD-011"]
@@ -111,6 +139,18 @@ def test_soc_is_detected_without_a_telling_file_name(rock5b, tmp_path):
     "&i2c1 { other@43 { reg = <0x43>; }; };",
     "/ { gpio-leds { fine { gpios = <&gpio1 31 0>; }; }; };",
     VOLTS % ("vdd_npu_s0", 550000, 950000),
+    # rk3588-rock-5b-plus.dts: two regulators on one enable GPIO
+    "/ { r1 { compatible = \"regulator-fixed\"; regulator-name = \"r1\"; gpio = <&gpio3 31 0>; };"
+    "    r2 { compatible = \"regulator-fixed\"; regulator-name = \"r2\"; gpio = <&gpio3 31 0>; }; };",
+    "&uart7 { vcc-supply = <&{/regulator-vcc5v0-sys}>; };",
+    # chips on I2C have their own channel counts
+    "&i2c1 { fan: fan@2f { compatible = \"microchip,emc2301\"; reg = <0x2f>; #pwm-cells = <3>; }; };"
+    "/ { fan-user { pwms = <&fan 26000 0 1>; }; };",
+    # rk356x-base.dtsi: a fixed-clock with pinctrl-0 gets no device in Linux
+    "&pinctrl { t { ck: ck { rockchip,pins = <4 9 1 &pcfg_pull_none>; }; }; };"
+    "/ { xin32k { compatible = \"fixed-clock\"; pinctrl-0 = <&ck>; #clock-cells = <0>; }; };",
+    # an unexpanded macro is no voltage, and must not abort the check
+    "&vdd_gpu_s0 { regulator-max-microvolt = <VMAX>; };",
 ])
 def test_valid_change_is_not_reported(dts, rock5b, tmp_path):
     assert run_check(tmp_path, f"{rock5b}\n{dts}\n") == []
@@ -122,12 +162,23 @@ def test_valid_change_is_not_reported(dts, rock5b, tmp_path):
     ("&rknn_core_0 { iommus = <&no_such_mmu>; };", "DMA-002", "not defined"),
     ("&rknn_core_0 { iommus = <&uart7>; };", "DMA-002", "not an IOMMU controller"),
     ("&rknn_core_0 { power-domains = <&no_such_pd 1>; };", "PD-010", "not defined"),
-    ("&rknn_core_0 { power-domains = <&power 99>; };", "PD-010", "domain 99"),
+    ("&rknn_core_0 { power-domains = <&power 99>; };", "PD-010", "power domain 99,"),
     ("&rknn_core_0 { power-domains = <&uart7 1>; };", "PD-010", "not a power domain controller"),
     ("&vdd_npu_s0 { vin-supply = <&no_such_reg>; };", "PD-001", "'no_such_reg'"),
     ("&vdd_gpu_s0 { /delete-property/ regulator-min-microvolt; "
      "regulator-min-microvolt = <1500000>; regulator-max-microvolt = <1500000>; };",
      "PD-011", "1.500-1.500 V"),
+    ("&vdd_gpu_s0 { /delete-property/ regulator-min-microvolt; "
+     "regulator-max-microvolt = <1800000>; };", "PD-011", "unset-1.800 V"),
+    ("&gpu { power-domains = <&power>; };", "PD-010", "without a domain index"),
+    ("&gpu { mali-supply = <&uart7>; };", "PD-001", "not a regulator"),
+    ("/ { rx-regulator { compatible = \"regulator-fixed\"; regulator-name = \"rx\"; "
+     "gpio = <&gpio1 35 0>; }; };", "BND-001", "gpio1"),
+    ("&uart7 { cs-gpios = <0>, <&gpio1 35 0>; status = \"okay\"; pinctrl-0 = <&uart7m1_xfer>; };",
+     "BND-001", "Pin index 35"),
+    ("/ { bl { pwms = <&pwm1 3 25000 0>; }; };", "BND-003", "PWM channel 3"),
+    ("/ { ra { compatible = \"regulator-fixed\"; regulator-name = \"ra\"; gpio = <&gpio3 31 0>; };"
+     " gb { y-gpios = <&gpio3 31 0>; }; };", "PIN-201", "gpio3_31"),
 ])
 def test_bad_reference(dts, code, part, rock5b, tmp_path):
     errors = run_check(tmp_path, f"{rock5b}\n{dts}\n")
@@ -143,6 +194,25 @@ def test_overlay_may_use_labels_of_its_base(tmp_path):
     power-domains = <&power 27>; iommus = <&vop_mmu>; }; };
 """
     assert run_check(tmp_path, overlay, "rk3588-overlay.dts") == []
+
+
+OVERLAYS = [
+    "rk3588-tiger-haikou-video-demo.dtso", "rk3588-jaguar-can1-can2-uart4.dtso",
+    "rk3588-rock-5b-pcie-ep.dtso", "rk3576-rock-4d-radxa-cam4k.dtso",
+]
+
+
+@pytest.mark.parametrize("name", OVERLAYS)
+def test_mainline_overlay_has_no_error(name, tree, tmp_path):
+    text = preprocess(tree, tree / DTS_DIR / name)
+    assert run_check(tmp_path, text, name) == []
+    assert run_check_dtb(tmp_path, text, name) == []
+
+
+def test_qualcomm_power_controller_is_found(tmp_path):
+    dts = """/dts-v1/; / { compatible = "qcom,sm8250";
+    rpmhpd: power-controller { compatible = "qcom,sm8250-rpmhpd"; #power-domain-cells = <1>; }; };"""
+    assert "QC-001" not in [e["code"] for e in run_check(tmp_path, dts, "sm8250.dts")]
 
 
 # ── data ─────────────────────────────────────────────────────────────────────
