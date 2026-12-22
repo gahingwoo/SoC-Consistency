@@ -1,5 +1,6 @@
 """Allwinner-specific power domain rules."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List
@@ -24,7 +25,8 @@ class AW001PMICSupplyMissing(BaseRule):
     Basis: axp803.dtsi, whose ``regulators`` children are the supplies, and
     sun50i-a64-bananapi-m64.dts, ``usb0_vbus_power-supply = <&usb_power_supply>``,
     which names a power supply ("x-powers,axp803-usb-power-supply") that reports
-    VBUS and is no regulator.
+    VBUS and is no regulator.  sunxi-d1s-t113.dtsi, ``reg_ldoa: ldoa { }`` below
+    ``regulators@3000150``, is a supply as well.
     """
 
     code = "AW-001"
@@ -75,7 +77,7 @@ def _is_supply(node) -> bool:
         any(p.startswith("regulator-") for p in node.properties)
         or any(c.startswith("regulator-") or c.endswith("-power-supply") for c in compatibles)
         # an output without constraints of its own
-        or (node.parent is not None and node.parent.name == "regulators")
+        or (node.parent is not None and re.fullmatch(r"regulators(@.*)?", node.parent.name))
     )
 
 
