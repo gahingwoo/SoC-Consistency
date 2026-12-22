@@ -3,6 +3,7 @@
 from typing import List
 
 from socc.model import SoC, Violation
+from socc.model.soc import _flatten
 
 from ..base import BaseRule, CheckContext, iter_compatibles
 
@@ -142,8 +143,11 @@ class CK104ClockProviderOrphaned(BaseRule):
             violations.append(
                 self._create_violation(
                     message=f"Clock provider {provider_name!r} is not used by any device.",
-                    impact="Dead code; unnecessary power consumption and maintenance overhead.",
-                    suggestion=f"Remove the unused clock definition or document its purpose.",
+                    impact="None by itself.  A clock node is often there for a part that has no node.",
+                    suggestion=(
+                        "Nothing to do, unless a device on the board gets this clock: then name "
+                        "it in the clocks property of that device."
+                    ),
                     location=f"/clocks/{provider_name}",
                     affected_nodes=[provider_name],
                 )
@@ -278,17 +282,56 @@ class CK105DividerInvalid(BaseRule):
         return violations
 
 
+def _assigned_rates(model: SoC) -> dict:
+    """{(clock, provider): {rate: the first enabled node that assigns it}}.
+
+    The clock controller itself assigns defaults (rk3588-base.dtsi, cru), which a
+    device may change.
+    """
+    found: dict = {}
+    for node in model.nodes.values():
+        if "assigned-clock-rates" not in node.properties or not model.is_enabled(node):
+            continue
+        rates = _flatten(node.properties["assigned-clock-rates"])
+        clocks = model.phandle_args(node.properties.get("assigned-clocks", []), "#clock-cells")
+        for (ref, provider, args), rate in zip(clocks, rates):
+            if provider is None or provider is node or not rate or type(rate) is not int:
+                continue
+            name = " ".join(map(str, [model.ref_name(ref, provider), *args]))
+            found.setdefault((name, provider.path), {}).setdefault(rate, node)
+    return found
+
+
 class CK106ClockSourceContention(BaseRule):
-    """CK-106: Multiple Clock Sources Contention"""
+    """CK-106: Devices that ask for different rates of one clock
+
+    Sharing a clock is no fault: the common clock framework counts its users, and a
+    camera oscillator (ext_cam_clk in rk3576-evb1-v10-lontium-hdmiin.dtsi of Rockchip's
+    kernel) or a USB PHY clock has as many as the board needs.  Two devices whose
+    assigned-clock-rates differ do contend: the one that probes last wins.
+    """
 
     code = "CK-106"
     name = "Clock Source Contention"
-    description = "Detect multiple devices contending on the same clock source."
+    description = "Two enabled devices must not assign different rates to one clock."
     severity = "warning"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        """Check for multiple devices contending on a single clock source."""
+        """Compare assigned-clock-rates; hand-built models only tell who uses a clock."""
         violations: List[Violation] = []
+        if model.nodes:
+            for (clock, _), wishes in _assigned_rates(model).items():
+                if len(wishes) < 2:
+                    continue
+                users = ", ".join(f"{node.name} ({rate} Hz)" for rate, node in wishes.items())
+                violations.append(self._create_violation(
+                    message=f"Clock {clock!r} is assigned different rates: {users}.",
+                    impact="The device that probes last sets the rate, for the others as well.",
+                    suggestion="Give both the same rate, or use a clock of its own for one of them.",
+                    location=list(wishes.values())[-1].path,
+                    affected_nodes=[clock] + [node.name for node in wishes.values()],
+                ))
+            return violations
 
         # Build a set of node names that are fixed-clock sources.
         # fixed-clocks (xin24m, xin32k, etc.) are reference oscillators and
@@ -331,8 +374,8 @@ class CK106ClockSourceContention(BaseRule):
                 violations.append(
                     self._create_violation(
                         message=f"Clock {clock_name!r} is shared by {len(devices)} devices: {', '.join(devices)}.",
-                        impact="Clock contention degrades signal quality and increases jitter.",
-                        suggestion="Assign dedicated clocks per device or reorganize the clock hierarchy.",
+                        impact="They all run at one rate, and a change of it affects all.",
+                        suggestion="Make sure that no two of these devices need different rates.",
                         location=f"/clocks/{clock_name}",
                         affected_nodes=[clock_name] + devices,
                     )
@@ -410,6 +453,13 @@ class CK107AssignedClockRatesMissing(BaseRule):
                 or (model.nodes and "reg" not in dev_node.properties)  # panel, no SoC block
             ):
                 continue
+            parent = dev_node.parent
+            if parent is not None and (
+                    # panel@0 of a DSI host ("simple-panel-dsi")
+                    parent.properties.get("#size-cells") in (0, [0])
+                    # the "snps,dwc3" in a usbdrd node of Rockchip's kernel, which has the clocks
+                    or "clocks" in parent.properties):
+                continue
 
             # Must have assigned-clocks + assigned-clock-rates together
             has_assigned_clocks = dev_node.has_property("assigned-clocks")
@@ -424,10 +474,8 @@ class CK107AssignedClockRatesMissing(BaseRule):
                         "but is missing 'assigned-clock-rates'."
                     ),
                     impact=(
-                        "The clock mux is set but the rate is not configured. "
-                        "The peripheral will run at an unpredictable default "
-                        "frequency, causing silent malfunction or link training "
-                        "failure."
+                        "assigned-clocks alone changes nothing: without rates or "
+                        "assigned-clock-parents Linux leaves the clock as it is."
                     ),
                     suggestion=(
                         f"Add 'assigned-clock-rates' to '{dev_name}'. "
@@ -445,19 +493,16 @@ class CK107AssignedClockRatesMissing(BaseRule):
                 # assigned-clock-rates on hdmi, dsi, pcie or usb).
                 violations.append(self._create_violation(
                     message=(
-                        f"Rate-critical device '{dev_name}' has neither "
-                        "'assigned-clocks' nor 'assigned-clock-rates'."
+                        f"Device '{dev_name}' has no clock at all: neither 'clocks' nor "
+                        "'assigned-clocks'."
                     ),
                     impact=(
-                        "Clock rate defaults to hardware POR value which may "
-                        "differ from the specification, causing malfunction."
+                        "Its driver cannot turn the clocks on.  The device works only if "
+                        "the boot loader left them running, and Linux turns unused clocks off."
                     ),
                     suggestion=(
-                        f"Add 'assigned-clocks' and 'assigned-clock-rates' to "
-                        f"'{dev_name}'. The correct clock ID and target rate are "
-                        "device- and SoC-specific — manual review required. "
-                        "Refer to the SoC TRM and the upstream kernel DTS for "
-                        "this board (e.g. arch/arm64/boot/dts/rockchip/)."
+                        f"Restore 'clocks' of '{dev_name}' as in the .dtsi of the SoC "
+                        "(upstream: arch/arm64/boot/dts/rockchip/)."
                     ),
                     location=f"/{dev_name}",
                     affected_nodes=[dev_name],
