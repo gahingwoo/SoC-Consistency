@@ -25,10 +25,10 @@ $ socc sim scenario board.dts --soc rk3588 --scenario suspend
 Behavioral Simulation: rk3588  [board.dts]
 
   Scenario: suspend
-  error[PS-002]  'vcc_io' disabled at t=4.5ms but uart0 not yet suspended
-    Detail:  Active consumers: uart0
-    Fix:     Ensure uart0 completes suspend callback before vcc_io is powered down.
-  [UNSAFE] 1 error(s), 0 warning(s)  duration=6.5ms
+  error[PS-002]  'vcc_3v3_s0' is turned off in suspend while 1 consumer(s) are still active
+    Detail:  Active consumers: mmc@fe2c0000
+    Fix:     If mmc@fe2c0000 must wake the system, use regulator-on-in-suspend for 'vcc_3v3_s0'; otherwise remove wakeup-source.
+  [ERRORS] 1 error(s), 0 warning(s)  declared regulator delays: 0.0ms
 ```
 
 ---
@@ -127,7 +127,7 @@ socc analyze deps board.dts                     # power/clock cycles, dangling r
 # ── audit group ────────────────────────────────────────────────────────────
 socc audit bindings board.dts                   # DTS binding audit
 socc audit bom board.dts hardware.csv           # BOM cross-check
-socc audit kernel board.dts --kernel /path/to/kernel  # kernel config audit
+socc audit kernel board.dts --config /path/to/.config  # kernel config audit
 
 # ── viz group ─────────────────────────────────────────────────────────────
 socc viz topology board.dts --soc rk3588        # HTML topology graph
@@ -137,7 +137,7 @@ socc viz power-seq board.dts                    # power-rail sequencing chart
 # ── sim group ─────────────────────────────────────────────────────────────
 socc sim failure vcc_3v3 board.dts --soc rk3588 # FMEA blast radius
 socc sim shell board.dts --soc rk3588           # interactive simulator
-socc sim live-check board.dts --host 192.168.1.1 # live-board SSH audit
+socc sim live-check root@192.168.1.1            # live-board SSH audit
 socc sim scenario board.dts --soc rk3588        # behavioural power/clock/reset sim
 socc sim scenario --demo --scenario all         # try without hardware
 ```
@@ -193,7 +193,7 @@ socc audit COMMAND [OPTIONS] ...
 
 | Subcommand | Old flat name | Description |
 |------------|--------------|-------------|
-| `socc audit bindings` | `socc audit` | DTS binding audit against mainline kernel |
+| `socc audit bindings` | `socc audit` | Search for compatible strings of vendor kernels |
 | `socc audit bom` | `socc audit-bom` | Cross-check BOM CSV against DTS peripherals |
 | `socc audit kernel` | `socc audit-kernel` | Validate DTS-enabled devices against kernel config |
 | `socc audit amp` | `socc amp-audit` | AMP (Linux + RTOS) resource conflict detection |
@@ -308,15 +308,15 @@ socc generate COMMAND [OPTIONS] DTS_FILE
 
 | Subcommand | Old flat name | Description |
 |------------|--------------|-------------|
-| `socc generate qemu` | `socc generate-qemu` | QEMU launch script or C machine skeleton |
-| `socc generate tests` | `socc generate-tests` | Bash bring-up test script |
-| `socc generate saleae` | `socc generate-saleae` | Saleae Logic 2 workspace JSON |
+| `socc generate qemu` | `socc generate-qemu` | Script for QEMU's `virt` machine with the board's CPUs and RAM, or C source of a machine |
+| `socc generate tests` | `socc generate-tests` | Bash script that checks on the board that devices and regulators have probed |
+| `socc generate saleae` | `socc generate-saleae` | Logic-analyzer channel and setting list (JSON, not verified to load in Logic 2) |
 | `socc generate headers` | `socc export-headers` | Bare-metal C peripheral address header |
 | `socc generate diagram` | `socc generate-diagram` | Mermaid / PlantUML / ASCII topology diagram |
-| `socc generate compliance` | `socc generate-compliance` | ISO 26262 / IEC 61508 functional-safety report |
+| `socc generate compliance` | `socc generate-compliance` | What marked nodes share with other devices, as input for ISO 26262 / IEC 61508 work |
 | `socc generate report` | `socc generate-report` | Self-contained HTML architecture report |
 | `socc generate ci` | — | GitHub Actions / GitLab CI workflow for automated DTS checking |
-| `socc generate docs` | — | Human-readable Markdown or HTML peripheral inventory from a DTS file |
+| `socc generate docs` | — | Markdown or HTML inventory of the enabled devices and regulators |
 
 ---
 
@@ -343,11 +343,11 @@ socc sim COMMAND [OPTIONS]
 | Subcommand | Old flat name | Description |
 |------------|--------------|-------------|
 | `socc sim failure` | `socc simulate failure` | FMEA blast-radius simulation |
-| `socc sim smoke` | `socc simulate-smoke` | Physical-damage risk from DTS config errors |
+| `socc sim smoke` | `socc simulate-smoke` | Supply errors: voltages above mainline boards, 1.8 V eMMC modes, disabled supplies |
 | `socc sim shell` | `socc shell` | Interactive power/clock state-machine shell |
 | `socc sim scenario` | *(new in v1.3.0)* | Behavioural simulation of power/clock/reset sequencing |
 | `socc sim live-check` | `socc live-check` | SSH into a board and run consistency checks |
-| `socc sim live-probe` | `socc live-probe` | Compare DTS expectations vs. physical registers |
+| `socc sim live-probe` | `socc live-probe` | Compare enabled devices with registers read through OpenOCD (needs an SVD file) |
 | `socc sim trace` | `socc trace` | Trace how a node's properties change across overlays |
 | `socc sim migrate` | `socc migrate` | Assist in porting a DTS to a new target SoC |
 

@@ -141,7 +141,7 @@ def _simulate_alias(action, node_name, dts_file, soc, color):
         raise SystemExit(1)
     report = simulate_failure(model, node_name)
     click.echo(render_fmea_report(report, use_color=color))
-    if report.severity in ("FATAL", "CRITICAL"):
+    if report.severity in ("FATAL", "CRITICAL", "NOT_FOUND"):
         raise SystemExit(1)
 
 

@@ -238,8 +238,8 @@ def sim_trace(node_path: str, base_dts: str, overlays: tuple,
 
     \b
     Examples:
-        socc sim trace /soc/i2c@fe2b0000 base.dts
-        socc sim trace /soc/i2c@fe2b0000 base.dts board.dts camera.dtbo
+        socc sim trace /i2c@fea90000 base.dts
+        socc sim trace i2c1 base.dts board.dtso camera.dtbo
     """
     from socc.trace import trace_node, render_trace_report
     soc_name = load_model(base_dts, soc).name  # also reports an unreadable base
