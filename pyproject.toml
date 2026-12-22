@@ -44,7 +44,6 @@ requires-python = ">=3.8"
 dependencies = [
     "pyyaml>=6.0",
     "click>=8.0",
-    "dataclasses-json>=0.5.7",
 ]
 
 [project.optional-dependencies]
