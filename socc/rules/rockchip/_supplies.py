@@ -6,7 +6,8 @@ statistics and the check always look at the same supplies.
 A rail is identified by its consumer, never by its name.  Basis:
   rk3588-base.dtsi       cpu nodes (device_type = "cpu"), gpu: gpu@fb000000
                          ("rockchip,rk3588-mali"), rknn_core_0: npu@fdab0000
-                         ("rockchip,rk3588-rknn-core"), pd_gpu / pd_npu domains
+                         ("rockchip,rk3588-rknn-core"); their power-domains
+                         lead to pd_gpu and, via PD_NPUTOP, to pd_npu
   rk3576.dtsi            gpu: gpu@27800000 ("rockchip,rk3576-mali")
   rk3588-rock-5b-5bp-5t.dtsi
                          cpu-supply, mali-supply, npu-supply, sram-supply
@@ -14,12 +15,10 @@ A rail is identified by its consumer, never by its name.  Basis:
 
 from __future__ import annotations
 
-from typing import Iterator, NamedTuple, Optional, Tuple
+from typing import Dict, Iterator, NamedTuple, Optional, Tuple
 
 from socc.model import SoC, IRNode
 from ..base import iter_compatibles
-
-_DOMAIN_LABELS = {"pd_gpu": "gpu", "pd_npu": "npu"}
 
 
 class CoreSupply(NamedTuple):
@@ -41,13 +40,36 @@ def _block(node: IRNode) -> Optional[str]:
     return None
 
 
+def _domains(model: SoC, node: IRNode) -> Iterator[IRNode]:
+    """Yield the power domains of *node* and the domains they are nested in."""
+    for _, controller, args in model.phandle_args(
+        node.properties.get("power-domains", []), "#power-domain-cells"
+    ):
+        if controller is None or not args:
+            continue
+        stack = list(controller.children)
+        while stack:
+            domain = stack.pop()
+            stack.extend(domain.children)
+            if domain.properties.get("reg") in ([args[0]], args[0]):
+                while domain.name.startswith("power-domain@") and domain.parent is not None:
+                    yield domain
+                    domain = domain.parent
+                break
+
+
 def core_supplies(model: SoC) -> Iterator[CoreSupply]:
     """Yield every CPU / GPU / NPU supply reference that resolves."""
-    domains = {model.labels.get(label): block for label, block in _DOMAIN_LABELS.items()}
+    blocks: Dict[str, Tuple[str, IRNode]] = {}
     for node in model.nodes.values():
-        block = _block(node) or domains.get(node.path)
+        block = _block(node)
         if block is None:
             continue
+        blocks[node.path] = (block, node)
+        if block in ("gpu", "npu"):
+            for domain in _domains(model, node):
+                blocks[domain.path] = (block, domain)
+    for block, node in blocks.values():
         for prop, value in node.properties.items():
             if prop.endswith("-supply"):
                 for _, regulator, _ in model.phandle_args(value, None):
@@ -55,14 +77,12 @@ def core_supplies(model: SoC) -> Iterator[CoreSupply]:
                         yield CoreSupply(block, prop, node, regulator)
 
 
-def voltage_range_uv(regulator: IRNode) -> Optional[Tuple[int, int]]:
-    """Return (min, max) in microvolts, or None unless both are declared."""
+def voltage_limits_uv(regulator: IRNode) -> Tuple[Optional[int], Optional[int]]:
+    """Return (min, max) in microvolts; a limit that is not declared is None."""
     values = []
     for prop in ("regulator-min-microvolt", "regulator-max-microvolt"):
         value = regulator.properties.get(prop)
         if isinstance(value, list):
             value = value[0] if value else None
-        if not isinstance(value, int) or isinstance(value, bool):
-            return None
-        values.append(value)
+        values.append(value if isinstance(value, int) and not isinstance(value, bool) else None)
     return values[0], values[1]

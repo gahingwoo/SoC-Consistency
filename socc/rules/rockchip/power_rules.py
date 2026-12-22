@@ -9,7 +9,7 @@ import yaml
 from socc.model import SoC, Violation
 
 from ..base import BaseRule, CheckContext
-from ._supplies import core_supplies, voltage_range_uv
+from ._supplies import core_supplies, voltage_limits_uv
 
 _DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "soc" / "rockchip"
 
@@ -34,7 +34,11 @@ class PD001SupplyNotFound(BaseRule):
         for device_name, supplies in model.device_supplies.items():
             for supply in supplies:
                 if supply.split(":", 1)[0] not in model.power_tree.nodes:
-                    violations.append(self._missing(device_name, supply, f"/{device_name}"))
+                    target = model.resolve(f"&{supply}")
+                    violations.append(
+                        self._missing(device_name, supply, f"/{device_name}")
+                        if target is None else
+                        self._not_a_regulator(device_name, supply, target.path))
 
         # Regulators, PMICs and power domains are not in device_supplies.
         paths = {node.path for node in model.devices.values()}
@@ -49,6 +53,15 @@ class PD001SupplyNotFound(BaseRule):
                         violations.append(
                             self._missing(node.name, str(ref).lstrip("&"), node.path))
         return violations
+
+    def _not_a_regulator(self, device: str, supply: str, path: str) -> Violation:
+        return self._create_violation(
+            message=f"Device {device} takes its supply from {supply!r} ({path}), which is not a regulator.",
+            impact=f"Device {device} cannot obtain this supply; its driver may fail to probe.",
+            suggestion="Point the supply property at a regulator node.",
+            location=f"/{device}",
+            affected_nodes=[device, supply],
+        )
 
     def _missing(self, device: str, supply: str, location: str) -> Violation:
         return self._create_violation(
@@ -87,12 +100,15 @@ class PD010PowerDomainNotFound(BaseRule):
                         continue  # defined in the base tree
                     problem = f"{ref}, which is not defined"
                 elif "#power-domain-cells" not in target.properties:
-                    problem = f"{ref} ({target.path}), which is not a power domain controller"
+                    problem = f"at {target.path}, which is not a power domain controller"
                 else:
                     domains = _domain_ids(target)
-                    if not domains or not args or args[0] in domains:
+                    if not args and target.properties["#power-domain-cells"] not in (0, [0]):
+                        problem = f"controller {target.path} without a domain index"
+                    elif not domains or not args or args[0] in domains:
                         continue
-                    problem = f"domain {args[0]} of {ref}, which {target.path} does not define"
+                    else:
+                        problem = f"{args[0]}, which {target.path} does not define"
                 violations.append(self._create_violation(
                     message=f"Device {node.name} references power domain {problem}.",
                     impact=f"Device {node.name} cannot attach to its power domain; probe fails.",
@@ -348,21 +364,22 @@ class PD011SupplyOutsideMainlineRange(BaseRule):
         reported: Set[str] = set()
         for supply in core_supplies(model):
             spec = ranges.get((supply.block, supply.prop))
-            volts = voltage_range_uv(supply.regulator)
             path = supply.regulator.path
-            if spec is None or volts is None or path in reported:
+            if spec is None or path in reported:
                 continue
-            low, high = volts
-            if low > high:
+            low, high = voltage_limits_uv(supply.regulator)
+            declared = [v for v in (low, high) if v is not None]
+            if len(declared) == 2 and low > high:
                 continue  # PD-012
-            if low >= spec["min_uv"] and high <= spec["max_uv"]:
+            if all(spec["min_uv"] <= v <= spec["max_uv"] for v in declared):
                 continue
+            used = "-".join("unset" if v is None else f"{v / 1e6:.3f}" for v in (low, high))
             reported.add(path)
             name = _regulator_name(supply.regulator)
             violations.append(self._create_violation(
                 message=(
                     f"Regulator {name!r} supplies the {supply.block} ({supply.prop}) with "
-                    f"{low / 1e6:.3f}-{high / 1e6:.3f} V; this differs from all "
+                    f"{used} V; this differs from all "
                     f"{spec['boards']} mainline {context.soc_name} board(s) that describe "
                     f"this supply ({spec['min_uv'] / 1e6:.3f}-{spec['max_uv'] / 1e6:.3f} V). "
                     f"Please check the schematic."
@@ -394,8 +411,8 @@ class PD012InvertedVoltageRange(BaseRule):
         """Report regulators whose minimum is above their maximum."""
         violations: List[Violation] = []
         for node in model.nodes.values():
-            volts = voltage_range_uv(node)
-            if volts is None or volts[0] <= volts[1]:
+            volts = voltage_limits_uv(node)
+            if None in volts or volts[0] <= volts[1]:
                 continue
             name = _regulator_name(node)
             violations.append(self._create_violation(
