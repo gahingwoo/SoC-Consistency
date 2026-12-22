@@ -207,7 +207,12 @@ class COMP101DeprecatedVendorBinding(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        for node_name, ir_node in model.devices.items():
+        # model.devices has no *clock* and *power* nodes, e.g. a "rockchip,rk3568-pmu-cru"
+        nodes = {node.path: node.name for node in model.nodes.values()}
+        keys = {node.path: key for key, node in model.devices.items()}
+        for path, name in (nodes or keys).items():
+            node_name = keys.get(path, name)
+            ir_node = model.nodes.get(path) or model.devices[keys[path]]
             for compat in _iter_compatibles(ir_node):
                 entry = _DEPRECATED_BINDINGS.get(compat)
                 if entry is None:

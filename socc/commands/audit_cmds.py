@@ -29,7 +29,13 @@ def audit_group():
 @click.option("--color/--no-color", default=None)
 def audit_bindings(dts_file: str, target: str, soc: Optional[str],
                    output_format: str, color: Optional[bool]):
-    """Audit DTS bindings for compatibility with a target kernel tree.
+    """Find compatible strings that mainline Linux does not know.
+
+    Reported are names of vendor kernels that mainline renamed or dropped (exit code 1),
+    and, as a hint, enabled nodes with no compatible string that a mainline board of
+    the supported vendors uses. Mainline may still support those: only the boards of
+    Rockchip, Allwinner, Amlogic, i.MX 8/9 and Qualcomm were looked at. Properties are
+    not checked; use dt-validate for that ('socc check --binding').
 
     \b
     Examples:
@@ -37,6 +43,8 @@ def audit_bindings(dts_file: str, target: str, soc: Optional[str],
         socc audit bindings board.dts --format json
     """
     import json as _json
+    from socc.dt import compatibles
+    from socc.explain import mainline_commit, mainline_compatibles
     from socc.rules.common.compat_rules import COMP101DeprecatedVendorBinding
     from socc.rules.base import CheckContext
 
@@ -46,10 +54,18 @@ def audit_bindings(dts_file: str, target: str, soc: Optional[str],
     rule = COMP101DeprecatedVendorBinding()
     context = CheckContext(soc_name=resolved_soc)
     findings = rule.check(model, context)
+    known = mainline_compatibles()
+    renamed = {f.location for f in findings}
+    unknown = [
+        (node.path, compatibles(node)) for node in model.nodes.values()
+        if node.parent is not None and node.path not in renamed and model.is_enabled(node)
+        and compatibles(node) and not known.intersection(compatibles(node))]
 
     if output_format == "json":
         out = {
             "dts_file": str(dts_file), "target": target, "soc": resolved_soc,
+            "mainline_commit": mainline_commit(),
+            "unknown": [{"location": path, "compatible": names} for path, names in unknown],
             "findings": [{"code": f.code, "severity": f.severity, "message": f.message,
                           "impact": f.impact, "suggestion": f.suggestion,
                           "location": f.location, "affected_nodes": f.affected_nodes}
@@ -60,9 +76,21 @@ def audit_bindings(dts_file: str, target: str, soc: Optional[str],
             raise SystemExit(1)
         return
 
+    if unknown:
+        click.echo(click.style(
+            f"\n{len(unknown)} enabled node(s) whose compatible strings no mainline board of the "
+            "supported vendors uses:", fg="yellow", bold=True))
+        for path, names in unknown:
+            click.echo(f"  {path}: {', '.join(names)}")
+        click.echo(f"  (Linux {mainline_commit()[:12]}. A driver may still exist: search "
+                   "Documentation/devicetree/bindings.)")
     if not findings:
-        click.echo(click.style(f"\nNo deprecated vendor bindings found in {dts_file}",
-                               fg="green", bold=True))
+        if not unknown:
+            click.echo(click.style(
+                f"\nMainline boards use a compatible string of every enabled node in {dts_file}.",
+                fg="green", bold=True))
+        else:
+            click.echo("\nNone of them is on socc's short list of renamed vendor bindings.")
         return
 
     click.echo(click.style(f"\nVendor-to-Mainline Audit: {Path(dts_file).name}",

@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, FrozenSet, List, NamedTuple, Optional, Tuple
 
 from socc.model import SoC, IRNode
 from socc.model.soc import _flatten
@@ -74,6 +74,17 @@ def _bindings() -> Dict[str, Binding]:
             found.setdefault(compatible,
                              Binding(compatible, entry["title"], f"{_BINDINGS_DIR}/{file}"))
     return found
+
+
+@lru_cache(maxsize=1)
+def mainline_compatibles() -> FrozenSet[str]:
+    """Every compatible string of the mainline boards of the supported vendors."""
+    data = json.loads(_DATA.read_text(encoding="utf-8"))
+    return frozenset(_bindings()) | frozenset(data["_without_binding"])
+
+
+def mainline_commit() -> str:
+    return json.loads(_DATA.read_text(encoding="utf-8"))["_source"].rsplit(" ", 1)[-1]
 
 
 def find_binding(compatibles: List[str]) -> Optional[Binding]:

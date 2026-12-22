@@ -109,6 +109,7 @@ def generate_saleae(dts_file: str, soc: Optional[str], output: Optional[str]):
     out_path = output or (Path(dts_file).stem + "_saleae.json")
     Path(out_path).write_text(json_str, encoding="utf-8")
     click.echo(f"Logic-analyzer setup written to: {out_path}")
+    click.echo("Note: a list to set up the analyzer by hand; it was never loaded in Logic 2.", err=True)
 
 
 # ── generate headers ──────────────────────────────────────────────────────────

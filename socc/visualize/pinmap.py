@@ -45,6 +45,8 @@ import yaml
 
 from socc.model import SoC
 from socc.rules.rockchip.gpio_rules import _flatten, _gpio_claims, _pad_name
+from socc.rules._mainline import _DATA_FILE
+from socc.rules.rockchip.power_rules import _DATA_FILE as _ROCKCHIP_FILE
 from socc.rules.rockchip.power_rules import mainline_data
 
 # Shown on the page and printed by the command: see the header of the YAML files.
@@ -87,7 +89,7 @@ _TYPE_LABELS: Dict[str, str] = {
 def _load_bga_data(soc_name: str, data_dir: Optional[str] = None) -> Dict[str, Any]:
     """Load BGA pin data from the YAML constraint file for *soc_name*.
 
-    Looks in ``{data_dir}/soc/{vendor}/{soc_name}.yaml`` using a vendor heuristic.
+    Looks in ``{data_dir}/soc/{vendor}/{soc}.yaml``, the file the rules use.
 
     Returns the ``bga`` section dict, or empty dict if not found.
     """
@@ -106,31 +108,47 @@ def _load_bga_data(soc_name: str, data_dir: Optional[str] = None) -> Dict[str, A
             pkg_data = here.parent.parent / "data"
         data_dir = str(pkg_data)
 
-    # vendor heuristic from SoC name prefix
-    if soc_lower.startswith("rk") or soc_lower.startswith("px"):
-        vendor = "rockchip"
-    elif soc_lower.startswith("sun") or soc_lower.startswith("axp"):
-        vendor = "allwinner"
-    elif soc_lower.startswith("meson") or soc_lower.startswith("amlogic"):
-        vendor = "amlogic"
-    elif soc_lower.startswith("sdm") or soc_lower.startswith("sm") \
-            or soc_lower.startswith("sc") or soc_lower.startswith("qcs") \
-            or soc_lower.startswith("msm"):
-        vendor = "qualcomm"
-    else:
-        vendor = soc_lower  # fall back: look for same-named folder
-
-    yaml_path = Path(data_dir) / "soc" / vendor / f"{soc_lower}.yaml"
+    # sun50i-a64 is in allwinner/a64.yaml, imx8mp in nxp/imx8mp.yaml
+    name = _DATA_FILE.get(soc_lower) or f"rockchip/{_ROCKCHIP_FILE.get(soc_lower, soc_lower)}"
+    yaml_path = Path(data_dir) / "soc" / f"{name}.yaml"
     if not yaml_path.exists():
         return {}
 
     with yaml_path.open(encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
 
-    return data.get("bga", {})
+    bga = dict(data.get("bga") or {})
+    bga.update(bga.pop("grid", None) or {})
+    if isinstance(bga.get("pins"), list):  # imx8mp.yaml: a list of {pin, name, type}
+        bga["pins"] = {entry["pin"]: entry for entry in bga["pins"]}
+    return bga
+
+
+def _socs_with_bga() -> List[str]:
+    folder = Path(__file__).parent.parent / "data" / "soc"
+    return sorted(path.stem for path in folder.glob("*/*.yaml")
+                  if re.search(r"^bga:", path.read_text(encoding="utf-8"), re.M))
 
 
 # ───────────────────────────── pads used by a board ─────────────────────────
+
+def board_pads_of(model: SoC) -> Dict[str, Dict[str, Any]]:
+    """``{pad name: attributes}`` for the pads a board uses, {} if the tree has no names.
+
+    Allwinner ("PB8") and Qualcomm ("gpio12") trees name the pads.  Amlogic trees name
+    pin groups ("uart_a_tx"), i.MX trees give register offsets.
+    """
+    from socc.overlay.merger import used_pads
+    pads = rockchip_board_pads(model)
+    if pads or model.is_built_on("rockchip"):
+        return pads
+    for name, uses in used_pads(model).items():
+        match = re.fullmatch(r"(P[A-Z]|[a-z]+)(\d+)", name)
+        pads[name] = {"bank": match.group(1) if match else "", "pin": match.group(2) if match else "",
+                      "function": "; ".join(sorted(uses)),
+                      "peripheral": ", ".join(sorted(set().union(*uses.values())))}
+    return pads
+
 
 def rockchip_board_pads(model: SoC) -> Dict[str, Dict[str, Any]]:
     """Return ``{pad name: attributes}`` for the pads a Rockchip board uses.
@@ -330,7 +348,8 @@ def render_bga_heatmap(
     if not bga_data:
         raise ValueError(
             f"No BGA layout data found for '{soc_name}'. "
-            f"Add a 'bga:' section to the corresponding YAML file in socc/data/soc/."
+            f"Only {', '.join(_socs_with_bga())} have one; "
+            f"--format csv lists the pads that a board uses."
         )
 
     rows: List[str] = bga_data.get("rows", [])

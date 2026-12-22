@@ -26,7 +26,10 @@ OUTPUT = ROOT / "socc" / "data" / "bindings.json"
 DTS_DIRS = ("arch/arm64/boot/dts/rockchip", "arch/arm64/boot/dts/allwinner",
             "arch/arm64/boot/dts/amlogic", "arch/arm64/boot/dts/qcom",
             "arch/arm/boot/dts/allwinner", "arch/riscv/boot/dts/allwinner")
-DTS_FILES = ("arch/arm64/boot/dts/freescale/imx[89]*",)
+DTS_FILES = (
+    "arch/arm64/boot/dts/freescale/[!f]*",  # with mba8*, tqma8* and others that boards include
+    "arch/arm/boot/dts/*.dtsi",  # cros-ec-*.dtsi, included by Chromebooks
+)
 
 
 def bindings_tree() -> Path:
@@ -105,9 +108,12 @@ def main() -> int:
     lines = [f"{json.dumps(file)}: " + json.dumps(
                  {"title": titles[file], "compatible": sorted(names)}, ensure_ascii=False)
              for file, names in sorted(chosen.items())]
+    # "socc audit bindings" tells these from strings that mainline does not use at all
+    other = sorted(used.difference(*chosen.values()))
     source = f"{BINDINGS} at mainline Linux commit {mainline_tree.MAINLINE_COMMIT}"
     text = (f'{{"_generated": "by scripts/gen_binding_data.py - do not edit",\n'
-            f'"_source": {json.dumps(source)},\n' + ",\n".join(lines) + "}\n")
+            f'"_source": {json.dumps(source)},\n'
+            f'"_without_binding": {json.dumps(other)},\n' + ",\n".join(lines) + "}\n")
     json.loads(text)
     print(f"{len(lines)} bindings, {sum(map(len, chosen.values()))} of {len(used)} compatible strings")
     old = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""

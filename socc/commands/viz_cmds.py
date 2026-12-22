@@ -89,7 +89,8 @@ def viz_topology(dts_file: Optional[str], soc: Optional[str], output: Optional[s
 @click.argument("dts_file", type=click.Path(exists=True), required=False)
 @click.option("--soc", "soc_name", type=FuzzySoCType(ALL_SOC_CHOICES), metavar="SOC",
               default=None, required=True,
-              help="SoC identifier (must have a 'bga:' section in its YAML).")
+              help="SoC identifier. The html page exists for the SoCs with ball data: "
+                   "rk3588, rk3568, rk3566 and imx8mp.")
 @click.option("-o", "--output", default=None, metavar="FILE")
 @click.option("--format", "fmt", type=click.Choice(["html", "xlsx", "csv"]),
               default="html", show_default=True,
@@ -100,34 +101,41 @@ def viz_pinmap(dts_file: Optional[str], soc_name: str, output: Optional[str],
                fmt: str, no_dts: bool):
     """Generate a pin-assignment matrix for a SoC.
 
+    The pads that a board uses are listed for Rockchip, Allwinner and Qualcomm; Amlogic
+    and i.MX device trees do not name them. The ball positions on the html page are
+    hand-written and unverified.
+
     \b
     Examples:
         socc viz pinmap board.dts --soc rk3588
         socc viz pinmap board.dts --soc rk3588 --format xlsx -o rk3588_pins.xlsx
         socc viz pinmap --soc rk3588 --format csv -o pins.csv
     """
-    from socc.visualize.pinmap import UNVERIFIED_NOTICE, render_bga_heatmap, rockchip_board_pads
+    from socc.visualize.pinmap import UNVERIFIED_NOTICE, render_bga_heatmap, board_pads_of
 
-    dts_pinmux = None
-    board_pads = None
+    board_pads, pin_groups = {}, {}
     if dts_file and not no_dts:
         model = load_model(dts_file, soc_name)
-        dts_pinmux = model.pinmux_config or None
-        board_pads = rockchip_board_pads(model) or None
+        board_pads = board_pads_of(model)
+        pin_groups = model.pinmux_config  # of a fragment without devices
+        if not board_pads and not pin_groups:
+            click.echo(f"Warning: {dts_file} names no pads, so the pins that the board uses are "
+                       "not shown. Amlogic device trees name pin groups and i.MX device trees "
+                       "give register offsets.", err=True)
 
     if fmt == "html":
         out_path = output or f"{soc_name}-pinmap.html"
         try:
             result = render_bga_heatmap(soc_name=soc_name, output_path=out_path,
-                                        dts_pinmux=dts_pinmux, board_pads=board_pads)
+                                        dts_pinmux=pin_groups, board_pads=board_pads)
             click.echo(f"Pinout heatmap written to: {result}")
             click.echo(f"Warning: {UNVERIFIED_NOTICE}", err=True)
         except ValueError as e:
             click.echo(f"Error: {e}", err=True)
             raise SystemExit(1)
     else:
-        # xlsx / csv — build pin table from pinmux_config
-        _export_pin_table(soc_name, board_pads or dts_pinmux, output, fmt)
+        # xlsx / csv
+        _export_pin_table(soc_name, board_pads or pin_groups, output, fmt)
 
 
 # ── viz power-seq ─────────────────────────────────────────────────────────────

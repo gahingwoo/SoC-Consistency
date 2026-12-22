@@ -240,7 +240,7 @@ socc audit COMMAND [OPTIONS] ...
 
 | Subcommand | Old flat name | Description |
 |------------|--------------|-------------|
-| `socc audit bindings` | `socc audit` | Search for compatible strings of vendor kernels |
+| `socc audit bindings` | `socc audit` | Search for compatible strings of vendor kernels and for names no mainline board uses |
 | `socc audit bom` | `socc audit-bom` | Cross-check BOM CSV against DTS peripherals |
 | `socc audit kernel` | `socc audit-kernel` | Validate DTS-enabled devices against kernel config |
 | `socc audit amp` | `socc amp-audit` | AMP (Linux + RTOS) resource conflict detection |
@@ -358,7 +358,7 @@ socc generate COMMAND [OPTIONS] DTS_FILE
 |------------|--------------|-------------|
 | `socc generate qemu` | `socc generate-qemu` | Script for QEMU's `virt` machine with the board's CPUs and RAM, or C source of a machine |
 | `socc generate tests` | `socc generate-tests` | Bash script that checks on the board that devices and regulators have probed |
-| `socc generate saleae` | `socc generate-saleae` | Logic-analyzer channel and setting list (JSON, not verified to load in Logic 2) |
+| `socc generate saleae` | `socc generate-saleae` | Logic-analyzer channel and setting list (JSON of socc's own, never loaded in Logic 2) |
 | `socc generate headers` | `socc export-headers` | Bare-metal C peripheral address header |
 | `socc generate diagram` | `socc generate-diagram` | Mermaid / PlantUML / ASCII topology diagram |
 | `socc generate compliance` | `socc generate-compliance` | What marked nodes share with other devices, as input for ISO 26262 / IEC 61508 work |
@@ -377,7 +377,7 @@ socc viz COMMAND [OPTIONS]
 | Subcommand | Old flat name | Description |
 |------------|--------------|-------------|
 | `socc viz topology` | `socc topology` | Interactive HTML hardware topology graph |
-| `socc viz pinmap` | `socc pinmap` | HTML BGA pin heatmap for a SoC |
+| `socc viz pinmap` | `socc pinmap` | Pads a board uses (csv, xlsx; Rockchip, Allwinner, Qualcomm) or HTML BGA heatmap (rk3588, rk3568, imx8mp; ball positions unverified) |
 | `socc viz power-seq` | `socc power-seq` | ASCII power-rail startup sequence chart |
 
 ---

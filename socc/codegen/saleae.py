@@ -94,7 +94,9 @@ _CONTROLLERS = {"i2c": "I2C", "spi": "SPI", "serial": "Async Serial", "uart": "A
 def generate_saleae_workspace(soc: SoC, dts_name: str = "board.dts") -> Dict[str, Any]:
     """Return the channels and analyzers as a JSON-serialisable dict."""
     ws = SaleaeWorkspace(sample_rate_hz=1_000_000)
-    notes: List[str] = ["Channel numbers are consecutive; connect the probes accordingly."]
+    notes: List[str] = [
+        "This is a list made by socc, not a file of Saleae; it was never loaded in Logic 2.",
+        "Channel numbers are consecutive; connect the probes accordingly."]
     left_out: List[str] = []
     console, console_baud = dt.console(soc)
 
