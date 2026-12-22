@@ -10,11 +10,8 @@ PWR-101 — ``regulator-always-on`` prevents the kernel from turning off a
   SoC fabric) but a power-leak bug when applied to peripheral supplies (USB
   hub, SD card, camera, display backlight, WiFi, audio CODEC).
 
-PWR-102 — A PMIC node that is the primary system power controller must be
-  reachable from the resume path.  If it lives behind an I2C controller and
-  that controller is suspended before the PMIC's wakeup interrupt fires, the
-  system will hang on resume.  The ``wakeup-source`` property instructs the
-  kernel to keep the I2C controller and IRQ path active through suspend.
+PWR-102 — ``wakeup-source`` lets the interrupt of a PMIC wake the board.  It is
+  expected where mainline uses it, i.e. on the Rockchip RK8xx PMICs.
 """
 
 from __future__ import annotations
@@ -23,7 +20,7 @@ import re
 from typing import Dict, FrozenSet, List, Set
 
 from socc.model import SoC, Violation
-from socc.rules.base import BaseRule, CheckContext
+from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 
 # ── Keyword classifiers ───────────────────────────────────────────────────────
@@ -84,6 +81,12 @@ def _get_compatible_str(props: dict) -> str:
 
 def _has_keyword(text: str, keywords: FrozenSet[str]) -> bool:
     return any(kw in text for kw in keywords)
+
+
+def _is_peripheral(text: str) -> bool:
+    """Match peripheral keywords at the start of a word: "ar0330" is a camera,
+    ppvar-centerlogic (rk3399-gru.dtsi) is not."""
+    return any(re.search(rf"(?<![a-z]){re.escape(kw)}", text) for kw in _PERIPHERAL_KEYWORDS)
 
 
 def _is_critical(text: str) -> bool:
@@ -150,6 +153,35 @@ def _suspend_state_is_set(model: SoC, path: str) -> bool:
     )
 
 
+def _is_pmic_output(node) -> bool:
+    return node.parent is not None and node.parent.name.startswith("regulators")
+
+
+def _feeds_soc_pads(model: SoC, path: str) -> bool:
+    """True if the rail powers the IO pads of the SoC and not only a peripheral.
+
+    That is stated by vcc-p?-supply of the pin controller (sun50i-a64-olinuxino.dts,
+    reg_dcdc1), by an IO domain node (rk3368-lion.dtsi, vcc33_io) or by
+    vqmmc-supply, the IO voltage on both ends of the MMC bus: rk3328-roc.dtsi
+    gives vcc_sdio both to vqmmc-supply and to vccio3-supply of the io-domains.
+    "vcc-io" is the name of that rail: it is vcc-pc-supply and others in
+    sun50i-h700-anbernic-rg35xx-2024.dts, while sunxi-libretech-all-h3-cc.dtsi
+    does not list the pads.
+    """
+    name = str(model.nodes[path].properties.get("regulator-name", "")).lower()
+    if re.fullmatch(r"vcc[-_]?io", name):
+        return True
+    for node in model.nodes.values():
+        is_pads = any("pinctrl" in c or c.endswith("-io-voltage-domain")
+                      for c in iter_compatibles(node))
+        for prop, value in node.properties.items():
+            if prop == "vqmmc-supply" or (is_pads and prop.endswith("-supply")):
+                if any(target is not None and target.path == path
+                       for _, target, _ in model.phandle_args(value, None)):
+                    return True
+    return False
+
+
 def _tree_consumers(model: SoC, path: str) -> List[str]:
     """Consumers that are not devices, e.g. the PMIC and power domains."""
     return [
@@ -171,6 +203,14 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
     The rule fires with *warning* severity (not error) because ``regulator-
     always-on`` is occasionally required to work around missing regulator-
     control logic, but it should always be reviewed.
+
+    Two kinds of rail are not peripheral-only and are not reported:
+      - rails that also power the IO pads of the SoC, see _feeds_soc_pads
+      - PMIC outputs whose regulator-name does not name a peripheral.  They feed
+        more than the tree lists: sun55i-t527-orangepi-4a.dts names one
+        "vcc-cvp-pc-lvds-mcsi-pk-efuse-pcie-edp-1v8", and imx8mp-skov-reva.dtsi
+        lists an ADC and the SD card on "VDD_3V3".  "avdd-csi" in sun50i-a64-amarula-relic.dts
+        or "vcc-phy" in sun50i-a64-bananapi-m64.dts say what they are for.
     """
 
     code = "PWR-101"
@@ -255,11 +295,17 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
                 c_lower = c.lower()
                 if _is_critical(c_lower):
                     critical_consumers.append(c)
-                elif _has_keyword(c_lower, _PERIPHERAL_KEYWORDS):
+                elif _is_peripheral(c_lower):
                     peripheral_consumers.append(c)
 
             if critical_consumers:
                 continue   # feeds a core resource — always-on is justified
+
+            if model.nodes and peripheral_consumers and (
+                    _feeds_soc_pads(model, ir_node.path)
+                    or (_is_pmic_output(ir_node)
+                        and not _is_peripheral(str(props.get("regulator-name", "")).lower()))):
+                continue
 
             if peripheral_consumers:
                 consumers_str = ", ".join(peripheral_consumers[:4])
@@ -292,27 +338,30 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
 # ── PWR-102 ───────────────────────────────────────────────────────────────────
 
 
+# PMICs whose mainline nodes have wakeup-source.  Of the pmic@* nodes with an
+# interrupt in arch/arm64/boot/dts/rockchip: 6 of 6 rk805, 14 of 21 rk808,
+# 38 of 39 rk809, 11 of 13 rk817 and 1 of 2 rk818.  The bindings of rk801 and
+# rk816 list the property as well; rk806 is 0 of 58.
+_WAKEUP_PMIC_RE = re.compile(r"rockchip,rk8(01|05|08|09|16|17|18)")
+
+
 class PWR102PMICMissingWakeupSource(BaseRule):
     """PWR-102: PMIC control node is missing ``wakeup-source``.
 
-    A Power Management IC is the root of the system's power tree.  On most
-    embedded designs the PMIC is controlled via I2C.  If the I2C bus
-    controller is suspended before the PMIC's interrupt line fires during
-    resume, the kernel cannot communicate with the PMIC to restore the
-    power state — the board hangs indefinitely on resume.
-
-    ``wakeup-source;`` on the PMIC DTS node instructs the kernel to keep the
-    I2C bus controller and the IRQ path active through suspend, ensuring the
-    PMIC can wake the system.
+    The property lets the interrupt of the PMIC (power key, RTC alarm) wake the
+    board from suspend.  Mainline uses it for the Rockchip RK8xx PMICs, e.g.
+    rk3399-rockpro64.dtsi (pmic@1b), and their bindings list it.  Not one of the
+    mainline nodes of an AXP (sun50i-a64-*.dts), PCA9450 or BD71847 (imx8mp-*.dts,
+    imx8mm-*.dts), Qualcomm SPMI PMIC, RK806 or TPS65185 has it, so its absence
+    says nothing there; the AXP power key driver enables wakeup by itself.
     """
 
     code = "PWR-102"
     name = "PMIC Control Node Missing wakeup-source"
     description = (
-        "A PMIC device node does not have the wakeup-source property.  "
-        "Without it the I2C/SPI bus that connects the PMIC to the SoC may "
-        "be fully suspended before the PMIC interrupt fires on resume, "
-        "causing a system hang."
+        "A PMIC node does not have the wakeup-source property that mainline boards "
+        "with this PMIC have.  Without it the PMIC interrupt (power key, RTC alarm) "
+        "may not wake the board from suspend."
     )
     severity = "warning"
 
@@ -331,9 +380,8 @@ class PWR102PMICMissingWakeupSource(BaseRule):
                 continue
             if model.nodes and "interrupts" not in props and "interrupts-extended" not in props:
                 continue  # no interrupt line (rk8602, tps62864): cannot wake anything
-            if "rockchip,rk806" in compat:
-                # No mainline rk806 node has wakeup-source, unlike rk805,
-                # rk808, rk809, rk817 (rk3588-rock-5b-5bp-5t.dtsi, pmic@0).
+            if model.nodes and not any(
+                    _WAKEUP_PMIC_RE.fullmatch(c) for c in iter_compatibles(ir_node)):
                 continue
 
             # Only flag if the node is enabled
@@ -352,11 +400,8 @@ class PWR102PMICMissingWakeupSource(BaseRule):
                         f"wakeup-source property."
                     ),
                     impact=(
-                        "During deep sleep (suspend-to-RAM) the I2C bus "
-                        "controller may be powered off before the PMIC can "
-                        "signal a wakeup event.  The system will hang on "
-                        "resume with no error output — only PMIC watchdog "
-                        "or manual power-cycle can recover it."
+                        "The interrupt of the PMIC (power key, RTC alarm) may "
+                        "not wake the board from suspend."
                     ),
                     suggestion=(
                         f"Add  wakeup-source;  to the {node_name} DTS node:\n"
