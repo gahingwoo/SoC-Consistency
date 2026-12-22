@@ -81,10 +81,12 @@ class ML002MissingVDDAO(BaseRule):
         if not model.power_tree.nodes:
             return violations
 
-        has_vddao = any(
-            "vddao" in node_name.lower() or "ao" in node_name.lower()
-            for node_name in model.power_tree.nodes
-        )
+        # A compiled DTB has no labels; meson-g12b-odroid-go-ultra.dts names
+        # DCDC_REG4 of its PMIC "vddao_3v3" in regulator-name only.
+        names = [*model.power_tree.nodes, *(
+            str(node.properties["regulator-name"]) for node in model.nodes.values()
+            if "regulator-name" in node.properties)]
+        has_vddao = any("ao" in name.lower() for name in names)
 
         if not has_vddao:
             violations.append(

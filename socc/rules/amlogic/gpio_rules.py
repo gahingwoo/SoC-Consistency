@@ -13,7 +13,7 @@ from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 def _iter_phandle_names(value) -> Iterator[str]:
@@ -33,7 +33,13 @@ def _iter_phandle_names(value) -> Iterator[str]:
 
 
 class ML201GPIOControllerMissing(BaseRule):
-    """ML-201: GPIO controller node absent."""
+    """ML-201: GPIO controller node absent.
+
+    Basis: meson-gxbb.dtsi, meson-gxl.dtsi and meson-g12-common.dtsi have one
+    "amlogic,meson-*-periphs-pinctrl" and one "amlogic,meson-*-aobus-pinctrl".
+    Newer SoCs have a single controller (meson-s4.dtsi), so for those only a
+    tree without any Amlogic pin controller is reported.
+    """
 
     code = "ML-201"
     name = "GPIO Controller Missing"
@@ -47,15 +53,22 @@ class ML201GPIOControllerMissing(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        gpio_nodes = [
-            n for n in model.devices
-            if "gpio" in n.lower() or "pinctrl" in n.lower() or "pio" in n.lower()
+        if not model.devices or model.is_overlay:
+            return violations
+        compatibles = [
+            compat for node in (model.nodes or model.devices).values() if model.is_enabled(node)
+            for compat in iter_compatibles(node) if compat.startswith("amlogic,")
         ]
+        if context.soc_name.startswith(("meson-gx", "meson-axg", "meson-g12", "meson-sm1")):
+            missing = [kind for kind in ("periphs-pinctrl", "aobus-pinctrl")
+                       if not any(c.endswith(f"-{kind}") for c in compatibles)]
+        else:
+            missing = [] if any("pinctrl" in c for c in compatibles) else ["pinctrl"]
 
-        if not gpio_nodes and model.devices:
+        for kind in missing:
             violations.append(
                 self._create_violation(
-                    message="No GPIO/pinctrl controller node found in the device tree.",
+                    message=f"No GPIO/pinctrl controller node (amlogic,*{kind}) found in the device tree.",
                     impact=(
                         "All GPIO consumers will fail to probe; "
                         "card-detect, reset, and enable GPIOs will be unavailable."
@@ -65,7 +78,7 @@ class ML201GPIOControllerMissing(BaseRule):
                         "and aobus-pinctrl, e.g. meson-gxbb.dtsi."
                     ),
                     location="/soc/pinctrl",
-                    affected_nodes=["periphs-pinctrl", "aobus-pinctrl"],
+                    affected_nodes=[kind],
                 )
             )
 
