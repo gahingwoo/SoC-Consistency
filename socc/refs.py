@@ -45,6 +45,7 @@ _SPECIFIER = (
     (re.compile(r"hwlocks"), "#hwlock-cells"),
     (re.compile(r"nvmem-cells"), "#nvmem-cell-cells"),
     (re.compile(r"mux-controls"), "#mux-control-cells"),
+    (re.compile(r"mux-states"), "#mux-state-cells"),
     (re.compile(r"access-controllers"), "#access-controller-cells"),
     (re.compile(r"qcom,freq-domain"), "#freq-domain-cells"),
     (re.compile(r"qcom,smem-states"), "#qcom,smem-state-cells"),
@@ -53,21 +54,24 @@ _SPECIFIER = (
 
 # <&target N cells>: the size is part of the binding
 _FIXED = {
-    "allwinner,sram": 1, "fsl,blk-ctrl": 1, "fsl,stop-mode": 2, "gpio-ranges": 3, "i2c-parent": 1, "intf_mode": 1,
-    "qcom,dload-mode": 1, "qcom,halt-regs": 3, "qcom,spare-regs": 1,
+    "allwinner,sram": 1, "fsl,blk-ctrl": 1, "fsl,mipi-phy-gpr": 1, "fsl,stop-mode": 2,
+    "fsl,usbmisc": 1, "gpio-ranges": 3, "i2c-parent": 1, "intf_mode": 1,
+    "qcom,4ln-config-sel": 2, "qcom,dload-mode": 1, "qcom,ext-regs": 2,
+    "qcom,qaccept-regs": 3, "qcom,spare-regs": 1, "qcom,tcsr-reg": 1,
 }
 
 # <&target ...>
 _PLAIN = re.compile(r"""
     .+-supply | pinctrl-\d+ | .*-?grf | .+-syscon | power-supplies | regulator-coupled-with
-  | (simple-audio-card,)?(bitclock-master|frame-master|aux-devs) | audio-(aux-devs|cpu)
+  | (simple-audio-card,)?(bitclock-master|frame-master|aux-devs) | audio-(asrc|aux-devs|codec|cpu)
   | affinity | allwinner,(codec-analog-controls|pipelines) | amlogic,(ao-secure|ao-sysctrl|canvas)
   | backlight | cpu | cpus | cpu-idle-states | dais | ddc-i2c-bus | devfreq-events
-  | domain-idle-states | ethernet | extcon | hdmi-phandle
+  | domain-idle-states | ethernet | extcon | fsl,ddrc | gpr | hdmi-phandle
+  | i2c-bus | links | sfp | (spdif|ssi)-controller
   | interrupt-affinity | interrupt-parent | wakeup-parent | leds | lens-focus | mdio-parent-bus
   | memory-region | mmc-pwrseq | monitored-battery | next-level-cache | nvmem
   | operating-points-v2 | panel | peer-hub | phy | phy-handle | pm_qos | ports
-  | qcom,(bcm-voters|gmu|ice|qmp|rproc|rx-device|tx-device) | regmap | remote-endpoint
+  | qcom,(bcm-voters|gmu|ice|qmp|rpm-msg-ram|rproc|rx-device|saw-reg|tx-device) | regmap | remote-endpoint
   | required-opps | rockchip,(codec|cpu|pmu) | secure-monitor | shmem | slim-ifc-dev
   | snps,(axi-config|mtl-rx-config|mtl-tx-config) | sram | syscon | trip
 """, re.VERBOSE)
@@ -94,6 +98,8 @@ def _layout(soc: SoC, node: IRNode, prop: str) -> Optional[Tuple[int, Tuple[str,
         partitioned = parent is not None and any(
             child.name == "ppi-partitions" for child in parent.children)
         return (3, (), 0) if partitioned else None
+    if prop == "qcom,halt-regs":  # one target, then 1, 3 or 4 offsets into it
+        return 0, (), len(_flatten(node.properties[prop])) - 1
     if prop in _FIXED:
         return 0, (), _FIXED[prop]
     # a hog names pins of its parent bank: <pin flags>
