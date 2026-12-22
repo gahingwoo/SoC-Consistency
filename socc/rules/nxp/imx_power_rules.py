@@ -37,6 +37,16 @@ def _controls_cpu_voltage(model: SoC) -> bool:
     )
 
 
+def _scu_controls_power(model: SoC) -> bool:
+    """True on i.MX 8QM, 8QXP and 8DXL, whose SCU firmware talks to the PMIC.
+
+    imx8qxp.dtsi: "fsl,scu-pd" in the "fsl,imx-scu" node; no mainline board of these
+    SoCs describes the PMIC or a cpu-supply.
+    """
+    return any("fsl,scu-pd" in _compat_of(node) and model.is_enabled(node)
+               for node in model.nodes.values())
+
+
 def _has_pmic(model: SoC) -> bool:
     """True if an enabled chip has a ``regulators`` node, whoever made it.
 
@@ -82,7 +92,7 @@ class IMX201PmicMissing(BaseRule):
         found = any(
             any(tok in _compat_of(node) for tok in self._PMIC_TOKENS)
             for node in model.devices.values() if model.is_enabled(node)
-        ) or _has_pmic(model) or _controls_cpu_voltage(model) or any(
+        ) or _has_pmic(model) or _controls_cpu_voltage(model) or _scu_controls_power(model) or any(
             scmi_protocol(model, number) is not None for number in (PERF, POWER))
         if not found and not model.nodes:
             found = any(
