@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -151,6 +152,8 @@ def auto_detect_soc(filename: str) -> str:
 
     if "sun50i-h616" in fn or "h616" in fn or "h618" in fn:
         return "sun50i-h616"
+    if "sun50i-h64" in fn:  # sun50i-h64-remix-mini-pc.dts includes sun50i-a64.dtsi
+        return "sun50i-a64"
     if "sun50i-h6" in fn or "h6-" in fn or "-h6." in fn:
         return "sun50i-h6"
     if "sun50i-a64" in fn or "a64" in fn:
@@ -167,16 +170,29 @@ def auto_detect_soc(filename: str) -> str:
         return "sun55i-a527"
     if "sun55i-a733" in fn or "a733" in fn:
         return "sun55i-a733"
-    if "sun55i-a523" in fn or "a523" in fn:
+    if "h313" in fn or "sun50i-h700" in fn:  # both include sun50i-h616.dtsi
+        return "sun50i-h616"
+    if "sun55i-a523" in fn or "a523" in fn or "sun55i-h728" in fn:  # sun55i-h728-x96qpro+.dts
         return "sun55i-a523"
 
     for chip in ["sdm845", "sm8250", "sm8350", "sm8450", "sc7180", "sc7280", "sc8280xp", "qcs6490", "qcs9100", "msm8998"]:
         if chip in fn:
             return chip
 
+    # The family name is unambiguous, the chip name is not: "s905d" is GXL, but
+    # meson-sm1-s905d3-libretech-cc.dts is SM1.
+    for family in ["gxbb", "gxl", "gxm", "g12a", "g12b", "sm1", "axg"]:
+        if f"meson-{family}" in fn:
+            return f"meson-{family}"
+    if "qcm6490" in fn:  # QCS6490 boards declare "qcom,qcm6490", both use kodiak.dtsi
+        return "qcs6490"
+
+    if "amlogic-a5" in fn or "a113x2" in fn:  # amlogic-a5-a113x2-av400.dts; not AXG
+        return "amlogic-a5"
     if "gxbb" in fn or "s905." in fn or "s905-" in fn:
         return "meson-gxbb"
-    if "gxl" in fn or "s905x" in fn or "s905d" in fn or "s905w" in fn:
+    # S905X2 and later are other families (amlogic-s7d-s905x5m-bm202.dts)
+    if "gxl" in fn or re.search(r"s905[xdw](?!\d)", fn):
         return "meson-gxl"
     if "gxm" in fn or "s912" in fn:
         return "meson-gxm"
