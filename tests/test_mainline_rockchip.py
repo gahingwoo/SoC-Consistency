@@ -219,6 +219,9 @@ RULE_CASES = [
      "ca -> cb -> ca"),
     ("CK-105", "/ { " + FACTOR % ("ca", "ca", "xin24m", 0) + " };", "clock-div = 0"),
     ("MM-006", UART7_ON % "reg = <0x0 0xfebb0000 0x0 0x100>;", "0xfebb0000"),
+    ("MM-006", UART7_ON % "reg = <0x0 0xfeb90000 0x0 0x20000>;", "0xfeb90000"),
+    ("MM-006", UART7_ON % "reg = <0x0 0xfeba0000 0x100>;", "3 cells"),
+    ("MM-006", "&i2c1 { rtc@51 { reg = <51>; }; };", "rtc@51"),  # forgotten 0x
     ("BUS-401", '/ { x@feba0000 { compatible = "a,b"; reg = <0x0 0xfeba0000 0x0 0x100>; }; };'
      + UART7_ON % "", "serial@feba0000"),
     ("MEM-301", "/ { reserved-memory { a@10000000 { reg = <0 0x10000000 0 0x200000>; };"
@@ -234,10 +237,23 @@ RULE_CASES = [
     ("BND-001", "/ { k { interrupt-parent = <&gpio1>; interrupts = <35 8>; }; };", "interrupts"),
     ("BND-001", "&gpio1 { h { gpio-hog; gpios = <35 0>; output-high; }; };", "gpios"),
     # GPIO0_C2 is a PMIC_SLEEP pad: a second peripheral function still conflicts
+    # PMIC_SLEEP1 is wired to the rk806
+    ("PIN-203", "&pinctrl { t { g: g { rockchip,pins = <0 2 0 &pcfg_pull_none>; }; }; };"
+     '&uart7 { status = "okay"; pinctrl-0 = <&g>; };', "GPIO0_A2"),
     ("PIN-203", "&pinctrl { t { g: g { rockchip,pins = <0 18 3 &pcfg_pull_none>; }; }; };"
      '&uart7 { status = "okay"; pinctrl-0 = <&g>; };', "GPIO0_C2"),
     ("PIN-301", '&uart7 { status = "okay"; /delete-property/ pinctrl-0; /delete-property/ pinctrl-names; };',
      "serial@feba0000"),
+    ("PIN-301", "&uart2 { /delete-property/ pinctrl-0; };", "serial@feb50000"),  # console
+    ("PIN-301", UART7_ON.replace("<&uart7m1_xfer>", "<>") % "", "serial@feba0000"),
+    ("PIN-204", "&pinctrl { t { g { rockchip,pins = <1 4 &pcfg_pull_none>; }; }; };", "3 cells"),
+    ("THM-004", "/ { thermal-zones { package-thermal { thermal-sensors; }; }; };", "package-thermal"),
+    ("IRQ-501", "&uart7 { status = \"okay\"; pinctrl-0 = <&uart7m1_xfer>;"
+     " interrupts-extended = <&gic 0 333 4 0>; };", "SPI 333"),
+    ("PWR-101", '/ { wifi-regulator { compatible = "regulator-fixed"; regulator-name = "wifi";'
+     " regulator-always-on; enable-gpios = <&gpio3 31 0>; }; };", "wifi-regulator"),
+    ("PD-006", '/ { wifi-regulator { compatible = "regulator-fixed"; regulator-name = "wifi";'
+     " regulator-always-on; }; };", "wifi-regulator"),
     ("PD-005", "/ { " + "".join(
         f"q{i} {{ vcc-supply = <&vcc5v0_sys>; }}; " for i in range(30)) + "};", "vcc5v0_sys"),
     ("PWR-102", '&i2c1 { p@20 { compatible = "rockchip,rk809"; reg = <0x20>;'
@@ -253,11 +269,71 @@ def test_rule_reports_its_fault(code, dts, part, rock5b, tmp_path):
     assert any(v["code"] == code and part in v["message"] for v in found), found
 
 
+def test_macro_does_not_hide_other_errors(rock5b, tmp_path):
+    dts = ("/ { a { interrupts-extended = <&gpio1 RK_PB1 8>; }; b { reset-gpios = <&gpio1 40 0>; };"
+           " c { thermal-sensors = <>; interrupts = <>; reg = <>; clocks = <X>; }; };")
+    assert [e["code"] for e in run_check(tmp_path, f"{rock5b}\n{dts}\n")] == ["BND-001"]
+
+
+def test_spmi_address_is_not_a_64_bit_number(tmp_path):
+    dts = """/dts-v1/; / { compatible = "qcom,sm8250"; spmi@c440000 {
+    #address-cells = <2>; #size-cells = <0>; pmic@2 { reg = <2 0>; }; }; };"""
+    assert "MM-006" not in [v["code"] for v in findings(tmp_path, dts, "sm8250.dts")]
+
+
+OTHER_BOARDS = [  # one per remaining Rockchip SoC with generated data
+    "px30-evb.dts", "rk3308-evb.dts", "rk3326-odroid-go2.dts", "rk3328-evb.dts",
+    "rk3399-rockpro64.dts", "rk3528-radxa-e20c.dts", "rk3562-evb2-v10.dts",
+    "rk3566-quartz64-a.dts", "rk3568-rock-3a.dts", "rk3368-px5-evb.dts",
+]
+
+
+@pytest.mark.parametrize("board", OTHER_BOARDS)
+def test_other_rockchip_board_has_no_error(board, tree, tmp_path):
+    text = preprocess(tree, tree / DTS_DIR / board)
+    assert run_check(tmp_path, text, board) == []
+    assert run_check_dtb(tmp_path, text, board) == []
+
+
+@pytest.mark.parametrize("text,part", [
+    ("clock: {a: {min_freq: 1}}", "unknown section 'clock'"),
+    ("bus_slaves:", "must be a mapping"),
+    ("bus_slaves: {a: 5}", "bus_slaves.a"),
+    ("memory: {a: {start: x, size: 1}}", "memory.a.start"),
+    ("- a", "mapping of sections"),
+])
+def test_bad_constraints_are_rejected(text, part, rock5b, tmp_path):
+    limits, dts = tmp_path / "limits.yaml", tmp_path / "rk3588-x.dts"
+    limits.write_text(text)
+    dts.write_text(rock5b)
+    result = CliRunner().invoke(check, [str(dts), "--constraints", str(limits)])
+    assert result.exit_code == 1 and part in result.stderr
+
+
+def test_constraints_accept_exponents_and_hex(tmp_path):
+    from socc.constraints import load_constraints
+    path = tmp_path / "limits.yaml"
+    path.write_text("clocks: {a: {max_freq: 2.4e9}}\nmemory: {m: {start: '0x10', size: 0x20}}\n")
+    assert load_constraints(str(path)) == {
+        "clocks": {"a": {"max_freq": 2.4e9}}, "memory": {"m": {"start": 16, "size": 32}}}
+
+
+def test_included_file_change_is_seen(tmp_path):
+    board, common = tmp_path / "rk3588-x.dts", tmp_path / "common.dtsi"
+    board.write_text('/dts-v1/;\n#include "common.dtsi"\n')
+    body = '/ {{ compatible = "rockchip,rk3588"; r {{ regulator-min-microvolt = <{}>; regulator-max-microvolt = <900000>; }}; }};\n'
+    for low, code in ((800000, 0), (950000, 3)):
+        common.write_text(body.format(low))
+        assert CliRunner().invoke(check, [str(board), "--preprocess"]).exit_code == code
+
+
 @pytest.mark.parametrize("board", ["rk3588-rock-5b.dts", "rk3588s-orangepi-5.dts", "rk3576-rock-4d.dts"])
 def test_mainline_warnings(board, tree, tmp_path):
     source = next(b for b in board_files(tree) if b.name == board)
     found = findings(tmp_path, preprocess(tree, source), board)
-    assert [v["message"] for v in found if v["severity"] == "warning"] == []
+    # PWR-101 is true of switchable rails that mainline keeps always-on
+    assert [v["message"] for v in found
+            if v["severity"] == "warning" and v["code"] != "PWR-101"] == []
 
 
 def test_constraints_file(rock5b, tmp_path):

@@ -157,7 +157,9 @@ These rules are reported by the dedicated diagnostic subcommands.
 
 Some rules compare the device tree with values it does not contain. Pass them
 in a YAML file: `socc check board.dts --constraints limits.yaml`. A rule whose
-section is missing does nothing.
+section is missing does nothing; an unknown section or a value that is not a
+number is an error. PD-002 reports every regulator that `regulators` does not
+list, so either list them all or add `--ignore-rule PD-002`.
 
 ```yaml
 regulators:                 # PD-002 (must be listed), PD-004 (limits in V)
@@ -306,8 +308,8 @@ The last binding silently wins; the first device's signal is unrouted.
 **Severity**: error | **Applies to**: Rockchip
 
 The pinctrl groups of two enabled devices select the same pad. On RK3588 the
-PMIC_SLEEP pads of the shared `pmic-pins` group are not counted, because that
-group muxes all six outputs whether or not the board wires them.
+pads of PMIC_SLEEP4 to 6 in the shared `pmic-pins` group may be reused as GPIOs,
+because that group muxes all six outputs and the RK806 has three inputs.
 
 **Fix**: move one device to another pad, or disable the unused device.
 
