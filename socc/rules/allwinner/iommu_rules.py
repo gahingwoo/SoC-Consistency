@@ -69,7 +69,12 @@ class AW301IommuMasterIdCollision(BaseRule):
         # (controller, master_id) -> [device names]
         usage: Dict[Tuple[str, int], List[str]] = {}
         for dev_name, dev_node in model.devices.items():
-            for ctrl, mid in _iommu_bindings(dev_node.properties.get("iommus")):
+            value = dev_node.properties.get("iommus")
+            # in a compiled DTB the references are numbers, not labels
+            bindings = _iommu_bindings(value) or [
+                (f"&{model.ref_name(ref, target)}", args[0])
+                for ref, target, args in model.phandle_args(value or [], "#iommu-cells") if args]
+            for ctrl, mid in bindings:
                 usage.setdefault((ctrl, mid), []).append(dev_name)
 
         for (ctrl, mid), devs in usage.items():

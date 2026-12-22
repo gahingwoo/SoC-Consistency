@@ -230,3 +230,15 @@ def test_ao_uart_with_the_clock_and_pins_of_the_main_domain():
     assert codes(body % ("clkc", "ao"), "amlogic,g12b", "meson-g12b") == [("ML-103", uart)]
     assert codes(body % ("clkc_AO", "ee"), "amlogic,g12b", "meson-g12b") == [("ML-203", uart)]
     assert not codes(body % ("clkc_AO", "ao"), "amlogic,g12b", "meson-g12b")
+
+
+def test_iommu_master_id_in_a_binary():
+    """AW-301 took references for labels, but in a .dtb they are numbers."""
+    body = """iommu: iommu@30f0000 { compatible = "allwinner,sun50i-h6-iommu"; reg = <0x30f0000 0x10000>;
+                                     #iommu-cells = <1>; phandle = <7>; };
+              a@1000000 { compatible = "x,a"; reg = <0x1000000 0x1000>; iommus = <%s 0>; };
+              b@1c0e000 { compatible = "x,b"; reg = <0x1c0e000 0x1000>; iommus = <%s %d>; };"""
+    for ref in ("&iommu", "7"):
+        for number, collides in ((0, True), (3, False)):
+            found = codes(body % (ref, ref, number), "allwinner,sun50i-h6", "sun50i-h6")
+            assert ("AW-301" in {code for code, _ in found}) == collides
