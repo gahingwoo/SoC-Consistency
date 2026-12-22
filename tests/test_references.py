@@ -1,4 +1,4 @@
-"""REF-101, REF-102, REF-103, REF-104, GEN-403 and THM-006: faults that a board author makes, and
+"""REF-101 to REF-104, GEN-403, THM-006 and PIN-201: faults that a board author makes, and
 the valid forms next to them, which must stay silent.
 
 Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang or gcc.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.api import check_source  # noqa: E402
 
-NEW = {"REF-101", "REF-102", "REF-103", "REF-104", "GEN-403", "THM-006"}
+NEW = {"REF-101", "REF-102", "REF-103", "REF-104", "GEN-403", "THM-006", "PIN-201"}
 EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
@@ -255,10 +255,54 @@ def test_soc_without_any_trips():
     assert codes(board("sun50i-a133-liontron-h-a133l.dts")) == []
 
 
+# ── PIN-201 ──────────────────────────────────────────────────────────────────
+
+PAIR = 'xa { compatible = "a,b"; %s }; xb { compatible = "a,c"; %s };'
+
+
+def test_gpio_with_two_functions():
+    pair = PAIR % ("enable-gpios = <&gp 4 0>;", "reset-gpios = <&gp 4 0>;")
+    for soc in ("ti,am625", "qcom,sm8250", "fsl,imx8mp"):
+        assert codes(tree(pair, soc)) == ["PIN-201"]
+
+
+@pytest.mark.parametrize("nodes", [
+    PAIR % ("enable-gpios = <&gp 4 0>;", "reset-gpios = <&gp 5 0>;"),
+    PAIR % ("enable-gpios = <&gp 4 0>;", 'reset-gpios = <&gp 4 0>; status = "disabled";'),
+    # speaker amplifiers with one reset line (sm8450-sony-xperia-nagara.dtsi)
+    PAIR.replace("a,c", "a,b") % ("reset-gpios = <&gp 4 0>;", "reset-gpios = <&gp 4 0>;"),
+    # rails with one enable line (sun8i-h3-nanopi-duo2.dts)
+    'ra { compatible = "regulator-fixed"; regulator-name = "a"; gpio = <&gp 4 0>; };'
+    ' rb { compatible = "regulator-gpio"; regulator-name = "b"; enable-gpios = <&gp 4 0>; };',
+    # a MAC and its PHY (imx8mn-beacon-kit.dts)
+    'mac { compatible = "a,b"; phy-reset-gpios = <&gp 4 0>; p { compatible = "a,c"; reset-gpios = <&gp 4 0>; }; };',
+])
+def test_gpio_that_may_be_shared(nodes):
+    assert codes(tree(nodes)) == []
+
+
+def test_allwinner_bank_is_part_of_the_pin():
+    text = board("sun50i-a64-pinebook.dts")
+    pair = '/ { xa { compatible = "a,b"; enable-gpios = <&pio 4 3 0>; };' \
+           ' xb { compatible = "a,c"; reset-gpios = <&pio 4 %d 0>; }; };'
+    assert codes(text + pair % 5) == []
+    (found,) = both(text + pair % 3)
+    assert found["code"] == "PIN-201"
+
+
+def test_wifi_enable_line_named_twice_by_rockchips_kernel():
+    """rk3588s-tablet-v11.dts: /sdio-pwrseq and /wireless-wlan describe one Wi-Fi chip."""
+    nodes = ('sdio-pwrseq { compatible = "mmc-pwrseq-simple"; reset-gpios = <&gp 4 1>; };'
+             ' wireless-wlan { compatible = "wlan-platdata"; WIFI,poweren-gpios = <&gp 4 0>; };')
+    assert codes(tree(nodes, "rockchip,rk3588")) == []
+    other = nodes.replace("wlan-platdata", "a,b")
+    assert codes(tree(other, "rockchip,rk3588")) == ["PIN-201"]
+
+
 # ── all of them ──────────────────────────────────────────────────────────────
 
 def test_mainline_has_only_reviewed_findings():
-    """Only a few boards have mistakes of these kinds."""
+    """GEN-403, REF-104, THM-006 and PIN-201 on no mainline board at all."""
     rows = [row for table in ("check", "check_dtb") for board_rows in EXPECTED[table].values()
             for row in board_rows]
     assert not [row for row in rows if row.split()[1] in NEW - {"REF-101", "REF-102", "REF-103"}]

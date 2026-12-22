@@ -21,12 +21,12 @@ SPMI and MDIO do not count.  A mainline kernel much newer than the one socc was 
 looks the same.  In such a tree
 
 - COMP-101, SEC-202 and GEN-401 do not apply, nor do PD-005 on Rockchip, ML-002 on
-  Amlogic, AW-301 on Allwinner, and DMA-001 and SEC-201 on all but Rockchip;
+  Amlogic, AW-301 on Allwinner, and DMA-001, PIN-201 and SEC-201 on all but Rockchip;
 - PIN-301, THM-002 and THM-005 compare the board with itself: is every other bus of
   this kind given pins, does any zone have a critical trip or a cooling device;
 - PD-011 and AW-202 report a supply only if its whole range is outside that of mainline,
   THM-001 has a higher limit, BUS-404 on Rockchip accepts two chips at one address if
-  no other device depends on either, and PIN-201 and PIN-203 accept parts of which one is fitted
+  no other device depends on either, and PIN-201 (on Rockchip) and PIN-203 accept parts of which one is fitted
   (two touch controllers on one bus with the same interrupt and reset line).
 
 `socc check` says so in a note, which is part of the JSON, SARIF and annotations reports and of
@@ -388,11 +388,19 @@ around the device comes first by design and is not compared.
 
 #### <a id="pin-201"></a>PIN-201 — Duplicate pin definition
 
-**Severity**: error | **Applies to**: Rockchip
+**Severity**: error | **Applies to**: all SoCs
 
 Two enabled devices name the same GPIO in a `gpios` or `*-gpios` property.  Not
-reported: regulators that share an enable line (`rk3588-rock-5b-plus.dts`) and the
-two halves of one USB hub.  Pads in `pinctrl-N` groups are checked by PIN-203.
+reported: regulators that share an enable line (`rk3588-rock-5b-plus.dts`), the
+two halves of one USB hub, and the Wi-Fi enable line that Rockchip's kernel names in
+`sdio-pwrseq` and again in `wireless-wlan`.  Pads in `pinctrl-N` groups are checked by
+PIN-203.
+
+Boards of other vendors share lines on purpose more often, always with one function: the
+reset of two speaker amplifiers (`sm8450-sony-xperia-nagara.dtsi`) or of a PCIe controller
+and its port (`imx8mm-evkb.dts`).  There the rule reports a line that has two functions, such
+as `enable-gpios` of one device and `reset-gpios` of another, or two devices of different
+kinds in different places; and nothing in a vendor tree.  No mainline board has either.
 
 ---
 

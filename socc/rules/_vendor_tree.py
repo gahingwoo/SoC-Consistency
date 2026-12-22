@@ -37,8 +37,8 @@ _MANY = 4
 # What the rules do not do in a vendor tree: codes by vendor of the SoC, "" for all
 _SILENT = {"": ("COMP-101", "GEN-401", "SEC-202"), "allwinner": ("AW-301",),
            "amlogic": ("ML-002",), "rockchip": ("PD-005",)}
-# DMA-001 and SEC-201 look for unused IOMMUs instead on Rockchip's SoCs
-_SILENT_UNLESS_ROCKCHIP = ("DMA-001", "SEC-201")
+# On Rockchip's SoCs DMA-001 and SEC-201 look for unused IOMMUs instead, and PIN-201 applies
+_SILENT_UNLESS_ROCKCHIP = ("DMA-001", "PIN-201", "SEC-201")
 _RELAXED = {"": ("PIN-203", "PIN-301", "THM-001", "THM-002", "THM-005"),
             "allwinner": ("AW-202",), "rockchip": ("BUS-404", "PD-011", "PIN-201")}
 

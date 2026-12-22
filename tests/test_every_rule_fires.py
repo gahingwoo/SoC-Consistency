@@ -138,6 +138,10 @@ FAULTS = [
     ("PD-012", RK3588, "&vdd_npu_s0 { regulator-min-microvolt = <960000>; };"),
     ("PIN-201", RK3588, '/ { xa { compatible = "a,b"; reset-gpios = <&gpio4 3 0>; };'
      ' xb { compatible = "a,b"; reset-gpios = <&gpio4 3 0>; }; };'),
+    ("PIN-201", G12B, '/ { xa { compatible = "a,b"; enable-gpios = <&gpio 40 0>; };'
+     ' xb { compatible = "a,c"; reset-gpios = <&gpio 40 0>; }; };'),
+    ("PIN-201", A64, '/ { xa { compatible = "a,b"; enable-gpios = <&pio 4 3 0>; };'
+     ' xb { compatible = "a,c"; reset-gpios = <&pio 4 3 0>; }; };'),
     ("PIN-202", RK3588, '/ { touchscreen { compatible = "a,b"; reset-gpios = <&gpio4 3 0>; }; };',
      limits("gpio_voltage: {gpio4_*: 3.3}\ndevice_voltage: {touchscreen: 1.8}")),
     ("PIN-203", RK3588, "&pinctrl { t { tp: tp { rockchip,pins = <4 9 0 &pcfg_pull_none>; }; }; };"
