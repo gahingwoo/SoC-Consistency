@@ -306,58 +306,46 @@ class SEC202CryptoAccessibleFromNS(BaseRule):
 
 
 class SEC203DebugInterfaceEnabled(BaseRule):
-    """SEC-203: CoreSight / JTAG / ETM debug interface left enabled.
-
-    Debug and trace interfaces (CoreSight ETM, PTM, CTI, JTAG) should be
-    disabled in production firmware.  An enabled debug interface allows an
-    attacker with physical access to extract memory, set breakpoints, or
-    even access Secure-world state.
-    """
+    """SEC-203: CoreSight / JTAG / ETM components enabled, one finding per board."""
 
     code = "SEC-203"
     name = "Debug / Trace Interface Enabled in Production DTS"
     description = (
-        "A hardware debug or trace interface (CoreSight ETM/PTM, JTAG, "
-        "CPU PMU) is enabled in the DTS.  Production firmware should "
-        "disable these to prevent physical debug attacks."
+        "Hardware debug or trace components (CoreSight ETM/PTM/CTI, JTAG) are "
+        "enabled in the DTS.  Production builds may not need them."
     )
     severity = "info"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        violations: List[Violation] = []
-
-        for dev_name, dev_node in model.devices.items():
-            compat = _get_compatible_str(dev_node.properties)
-            if not _has_kw(compat, _DEBUG_COMPAT) and not _has_kw(dev_name.lower(), frozenset({"coresight", "etm", "ptm", "jtag"})):
-                continue
-
-            status = dev_node.properties.get("status", "okay")
-            if status not in ("okay", "ok", ""):
-                continue
-
-            violations.append(
-                self._create_violation(
-                    message=(
-                        f"Debug interface {dev_name!r} is enabled "
-                        f"({compat.split()[0] if compat else dev_name})."
-                    ),
-                    impact=(
-                        "Physical attackers can use CoreSight / JTAG to extract "
-                        "memory contents (including TrustZone Secure-world state), "
-                        "set execution breakpoints, or manipulate hardware registers."
-                    ),
-                    suggestion=(
-                        f"Set status = \"disabled\" on {dev_name} for production "
-                        f"builds. Disable JTAG via eFuse / OTP on production "
-                        f"hardware. Keep debug interfaces enabled only in "
-                        f"engineering/development builds."
-                    ),
-                    location=dev_node.path,
-                    affected_nodes=[dev_name],
-                )
-            )
-
-        return violations
+        # One trace system is one finding: sc7180.dtsi alone describes 43 parts of it
+        # (etm@7040000, funnel@6041000, replicator@6046000, ...).
+        parts = [
+            node for node in model.devices.values()
+            if model.is_enabled(node) and (
+                _has_kw(_get_compatible_str(node.properties), _DEBUG_COMPAT)
+                or _has_kw(node.name.lower(), frozenset({"coresight", "etm", "ptm", "jtag"})))
+            and "compatible" in node.properties
+        ]
+        if not parts:
+            return []
+        names = ", ".join(repr(node.name) for node in parts[:4])
+        return [self._create_violation(
+            message=(
+                f"{len(parts)} debug / trace component(s) enabled: {names}"
+                + (", ..." if len(parts) > 4 else "") + "."
+            ),
+            impact=(
+                "Linux can trace the CPUs through CoreSight.  Whether an external "
+                "debugger can attach is decided by fuses and firmware, not by the "
+                "device tree."
+            ),
+            suggestion=(
+                "Set status = \"disabled\" on the components for production builds that "
+                "do not need tracing, and lock JTAG by fuse."
+            ),
+            location=parts[0].path,
+            affected_nodes=[node.name for node in parts],
+        )]
 
 
 # ── Registration ──────────────────────────────────────────────────────────────
