@@ -832,115 +832,87 @@ def smart_diff(file_a: str, file_b: str, output_format: str,
 # ── explain ──────────────────────────────────────────────────────────────────
 
 @click.command()
-@click.argument("node_or_name")
-@click.argument("dts_file", type=click.Path(exists=True), required=False)
+@click.argument("node_or_name", required=False)
+@click.argument("dts_file", type=click.Path(exists=True, dir_okay=False), required=False)
 @click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), metavar="SOC", default=None,
-              help="Target SoC (default: auto-detect from filename).")
+              help="SoC name (informational).")
 @click.option("--list", "list_kb", is_flag=True, default=False,
-              help="List all documented hardware blocks in the knowledge base.")
-def explain(node_or_name: str, dts_file: Optional[str],
-            soc: Optional[str], list_kb: bool):
-    """Explain a DTS node or a rule code.
+              help="List all known compatible strings with their mainline binding.")
+@input_options
+def explain(node_or_name: Optional[str], dts_file: Optional[str],
+            soc: Optional[str], list_kb: bool, do_preprocess: bool, include_paths: tuple):
+    """Explain a DTS node, a rule code or a compatible string.
+
+    For a node it shows what the board file says about it (registers,
+    interrupts, clocks, supplies, who refers to it) and which binding of
+    mainline Linux describes the hardware.
 
     \b
     Examples:
-        socc explain BW-101                         # explain a rule
-        socc explain uart0 board.dts --soc rk3588   # explain a DTS node
-        socc explain --list                         # list all known blocks
+        socc explain BND-001                        # a rule
+        socc explain uart2 board.dts                # a node: label, name or path
+        socc explain rockchip,rk3588-i2c            # a compatible string
+        socc explain --list                         # all known compatible strings
     """
     import re as _re
-    from socc.explain import explain_node, render_explain, list_knowledge_base
+    from socc.explain import (
+        ANALYZER_CODES, explain_node, find_binding, find_nodes, list_knowledge_base,
+        render_binding, render_explain,
+    )
 
     if list_kb:
         click.echo(list_knowledge_base())
         return
+    if node_or_name is None:
+        raise click.UsageError("Name a rule code, a node or a compatible string, or use --list.")
 
-    # ── Rule-code mode: argument looks like "BW-101" or "CK-106" ────────────
-    if _re.fullmatch(r'[A-Z][A-Z0-9]+-\d+', node_or_name):
+    # ── DTS-node mode ────────────────────────────────────────────────────────
+    if dts_file is not None:
+        model = load_board(dts_file, soc, do_preprocess, include_paths)
+        nodes = find_nodes(node_or_name, model)
+        if len(nodes) == 1:
+            click.echo(render_explain(explain_node(nodes[0], model)))
+            return
+        if nodes:
+            click.echo(f"{node_or_name!r} matches {len(nodes)} nodes; name one of them:", err=True)
+            for node in nodes[:20]:
+                click.echo(f"  {node.path}", err=True)
+            if len(nodes) > 20:
+                click.echo(f"  ... and {len(nodes) - 20} more", err=True)
+        else:
+            click.echo(f"No node matching {node_or_name!r} found in {dts_file}.", err=True)
+        raise SystemExit(1)
+
+    # ── Rule-code mode: argument looks like "BW-101" or "IRQ-C01" ────────────
+    code = node_or_name.upper()
+    if _re.fullmatch(r"[A-Z]{2,5}-[A-Z]{0,2}\d+", code):
         registry = build_registry()
-        matched = [r for r in registry.list_all_rules() if r.code == node_or_name]
-        is_fuzzy_match = False
-        if not matched:
-            # fuzzy fallback: prefix match
-            matched = [r for r in registry.list_all_rules()
-                       if r.code.startswith(node_or_name.split("-")[0])]
-            is_fuzzy_match = bool(matched)
-        if not matched:
-            click.echo(
-                click.style(f"No rule found for code {node_or_name!r}.", fg="red"),
-                err=True,
-            )
-            click.echo("Try 'socc rules' to list all available codes.", err=True)
-            raise SystemExit(1)
+        rule = next((r for r in registry.list_all_rules() if r.code == code), None)
+        if rule is not None:
+            click.echo(f"{rule.code}  [{rule.severity.upper()}]  {rule.name}")
+            click.echo(f"  {rule.description}")
+            click.echo("  Reported by: socc check")
+            return
+        if code in ANALYZER_CODES:
+            command, meaning = ANALYZER_CODES[code]
+            click.echo(f"{code}\n  {meaning}\n  Reported by: {command}")
+            return
+        known = [r.code for r in registry.list_all_rules()] + list(ANALYZER_CODES)
+        import difflib
+        near = difflib.get_close_matches(code, known, n=3, cutoff=0.5)
+        click.echo(f"Error: there is no rule {code!r}."
+                   + (f" Did you mean: {', '.join(near)}?" if near else ""), err=True)
+        click.echo("Try 'socc rules' to list the rules of 'socc check'.", err=True)
+        raise SystemExit(1)
 
-        rule = matched[0]
-        if is_fuzzy_match:
-            click.echo(
-                click.style(
-                    f"Note: exact code {node_or_name!r} not found, "
-                    f"showing closest match: {rule.code}",
-                    fg="yellow",
-                ),
-                err=True,
-            )
-        _sev_color = {"error": "red", "warning": "yellow", "info": "cyan"}.get(
-            rule.severity, "white"
-        )
-
-        # Try to use rich; fall back to plain text
-        try:
-            from rich.console import Console
-            from rich.panel import Panel
-            from rich.markdown import Markdown
-
-            console = Console()
-            sev_label = click.style(rule.severity.upper(), fg=_sev_color, bold=True)
-            body = (
-                f"**Code:** `{rule.code}`  \n"
-                f"**Severity:** {rule.severity.upper()}  \n"
-                f"**Rule name:** {rule.name}\n\n"
-                f"---\n\n"
-                f"### What this rule checks\n{rule.description}\n\n"
-            )
-            if hasattr(rule, "impact") and rule.impact:
-                body += f"### Impact if violated\n{rule.impact}\n\n"
-            if hasattr(rule, "suggestion") and rule.suggestion:
-                body += f"### How to fix\n{rule.suggestion}\n\n"
-            console.print(Panel(Markdown(body), title=f"[bold]{rule.code}[/bold]",
-                                border_style=_sev_color))
-        except ImportError:
-            # rich not installed — plain text
-            sep = "=" * 72
-            click.echo(sep)
-            click.echo(f"  {rule.code}  [{rule.severity.upper()}]  {rule.name}")
-            click.echo(sep)
-            click.echo(f"\nDescription:\n  {rule.description}\n")
-            if hasattr(rule, "impact") and rule.impact:
-                click.echo(f"Impact:\n  {rule.impact}\n")
-            if hasattr(rule, "suggestion") and rule.suggestion:
-                click.echo(f"Fix:\n  {rule.suggestion}\n")
-            click.echo(sep)
+    # ── Compatible string ────────────────────────────────────────────────────
+    binding = find_binding([node_or_name])
+    if binding is not None:
+        click.echo(render_binding(binding))
         return
-
-    # ── DTS-node mode (original behaviour) ───────────────────────────────────
-    if dts_file is None:
-        click.echo("Error: DTS_FILE is required unless explaining a rule code or using --list.",
-                   err=True)
-        raise SystemExit(1)
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
-    result = explain_node(node_or_name, model)
-    if result is None:
-        click.echo(
-            f"No node matching {node_or_name!r} found in {dts_file}.\n"
-            "Try 'socc explain --list' to see documented blocks.",
-            err=True)
-        raise SystemExit(1)
-    click.echo(render_explain(result))
+    click.echo(f"Error: {node_or_name!r} is neither a rule code nor a compatible string known "
+               "to socc. To explain a node, also give the DTS file.", err=True)
+    raise SystemExit(1)
 
 
 # ── init ─────────────────────────────────────────────────────────────────────

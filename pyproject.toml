@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 include = ["socc*"]
 
 [tool.setuptools.package-data]
-"socc" = ["py.typed", "data/**/*.yaml"]
+"socc" = ["py.typed", "data/**/*.yaml", "data/*.json"]
 
 [project]
 name = "soc-consistency"
