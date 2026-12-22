@@ -1,16 +1,22 @@
 """DTS → human-readable documentation renderer.
 
 ``socc generate docs board.dts`` produces a Markdown or HTML document
-listing every enabled peripheral with its base address, clocks, voltage
-rail, IRQ, and GPIO assignments — suitable for sharing with hardware teams.
+listing every enabled device with its address, interrupts, clocks and supplies,
+and the regulators.
 """
 
 from __future__ import annotations
 
+import html
+import re
 from pathlib import Path
-from typing import Optional
+from typing import Dict, List, Tuple
 
-from socc.model.soc import SoC
+from socc import dt
+from socc.model import SoC, IRNode
+
+
+Table = Tuple[str, List[str], List[List[str]]]  # title, header, rows
 
 
 def render_dts_docs(
@@ -21,209 +27,166 @@ def render_dts_docs(
     fmt: str = "markdown",
 ) -> str:
     """Return a documentation string (Markdown or HTML) for *model*."""
-    if fmt == "html":
-        return _render_html(model, dts_path=dts_path, soc_name=soc_name)
-    return _render_markdown(model, dts_path=dts_path, soc_name=soc_name)
+    stem = Path(dts_path).stem if dts_path else "board"
+    tables = _tables(model, dts_path=dts_path, soc_name=soc_name)
+    return (_render_html if fmt == "html" else _render_markdown)(stem, tables)
+
+
+def _tables(model: SoC, *, dts_path: str, soc_name: str) -> List[Table]:
+    devices = [(name, node) for name, node in dt.devices(model) if "compatible" in node.properties]
+    tables: List[Table] = [("", ["Field", "Value"], [
+        ["DTS file", Path(dts_path).name if dts_path else "-"],
+        ["SoC", soc_name or model.name or "unknown"],
+        ["Enabled devices", str(len(devices))],
+    ])]
+
+    groups: Dict[str, List[List[str]]] = {}
+    for _, node in sorted(devices, key=lambda d: d[1].path):
+        compat = dt.compatibles(node)
+        groups.setdefault(_categorise(node.name, compat[0]), []).append([
+            node.path,
+            ", ".join(compat),
+            _address(node),
+            _interrupts(model, node),
+            _clocks(model, node),
+            ", ".join(f"{prop[:-7]}: {model.ref_name(ref, target)}"
+                      for prop, value in node.properties.items() if prop.endswith("-supply")
+                      for ref, target, _ in model.phandle_args(value, None)) or "—",
+        ])
+    for category in sorted(groups):
+        tables.append((category, ["Node", "Compatible", "Address", "Interrupts", "Clocks", "Supplies"],
+                       groups[category]))
+
+    clocks = [[clk.name, f"{clk.rate / 1e6:.1f} MHz"]
+              for clk in sorted(model.clock_tree.clocks.values(), key=lambda c: c.name) if clk.rate]
+    if clocks:
+        tables.append(("Clocks", ["Clock", "Rate"], clocks))
+
+    rails = []
+    for name, reg in sorted(model.power_tree.nodes.items()):
+        node = dt.regulator_node(model, name)
+        if node is None or model.is_enabled(node):
+            rails.append([name, dt.voltage_text(model, name), reg.parent or "—",
+                          "yes" if reg.always_on else "no"])
+    if rails:
+        tables.append(("Regulators", ["Regulator", "Voltage", "Input", "Always on"], rails))
+    return tables
 
 
 # ── Markdown ──────────────────────────────────────────────────────────────────
 
-def _render_markdown(model: SoC, *, dts_path: str, soc_name: str) -> str:
-    lines: list[str] = []
-    stem = Path(dts_path).stem if dts_path else "board"
-    soc_label = soc_name or model.name or "unknown"
+def _render_markdown(stem: str, tables: List[Table]) -> str:
+    def cell(text: str) -> str:
+        # HTML in a string from the device tree must not reach the renderer
+        return html.escape(text, quote=False).replace("|", "\\|").replace("\n", " ")
 
-    lines.append(f"# Hardware Documentation — `{stem}`")
-    lines.append("")
-    lines.append(f"| Field | Value |")
-    lines.append(f"|-------|-------|")
-    lines.append(f"| DTS file | `{Path(dts_path).name if dts_path else '-'}` |")
-    lines.append(f"| SoC | `{soc_label}` |")
-    lines.append(f"| Nodes | {len(model.devices)} |")
-    lines.append("")
-
-    # Group devices by rough category
-    _groups: dict[str, list] = {}
-    for name, node in sorted(model.devices.items()):
-        compat = str(node.properties.get("compatible", ""))
-        category = _categorise(name, compat)
-        _groups.setdefault(category, []).append((name, node))
-
-    for category in sorted(_groups.keys()):
-        lines.append(f"## {category}")
+    lines = [f"# Hardware Documentation — {cell(stem)}", ""]
+    for title, header, rows in tables:
+        if title:
+            lines += [f"## {title}", ""]
+        lines.append(f"| {' | '.join(header)} |")
+        lines.append("|" + "---|" * len(header))
+        lines += [f"| {' | '.join(map(cell, row))} |" for row in rows]
         lines.append("")
-        lines.append("| Node | Compatible | Base Address | IRQ | Notes |")
-        lines.append("|------|------------|-------------|-----|-------|")
-        for name, node in _groups[category]:
-            compat = node.properties.get("compatible", "—")
-            reg = node.properties.get("reg", "—")
-            base_addr = _extract_first_addr(reg)
-            irq = node.properties.get("interrupts", "—")
-            irq_str = _summarise_value(irq)
-            notes_parts = []
-            if node.properties.get("clocks"):
-                notes_parts.append("clocks")
-            if node.properties.get("iommus"):
-                notes_parts.append("iommu")
-            if node.properties.get("power-domains"):
-                notes_parts.append("power-domain")
-            notes = ", ".join(notes_parts) if notes_parts else "—"
-            lines.append(
-                f"| `{name}` | `{_summarise_value(compat)}` | `{base_addr}` "
-                f"| {irq_str} | {notes} |"
-            )
-        lines.append("")
-
-    # Clock summary
-    clocks = getattr(model, "clock_tree", None)
-    clocks = getattr(clocks, "clocks", {}) if clocks else {}
-    if clocks:
-        lines.append("## Clock Summary")
-        lines.append("")
-        lines.append("| Clock ID | Rate |")
-        lines.append("|----------|------|")        
-        for clk in sorted(clocks.values(), key=lambda c: c.name):
-            rate = f"{clk.rate / 1e6:.1f} MHz" if getattr(clk, "rate", None) else "—"
-            lines.append(f"| `{clk.name}` | {rate} |")
-        lines.append("")
-
-    # Power domain summary
-    power_nodes = getattr(model, "power_tree", None)
-    power_nodes = getattr(power_nodes, "nodes", {}) if power_nodes else {}
-    if power_nodes:
-        lines.append("## Power Domains")
-        lines.append("")
-        lines.append("| Domain | Voltage |")
-        lines.append("|--------|---------|")
-        for pd_name, pd in sorted(power_nodes.items()):
-            # Regulator stores volts in voltage_min / voltage_max (V → µV is * 1e6)
-            v_min = getattr(pd, "voltage_min", None) or 0
-            v_max = getattr(pd, "voltage_max", None) or 0
-            if v_max:
-                v_min_uv = round(v_min * 1e6)
-                v_max_uv = round(v_max * 1e6)
-                if v_min_uv == v_max_uv:
-                    volt = f"{v_max_uv / 1e6:.3f} V"
-                else:
-                    volt = f"{v_min_uv / 1e6:.3f}–{v_max_uv / 1e6:.3f} V"
-            else:
-                volt = "—"
-            lines.append(f"| `{pd_name}` | {volt} |")
-
-    lines.append("---")
-    lines.append("*Generated by [socc](https://github.com/gahingwoo/SoC-Consistency)*")
+    lines += [f"{_NOTE}", "", "---",
+              "*Generated by [socc](https://github.com/gahingwoo/SoC-Consistency)*"]
     return "\n".join(lines) + "\n"
 
 
 # ── HTML ──────────────────────────────────────────────────────────────────────
 
-def _render_html(model: SoC, *, dts_path: str, soc_name: str) -> str:
-    md = _render_markdown(model, dts_path=dts_path, soc_name=soc_name)
-    # Minimal HTML wrapper; avoids external dependencies
-    stem = Path(dts_path).stem if dts_path else "board"
-    # Convert simple Markdown tables / headings to HTML via basic substitution
-    rows: list[str] = []
-    for line in md.splitlines():
-        if line.startswith("# "):
-            rows.append(f"<h1>{line[2:]}</h1>")
-        elif line.startswith("## "):
-            rows.append(f"<h2>{line[3:]}</h2>")
-        elif line.startswith("### "):
-            rows.append(f"<h3>{line[4:]}</h3>")
-        elif line.startswith("---"):
-            rows.append("<hr>")
-        elif line.startswith("|"):
-            rows.append(f'<p class="row">{line}</p>')
-        elif line.strip() == "":
-            rows.append("")
-        else:
-            rows.append(f"<p>{line}</p>")
-    body = "\n".join(rows)
+def _render_html(stem: str, tables: List[Table]) -> str:
+    body = [f"<h1>Hardware Documentation — {html.escape(stem)}</h1>"]
+    for title, header, rows in tables:
+        if title:
+            body.append(f"<h2>{html.escape(title)}</h2>")
+        body.append("<table><thead><tr>" + "".join(f"<th>{h}</th>" for h in header)
+                    + "</tr></thead><tbody>")
+        body += ["<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in row) + "</tr>" for row in rows]
+        body.append("</tbody></table>")
+    body.append(f"<p>{html.escape(_NOTE)}</p>")
+    body.append("<hr><p>Generated by <a href='https://github.com/gahingwoo/SoC-Consistency'>socc</a></p>")
     return (
-        f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
-        f"<title>{stem} — Hardware Documentation</title>"
-        f"<style>body{{font-family:monospace;max-width:1000px;margin:auto;padding:2em}}"
-        f"h1,h2{{border-bottom:1px solid #ccc}} "
-        f".row{{white-space:pre-wrap}}</style></head>"
-        f"<body>{body}</body></html>\n"
+        "<!DOCTYPE html>\n<html lang='en'><head><meta charset='utf-8'>"
+        f"<title>{html.escape(stem)} — Hardware Documentation</title>"
+        "<style>body{font-family:sans-serif;max-width:1200px;margin:auto;padding:2em}"
+        "h1,h2{border-bottom:1px solid #ccc}table{border-collapse:collapse;width:100%;font-size:.85em}"
+        "td,th{border:1px solid #ccc;padding:.3em .5em;text-align:left;vertical-align:top;"
+        "overflow-wrap:anywhere}</style></head>\n<body>\n" + "\n".join(body) + "\n</body></html>\n"
     )
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
+_NOTE = ("Only enabled devices are listed. Addresses are CPU addresses, or the address on the "
+         "I2C, SPI or MDIO bus. A voltage is “not stated” when the device tree leaves it out.")
+
+
+def _address(node: IRNode) -> str:
+    regions = dt.regions(node)
+    if regions:
+        return ", ".join(f"0x{base:x}+0x{size:x}" for base, size in regions[:2]) + (
+            f" (+{len(regions) - 2})" if len(regions) > 2 else "")
+    address = dt.bus_address(node)
+    return f"0x{address:x} on {dt.bus_of(node)}" if address is not None and dt.bus_of(node) else "—"
+
+
+def _interrupts(model: SoC, node: IRNode) -> str:
+    texts = []
+    for irq in dt.interrupts(model, node):
+        cells = irq.cells
+        if dt.is_gic(irq.controller) and len(cells) > 1:
+            texts.append(f"{ {0: 'SPI', 1: 'PPI'}.get(cells[0], cells[0]) } {cells[1]}")
+        else:
+            texts.append(f"{irq.controller.name} {' '.join(map(str, cells))}")
+    return ", ".join(texts) or "—"
+
+
+def _clocks(model: SoC, node: IRNode) -> str:
+    names = [str(n) for n in dt.flatten(node.properties.get("clock-names"))]
+    texts = []
+    refs = model.phandle_args(node.properties.get("clocks", []), "#clock-cells")
+    for i, (ref, target, args) in enumerate(refs):
+        clock = " ".join([model.ref_name(ref, target), *map(str, args)])
+        texts.append(f"{names[i]}: {clock}" if i < len(names) else clock)
+    return ", ".join(texts) or "—"
+
+
 _CATEGORY_MAP = [
     ("uart|serial|console", "Serial / Debug"),
-    ("i2c|smbus", "I2C"),
-    ("spi|qspi", "SPI"),
-    ("usb|xhci|ehci|dwc3", "USB"),
+    ("usb|usb2phy|usbdp|xhci|ehci|ohci|dwc3|typec|fusb", "USB"),
     ("pcie|pci-e", "PCIe"),
-    ("gpu|mali|pvr", "GPU"),
-    ("vpu|codec|rkvdec|hantro", "Video Codec"),
-    ("isp|camera|mipi-csi", "Camera / ISP"),
-    ("dsi|display|drm|vop|hdmi|dp", "Display"),
-    ("gmac|ethernet|rgmii|sgmii", "Ethernet"),
+    ("gpu|mali|pvr|adreno", "GPU"),
+    ("npu|rknn", "NPU"),
+    ("vpu|video-codec|rkvdec|hantro|venc|vdec", "Video Codec"),
+    ("isp|camera|csi", "Camera / ISP"),
+    ("dsi|display|displayport|drm|vop|hdmi|hdptx|dp|edp|lcdif|tcon", "Display"),
+    ("gmac|ethernet|mdio|eqos", "Ethernet"),
     ("sdmmc|sdhci|emmc|mmc", "Storage (eMMC/SD)"),
-    ("nand|sfc|flash", "Storage (NAND/Flash)"),
+    ("nand|sfc|flash|nor|eeprom", "Storage (NAND/Flash)"),
+    ("i2s|tdm|sai|spdif|sound|audio|codec|dai|pdm", "Audio"),
     ("iommu|smmu|mmu", "IOMMU"),
-    ("thermal|tsadc", "Thermal"),
+    ("i2c|smbus|rsb", "I2C"),
+    ("spi|qspi", "SPI"),
+    ("thermal|tsadc|tmu", "Thermal"),
     ("pwm", "PWM"),
     ("gpio", "GPIO"),
     ("pinctrl|pinmux", "Pin Control"),
-    ("clk|cru|cpm", "Clock"),
-    ("pmu|power|regulator|supply|ldo|buck|dvs", "Power Management"),
+    ("clk|clock|cru|ccu|ccm|cpm", "Clock"),
+    ("pmu|pmic|power|regulator|supply|ldo|buck|dvs", "Power Management"),
     ("watchdog|wdt", "Watchdog"),
-    ("timer|pit|rrtc|rtc", "Timer / RTC"),
-    ("dma|dmac", "DMA"),
+    ("timer|rtc", "Timer / RTC"),
+    ("dma|dmac|pl330", "DMA"),
     ("crypto|rng|trng", "Crypto / Security"),
     ("adc|saradc", "ADC"),
-    ("sound|i2s|tdm|audio|codec|dai", "Audio"),
-    ("can|canfd", "CAN"),
+    ("can|canfd|flexcan", "CAN"),
 ]
 
 
 def _categorise(name: str, compat: str) -> str:
-    combined = (name + " " + compat).lower()
+    # Whole words only: "isp" is not in "display", "can" is not in "scan"
+    combined = f"{name.split('@')[0]} {compat.split(',')[-1]}".lower()
     for pattern, label in _CATEGORY_MAP:
-        import re
-        if re.search(pattern, combined):
+        if re.search(rf"(?<![a-z])(?:{pattern})(?![a-z])", combined):
             return label
     return "Other"
-
-
-def _extract_first_addr(reg) -> str:
-    if reg is None or reg == "" or reg == "—":
-        return "—"
-    # Parsed reg values are ints / lists of ints / list-of-lists — format the
-    # actual integer as hex (str() of an int list has no "0x" to regex for).
-    entry = reg
-    if isinstance(entry, (list, tuple)):
-        if not entry:
-            return "—"
-        if isinstance(entry[0], (list, tuple)):
-            entry = entry[0]        # multi-entry reg → first entry
-            if not entry:
-                return "—"
-        if all(isinstance(c, int) for c in entry):
-            if len(entry) >= 3:
-                # 2-cell address: <hi lo ...>
-                return f"0x{(entry[0] << 32) | entry[1]:x}"
-            return f"0x{entry[0]:x}"
-        entry = entry[0]
-    if isinstance(entry, int):
-        return f"0x{entry:x}"
-    s = str(reg).strip()
-    # Extract first hex address from string-typed reg
-    import re
-    m = re.search(r"0x[0-9a-fA-F]+", s)
-    if m:
-        return m.group(0)
-    return s[:20]
-
-
-def _summarise_value(val) -> str:
-    if val is None:
-        return "—"
-    s = str(val)
-    if len(s) > 40:
-        s = s[:37] + "…"
-    return s

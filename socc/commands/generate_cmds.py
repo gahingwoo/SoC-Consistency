@@ -320,9 +320,8 @@ def generate_ci(platform: str, soc: str, ci_strict: bool,
 def generate_docs(dts_file: str, soc: Optional[str], fmt: str, output: Optional[str]):
     """Generate human-readable hardware documentation from a DTS file.
 
-    Produces a structured document listing all enabled peripherals, their
-    base addresses, clock rates, voltage rails, GPIO assignments, and
-    interrupt numbers — ready to share with hardware teams.
+    Lists all enabled devices with their addresses, interrupts, clocks and
+    supplies, and the regulators with the voltages stated in the tree.
 
     \b
     Examples:
@@ -331,14 +330,9 @@ def generate_docs(dts_file: str, soc: Optional[str], fmt: str, output: Optional[
     """
     from socc.codegen.docs import render_dts_docs
 
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
 
-    text = render_dts_docs(model, dts_path=dts_file, soc_name=soc_name, fmt=fmt)
+    text = render_dts_docs(model, dts_path=dts_file, soc_name=model.name, fmt=fmt)
     stem = Path(dts_file).stem
     default_out = f"{stem}-docs.md" if fmt == "markdown" else f"{stem}-docs.html"
     out_path = output or default_out
