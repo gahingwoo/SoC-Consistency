@@ -58,19 +58,22 @@ def analyze_memory(dts_file: str, color: bool, output: Optional[str]):
 
 @analyze_group.command("deps")
 @click.argument("dts_file", type=click.Path(exists=True))
-@click.option("--fan-out-limit", default=16, show_default=True, type=int,
-              help="Warn when a single rail/clock drives more than N consumers")
+@click.option("--fan-out-limit", default=None, type=int, metavar="N",
+              help="Also warn when a rail or clock has more than N consumers.")
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
-def analyze_deps(dts_file: str, fan_out_limit: int,
-                 color: bool, output: Optional[str]):
-    """Detect dependency cycles and orphan nodes in the power/clock graph.
+@input_options
+def analyze_deps(dts_file: str, fan_out_limit: Optional[int],
+                 color: bool, output: Optional[str],
+                 do_preprocess: bool, include_paths: tuple):
+    """Detect cycles and dangling references in the power/clock graph.
 
     \b
-    Checks: DFS cycle detection, orphan references, fan-out anomaly.
+    Checks: DG-CP01/DG-CK01 (cycle), DG-OP01/DG-OK01 (reference to a node
+            that does not exist), DG-FP01/DG-FK01 (--fan-out-limit).
     """
     from socc.depgraph import check_deps as _check_deps, render_dep_report
-    soc_model = parse_dts_file(dts_file)
+    soc_model = load_board(dts_file, None, do_preprocess, include_paths)
     report = _check_deps(soc_model, fan_out_limit=fan_out_limit)
     text = render_dep_report(report, use_color=color and output is None)
     if output:

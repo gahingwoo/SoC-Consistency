@@ -2,24 +2,24 @@
 Power & Clock Dependency Graph Analyser
 ========================================
 
-Constructs a directed graph from the SoC model's supply chain and clock tree,
-then runs:
+Builds two directed graphs from the ``*-supply`` and ``clocks`` references of
+the tree and reports:
 
-  1. **Cycle detection** (DFS-based): finds dependency loops that will deadlock
-     the kernel's regulator/clock frameworks at boot.
+  1. **Cycles.**  Power: a rail that is, through ``vin-supply``, its own
+     source.  Clock: the same for nodes with a single output
+     (``#clock-cells = <0>``).  A loop through a provider with several outputs
+     proves nothing: in sdm845.dtsi the clock controller takes clocks from the
+     PCIe PHY and the PHY takes others from it.
 
-  2. **Orphan node detection**: supply or clock nodes that are listed as a
-     consumer dependency but have no defined source — will cause driver probe
-     failures with ``-EPROBE_DEFER`` loops.
+  2. **References to a node that does not exist.**
 
-  3. **Fan-out anomaly detection**: a single regulator powering an unusually
-     large number of consumers (risk of inrush current / sequencing races).
-
-     Threshold defaults to 16 consumers; configurable.
+  3. **Fan-out**: a rail or clock with more consumers than a given limit.
+     There is no default: many consumers on one rail are normal, and rule
+     PD-005 of ``socc check`` compares them with the mainline boards.
 
 CLI entry:
-  socc check-deps board.dts
-  socc check-deps board.dts --fan-out-limit 8
+  socc analyze deps board.dts
+  socc analyze deps board.dts --fan-out-limit 8
 """
 
 from __future__ import annotations
@@ -28,7 +28,9 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
-from socc.model import SoC
+from socc.model import SoC, IRNode
+from socc.model.soc import _flatten
+from socc.refs import references
 
 
 # ── Graph representation ──────────────────────────────────────────────────────
@@ -36,7 +38,7 @@ from socc.model import SoC
 @dataclass
 class DepNode:
     name:   str
-    kind:   str   # "supply" | "clock" | "device"
+    kind:   str   # "supply" | "clock"
     domain: str   # "power" | "clock"
 
 
@@ -179,215 +181,151 @@ def _normalise_cycle(cycle: List[str]) -> Tuple[str, ...]:
     return tuple(rotated)
 
 
-def _cycle_already_seen(
-    new_cycle: List[str], existing: List[List[str]]
-) -> bool:
-    norm_new = _normalise_cycle(new_cycle)
-    for c in existing:
-        if _normalise_cycle(c) == norm_new:
-            return True
-    return False
-
-
 # ── SoC graph construction ────────────────────────────────────────────────────
 
-def build_power_graph(soc: SoC) -> DirectedGraph:
-    """
-    Build a directed graph of power supply dependencies.
+def _is_supply(prop: str) -> bool:
+    return prop.endswith("-supply")
 
-    Edge direction: consumer → supplier
-    (i.e. "DCDC_A depends on VCC_5V" → edge DCDC_A → VCC_5V)
-    """
+
+def _is_clock(prop: str) -> bool:
+    return prop == "clocks"
+
+
+def _build_graph(soc: SoC, is_dep) -> DirectedGraph:
+    """Edges run from each consumer to its supplier; nodes are tree paths."""
     g = DirectedGraph()
-
-    # Add all known regulators as nodes
-    for name in soc.power_tree.nodes:
-        g.add_node(name)
-
-    # Edges from parent relationship in regulator model
-    for name, reg in soc.power_tree.nodes.items():
-        parent = getattr(reg, "parent", None)
-        if parent:
-            g.add_edge(name, parent)
-
-    # Edges from power_tree.edges dict {parent: [children]} — if present.
-    # power_tree.edges records "parent powers child"; our graph convention is
-    # consumer → supplier, so each child gets an edge pointing at its parent
-    # (matching the Regulator.parent edges added above — the same relationship
-    # recorded in both places must not create an artificial 2-cycle).
-    for parent, children in (soc.power_tree.edges or {}).items():
-        for child in children:
-            g.add_edge(child, parent)
-
-    # Also add device supply relationships
-    for dev_name, supplies in soc.device_supplies.items():
-        for sup in supplies:
-            g.add_edge(dev_name, sup)
-
+    for path, node in soc.nodes.items():
+        for prop, ref in references(soc, node):
+            if is_dep(prop) and ref.path:
+                g.add_edge(path, ref.path)
     return g
+
+
+def build_power_graph(soc: SoC) -> DirectedGraph:
+    """Consumer -> regulator, for every ``*-supply`` property."""
+    return _build_graph(soc, _is_supply)
 
 
 def build_clock_graph(soc: SoC) -> DirectedGraph:
-    """
-    Build a directed graph of clock dependencies.
+    """Consumer -> clock provider, for every ``clocks`` property."""
+    return _build_graph(soc, _is_clock)
 
-    Edge direction: consumer → source
-    """
-    g = DirectedGraph()
 
-    for name, clk in soc.clock_tree.clocks.items():
-        g.add_node(name)
-        parent = getattr(clk, "parent", None)
-        if parent:
-            g.add_edge(name, parent)
+def _single_output(node: IRNode) -> bool:
+    return _flatten(node.properties.get("#clock-cells")) == [0]
 
-    for dev_name, clocks in soc.device_clocks.items():
-        for clk_name in clocks:
-            g.add_edge(dev_name, clk_name)
 
-    return g
+def _name(soc: SoC, path: str) -> str:
+    """The first label of a node, else its path."""
+    return next((label for label, target in soc.labels.items() if target == path), path)
 
 
 # ── Issue checkers ────────────────────────────────────────────────────────────
 
-def check_cycles(
-    g: DirectedGraph, domain: str, all_nodes: Set[str]
-) -> List[DepIssue]:
+def check_cycles(soc: SoC, g: DirectedGraph, domain: str) -> List[DepIssue]:
     issues: List[DepIssue] = []
-    cycles = g.find_cycles()
-    for cycle in cycles:
-        # Filter: only report cycles that are entirely within supply/clock nodes
-        path_str = " → ".join(cycle)
+    for cycle in g.find_cycles():
+        names = [_name(soc, path) for path in cycle]
         issues.append(DepIssue(
             severity="FATAL",
             rule_id=f"DG-C{'P' if domain == 'power' else 'K'}01",
             description=(
                 f"{'Power supply' if domain == 'power' else 'Clock'} "
-                f"dependency cycle detected: {path_str}"
+                f"dependency cycle detected: {' → '.join(names)}"
             ),
-            path=cycle,
+            path=names,
             suggestion=(
-                "The Linux regulator/clk framework performs DFS at boot to "
-                "build the supply tree. A cycle will cause an infinite loop "
-                "in regulator_resolve_supply() or clk_set_parent(), "
-                "hanging the system before init runs."
+                "Each of them needs the next one first, so none can start. "
+                "One of these references is wrong; compare them with the schematic."
             ),
         ))
     return issues
 
 
-def check_orphan_supplies(
-    soc: SoC, g: DirectedGraph, domain: str
-) -> List[DepIssue]:
-    """
-    Find nodes that reference a supply/clock that does not exist in the model.
-    These produce -EPROBE_DEFER loops.
-    """
+def check_orphans(soc: SoC, domain: str) -> List[DepIssue]:
+    """Find supply and clock references that point to no node."""
+    if soc.is_overlay:
+        return []  # labels of the base tree are unknown here
+    is_dep = _is_supply if domain == "power" else _is_clock
     issues: List[DepIssue] = []
-    if domain == "power":
-        defined = set(soc.power_tree.nodes.keys())
-    else:
-        # A "provider:spec" reference is satisfied by the provider node
-        # itself, not only by individually-modelled clocks.
-        defined = (
-            set(soc.clock_tree.clocks.keys())
-            | set(soc.clock_tree.providers.keys())
-        )
-
-    for node in sorted(g.nodes):
-        for dep in sorted(g.successors(node)):
-            # Device refs are "provider:spec" strings (e.g. "cru:15") —
-            # strip the specifier before checking existence.
-            target = dep.split(":", 1)[0]
-            if target not in defined:
-                issues.append(DepIssue(
-                    severity="ERROR",
-                    rule_id=f"DG-O{'P' if domain == 'power' else 'K'}01",
-                    description=(
-                        f"{'Supply' if domain == 'power' else 'Clock'} "
-                        f"reference to undefined node: "
-                        f"'{node}' → '{dep}' ('{dep}' not in DTS)"
-                    ),
-                    path=[node, dep],
-                    suggestion=(
-                        f"Add a '{dep}' regulator/fixed-clock node, or correct "
-                        f"the reference in '{node}'."
-                    ),
-                ))
-    return issues
-
-
-_DEFAULT_FAN_OUT_LIMIT = 16
-
-
-def check_fan_out(
-    soc: SoC, g: DirectedGraph, domain: str, limit: int = _DEFAULT_FAN_OUT_LIMIT
-) -> List[DepIssue]:
-    """Warn when a single rail/clock drives more than ``limit`` consumers."""
-    issues: List[DepIssue] = []
-    if domain == "power":
-        source_nodes = set(soc.power_tree.nodes.keys())
-    else:
-        source_nodes = set(soc.clock_tree.clocks.keys())
-
-    # Build reverse adjacency: supplier → {consumers}
-    consumers: Dict[str, Set[str]] = defaultdict(set)
-    for node in g.nodes:
-        for dep in g.successors(node):
-            consumers[dep].add(node)
-
-    for src, cons_set in consumers.items():
-        if len(cons_set) > limit:
+    for path, node in soc.nodes.items():
+        for prop, ref in references(soc, node):
+            if not is_dep(prop) or ref.path is not None:
+                continue
             issues.append(DepIssue(
-                severity="WARNING",
-                rule_id=f"DG-F{'P' if domain == 'power' else 'K'}01",
+                severity="ERROR",
+                rule_id=f"DG-O{'P' if domain == 'power' else 'K'}01",
                 description=(
-                    f"High fan-out: '{src}' ({domain}) drives "
-                    f"{len(cons_set)} consumers (limit: {limit})"
+                    f"{'Supply' if domain == 'power' else 'Clock'} reference to "
+                    f"undefined node: {prop} of '{path}' names '{ref.text}'"
                 ),
-                path=[src] + sorted(cons_set)[:6] + (
-                    [f"... +{len(cons_set) - 6} more"] if len(cons_set) > 6 else []
-                ),
+                path=[path, ref.text],
                 suggestion=(
-                    "Verify sequencing order and maximum inrush current. "
-                    "Consider adding a secondary LDO for isolation."
+                    f"Define '{ref.text}' or correct {prop}. The device cannot get "
+                    f"this {'supply' if domain == 'power' else 'clock'}."
                 ),
             ))
     return issues
 
 
+def check_fan_out(soc: SoC, limit: int) -> List[DepIssue]:
+    """Warn about a rail or a single clock output with more than ``limit`` consumers."""
+    consumers: Dict[Tuple[str, str, Tuple[int, ...]], Set[str]] = defaultdict(set)
+    for path, node in soc.nodes.items():
+        for prop, value in node.properties.items():
+            if _is_supply(prop):
+                for _, target, _ in soc.phandle_args(value, None):
+                    if target is not None:
+                        consumers["power", target.path, ()].add(path)
+            elif _is_clock(prop):
+                for _, target, args in soc.phandle_args(value, "#clock-cells"):
+                    if target is not None:
+                        consumers["clock", target.path, tuple(args)].add(path)
+
+    issues: List[DepIssue] = []
+    for (domain, source, spec), users in consumers.items():
+        if len(users) <= limit:
+            continue
+        name = " ".join([_name(soc, source), *map(str, spec)])
+        issues.append(DepIssue(
+            severity="WARNING",
+            rule_id=f"DG-F{'P' if domain == 'power' else 'K'}01",
+            description=(
+                f"High fan-out: '{name}' ({domain}) drives {len(users)} consumers (limit: {limit})"
+            ),
+            path=[name] + sorted(users)[:6] + (
+                [f"... +{len(users) - 6} more"] if len(users) > 6 else []
+            ),
+            suggestion="Compare these references with the schematic.",
+        ))
+    return issues
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
-def check_deps(
-    soc: SoC, fan_out_limit: int = _DEFAULT_FAN_OUT_LIMIT
-) -> DepGraphReport:
+def check_deps(soc: SoC, fan_out_limit: Optional[int] = None) -> DepGraphReport:
     """Full dependency graph audit. Returns a DepGraphReport."""
-    report = DepGraphReport()
-
     pg = build_power_graph(soc)
     cg = build_clock_graph(soc)
+    single = DirectedGraph()
+    for path in cg.nodes:
+        for target in cg.successors(path):
+            if _single_output(soc.nodes[path]) and _single_output(soc.nodes[target]):
+                single.add_edge(path, target)
 
-    all_issues: List[DepIssue] = []
-    all_issues += check_cycles(pg, "power", pg.nodes)
-    all_issues += check_cycles(cg, "clock", cg.nodes)
-    all_issues += check_orphan_supplies(soc, pg, "power")
-    all_issues += check_orphan_supplies(soc, cg, "clock")
-    all_issues += check_fan_out(soc, pg, "power", fan_out_limit)
-    all_issues += check_fan_out(soc, cg, "clock", fan_out_limit)
-
-    # Collect DepNodes for the report
-    for name in pg.nodes:
-        report.nodes.append(DepNode(name=name, kind="supply", domain="power"))
-    for name in cg.nodes:
-        if not any(n.name == name and n.domain == "clock" for n in report.nodes):
-            report.nodes.append(DepNode(name=name, kind="clock", domain="clock"))
-
+    issues = check_cycles(soc, pg, "power") + check_cycles(soc, single, "clock")
+    issues += check_orphans(soc, "power") + check_orphans(soc, "clock")
+    if fan_out_limit is not None:
+        issues += check_fan_out(soc, fan_out_limit)
     _order = {"FATAL": 0, "ERROR": 1, "WARNING": 2, "INFO": 3}
-    all_issues.sort(key=lambda i: _order.get(i.severity, 9))
-    report.issues = all_issues
-    report.fatal_count   = sum(1 for i in all_issues if i.severity == "FATAL")
-    report.error_count   = sum(1 for i in all_issues if i.severity == "ERROR")
-    report.warning_count = sum(1 for i in all_issues if i.severity == "WARNING")
+    issues.sort(key=lambda i: _order.get(i.severity, 9))
+
+    report = DepGraphReport(issues=issues)
+    report.nodes = ([DepNode(name=n, kind="supply", domain="power") for n in sorted(pg.nodes)]
+                    + [DepNode(name=n, kind="clock", domain="clock") for n in sorted(cg.nodes)])
+    report.fatal_count   = sum(1 for i in issues if i.severity == "FATAL")
+    report.error_count   = sum(1 for i in issues if i.severity == "ERROR")
+    report.warning_count = sum(1 for i in issues if i.severity == "WARNING")
     return report
 
 
@@ -415,7 +353,9 @@ def render_dep_report(
     lines.append(f"{C['BOLD']}{'─' * 60}{C['RESET']}")
     lines.append(f"{C['BOLD']}{banner}{C['RESET']}")
     lines.append(f"{C['BOLD']}{'─' * 60}{C['RESET']}")
-    lines.append(f"  Nodes analysed  : {C['BOLD']}{len(report.nodes)}{C['RESET']}")
+    count = {d: sum(n.domain == d for n in report.nodes) for d in ("power", "clock")}
+    lines.append(f"  Nodes analysed  : {C['BOLD']}{count['power']}{C['RESET']} power, "
+                 f"{C['BOLD']}{count['clock']}{C['RESET']} clock")
     lines.append(
         f"  Issues found    : "
         f"{C['FATAL']}{report.fatal_count} FATAL{C['RESET']}  "
@@ -424,7 +364,9 @@ def render_dep_report(
     )
     lines.append("")
 
-    if not report.issues:
+    if not report.nodes:
+        lines.append("No supply or clock references in this tree.")
+    elif not report.issues:
         lines.append(
             f"{C['GREEN']}[✓] No dependency cycles or orphan references.{C['RESET']}"
         )
