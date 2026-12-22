@@ -3,6 +3,7 @@
 from typing import List
 
 from socc.model import SoC, Violation
+from socc.model.soc import _flatten
 
 from ..base import BaseRule, CheckContext
 from .netlist_rules import register_netlist_rules
@@ -18,6 +19,14 @@ from .iommu_rules import register_iommu_rules
 from .bus_rules import register_common_bus_rules
 from .interrupt_rules import register_common_interrupt_rules
 from .memory_rules import register_common_memory_rules
+
+
+def _is_connected(node, referenced) -> bool:
+    """True if *node* or a node below it refers to others or is referred to."""
+    return node.path in referenced or any(
+        isinstance(cell, str) and cell.startswith("&")
+        for value in node.properties.values() for cell in _flatten(value)
+    ) or any(_is_connected(child, referenced) for child in node.children)
 
 
 class GEN401OrphanedNode(BaseRule):
@@ -51,6 +60,8 @@ class GEN401OrphanedNode(BaseRule):
         """
         violations: List[Violation] = []
 
+        referenced = model.referenced_paths()
+
         # simple check: devices with no supplies, clocks, or power-tree entry
         for device_name in list(model.devices.keys()):
             device = model.devices[device_name]
@@ -66,6 +77,15 @@ class GEN401OrphanedNode(BaseRule):
             # sub-nodes (pin groups, OPP entries, etc.) or pure config groups —
             # they are never standalone devices and don't need supply/clock refs.
             if device.properties.get("compatible") is None:
+                continue
+
+            # A node with registers or a bus address is a device of its own, and
+            # a node that points at others (sound cards, hdmi-con) uses them.
+            node = model.nodes.get(device.path)
+            if node is not None and (
+                node.parent is None or node.parent.path != "/"  # part of its parent
+                or "reg" in node.properties or _is_connected(node, referenced)
+            ):
                 continue
 
             # Skip well-known structural / CPU-topology nodes.

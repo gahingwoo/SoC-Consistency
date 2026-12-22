@@ -109,6 +109,39 @@ def _build_consumers_map(model: SoC) -> Dict[str, List[str]]:
 # ── PWR-101 ───────────────────────────────────────────────────────────────────
 
 
+def _regulator_of(model: SoC, node):
+    """The power tree entry of a regulator node, or None."""
+    for regulator in model.power_tree.nodes.values():
+        if regulator.path and regulator.path == node.path:
+            return regulator
+    return None
+
+
+def _suspend_state_is_set(model: SoC, path: str) -> bool:
+    """True if ``regulator-state-mem`` says what the rail does in suspend.
+
+    rk3588-rock-5b-5bp-5t.dtsi marks e.g. vcc_1v1_nldo_s3 always-on together
+    with regulator-on-in-suspend, and vdd_log_s0 with regulator-off-in-suspend:
+    the board author has already answered the question this rule asks.
+    """
+    node = model.nodes.get(path)
+    return node is not None and any(
+        child.name == "regulator-state-mem"
+        and {"regulator-on-in-suspend", "regulator-off-in-suspend"} & set(child.properties)
+        for child in node.children
+    )
+
+
+def _tree_consumers(model: SoC, path: str) -> List[str]:
+    """Consumers that are not devices, e.g. the PMIC and power domains."""
+    return [
+        node.name for node in model.nodes.values()
+        for prop, value in node.properties.items() if prop.endswith("-supply")
+        for _, target, _ in model.phandle_args(value, None)
+        if target is not None and target.path == path
+    ]
+
+
 class PWR101AlwaysOnPeripheralRail(BaseRule):
     """PWR-101: ``regulator-always-on`` on a non-critical peripheral supply.
 
@@ -143,20 +176,28 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
             if "regulator-always-on" not in props:
                 continue
 
+            regulator = _regulator_of(model, ir_node)
+            if regulator is not None and _suspend_state_is_set(model, regulator.path):
+                continue
+
             # Exclude the node itself if it looks like a core/critical resource
             compat = _get_compatible_str(props)
             node_lower = node_name.lower()
-            combined = node_lower + " " + compat
+            # `dcdc-reg7` says nothing; its regulator-name (vdd_ddr_s0) does
+            combined = f"{node_lower} {compat} {props.get('regulator-name', '')}".lower()
 
             if _has_keyword(combined, _CRITICAL_KEYWORDS):
                 continue  # legitimately always-on (CPU rail, DDR rail, etc.)
 
             # Gather this regulator's known consumers
             consumers = consumers_map.get(node_name, [])
-            # Also check by label (power_tree keys may be labelled names)
-            label = props.get("label", "")
-            if label and label != node_name:
-                consumers = consumers + consumers_map.get(str(label), [])
+            # Supplies are recorded under the regulator's label
+            if regulator is not None and regulator.name != node_name:
+                consumers = consumers + consumers_map.get(regulator.name, [])
+            if regulator is not None:
+                # ... and other regulators may be fed from it (vin-supply)
+                consumers = consumers + model.power_tree.edges.get(regulator.name, [])
+                consumers = consumers + _tree_consumers(model, regulator.path)
 
             if not consumers:
                 # No consumer data → raise informational finding
@@ -259,10 +300,17 @@ class PWR102PMICMissingWakeupSource(BaseRule):
             props = ir_node.properties
 
             compat = _get_compatible_str(props)
-            node_lower = node_name.lower()
-            combined = node_lower + " " + compat
+            # The key may be a path; only the node itself counts, not the
+            # regulators and pin groups below a pmic@N.
+            combined = ir_node.name.lower() + " " + compat
 
-            if not _has_keyword(combined, _PMIC_KEYWORDS):
+            if not compat or not _has_keyword(combined, _PMIC_KEYWORDS):
+                continue
+            if model.nodes and "interrupts" not in props and "interrupts-extended" not in props:
+                continue  # no interrupt line (rk8602, tps62864): cannot wake anything
+            if "rockchip,rk806" in compat:
+                # No mainline rk806 node has wakeup-source, unlike rk805,
+                # rk808, rk809, rk817 (rk3588-rock-5b-5bp-5t.dtsi, pmic@0).
                 continue
 
             # Only flag if the node is enabled

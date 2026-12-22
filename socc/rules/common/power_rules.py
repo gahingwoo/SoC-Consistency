@@ -41,6 +41,21 @@ def _is_core_supply(voltage_min: float, voltage_max: float) -> bool:
     return v_mid <= _CORE_VOLTAGE_MAX
 
 
+def _is_fed_by_pmic(model: SoC, reg) -> bool:
+    """True if the chip around *reg* declares the input supplies.
+
+    A PMIC lists its inputs on the PMIC node (rk3588-rock-5b-5bp-5t.dtsi,
+    pmic@0: ``vcc1-supply = <&vcc5v0_sys>;``), not as vin-supply per rail.
+    """
+    node = model.nodes.get(reg.path)
+    node = node.parent if node is not None else None
+    while node is not None:
+        if any(prop.endswith("-supply") for prop in node.properties):
+            return True
+        node = node.parent
+    return False
+
+
 def _bfs_power_depths(power_tree) -> Dict[str, int]:
     """Return per-regulator power-up depth derived from the supply tree.
 
@@ -102,7 +117,7 @@ class PD007IOBeforeCoreSequence(BaseRule):
                 # Only meaningful when supply-tree data is present at all:
                 # if the mapper produced edges but this core rail has none,
                 # its parent declaration is genuinely missing.
-                if tree_has_edges:
+                if tree_has_edges and not _is_fed_by_pmic(model, reg):
                     violations.append(
                         self._create_violation(
                             message=(
