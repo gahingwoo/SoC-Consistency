@@ -24,11 +24,17 @@ MAINLINE_URL = "https://github.com/torvalds/linux.git"
 SPARSE_PATHS = (
     "/arch/arm/boot/dts/*.dtsi",  # cros-ec-*.dtsi, included by sc7180 boards
     "/arch/arm/boot/dts/allwinner/",
+    "/arch/arm/boot/dts/broadcom/",  # included by arm64/broadcom/bcm2711-*, bcm2837-*
     "/arch/arm64/boot/dts/allwinner/",
     "/arch/arm64/boot/dts/amlogic/",
+    "/arch/arm64/boot/dts/broadcom/",
+    "/arch/arm64/boot/dts/cix/",
     "/arch/arm64/boot/dts/freescale/",
+    "/arch/arm64/boot/dts/mediatek/",
+    "/arch/arm64/boot/dts/nvidia/",
     "/arch/arm64/boot/dts/qcom/",
     "/arch/arm64/boot/dts/rockchip/",
+    "/arch/arm64/boot/dts/ti/",
     "/arch/riscv/boot/dts/allwinner/",  # D1; sun8i-t113s boards include its dtsi
     "/drivers/pinctrl/sunxi/",  # pads per bank; the dtsi does not have them
     "/drivers/regulator/axp20x-regulator.c",  # output ranges of the AXP PMICs

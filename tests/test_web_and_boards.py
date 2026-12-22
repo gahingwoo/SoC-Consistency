@@ -209,8 +209,11 @@ def test_the_checked_file_is_preferred_to_an_included_one():
 
 
 @pytest.mark.parametrize("compatible,name,soc", [
-    ('"tq,x", "ti,am642"', "k3-am642-tqma64xxl.dts", "unknown"),
-    ('"bananapi,bpi-r3", "mediatek,mt7986a"', "mt7986a-bananapi-bpi-r3.dts", "unknown"),
+    ('"tq,x", "ti,am642"', "k3-am642-tqma64xxl.dts", "am642"),
+    ('"bananapi,bpi-r3", "mediatek,mt7986a"', "mt7986a-bananapi-bpi-r3.dts", "mt7986a"),
+    ('"renesas,x", "renesas,r8a779g0"', "sun50i-h6-x.dts", "unknown"),
+    ('"toradex,apalis-imx8qp", "fsl,imx8qp"', "x.dts", "imx8qm"),
+    ('"raspberrypi,5-model-b", "brcm,bcm2712"', "imx8mp-x.dts", "bcm2712"),
     ('"radxa,rock-5b", "rockchip,rk3588"', "board.dts", "rk3588"),
     ('"khadas,vim4", "amlogic,a311d2", "amlogic,t7"', "x.dts", "amlogic-t7"),
 ])

@@ -33,7 +33,8 @@ class IMX101CCMControllerMissing(BaseRule):
     """IMX-101: CCM (Clock Control Module) provider node missing.
 
     On i.MX95 firmware owns the CCM: the clock provider of imx95.dtsi is the SCMI
-    clock protocol, ``scmi_clk: protocol@14`` with ``#clock-cells``.
+    clock protocol, ``scmi_clk: protocol@14`` with ``#clock-cells``.  On i.MX 8QM and
+    8QXP the SCU does: imx8qxp.dtsi has "fsl,scu-clk" in its "fsl,imx-scu" node.
     """
 
     code = "IMX-101"
@@ -47,7 +48,7 @@ class IMX101CCMControllerMissing(BaseRule):
 
     _CCM_TOKENS = (
         "fsl,imx8mp-ccm", "fsl,imx8mq-ccm", "fsl,imx8mm-ccm", "fsl,imx8mn-ccm",
-        "fsl,imx93-ccm", "fsl,imx95-ccm", "fsl,imx8ulp-cgc1", "imx-ccm", "-ccm",
+        "fsl,imx93-ccm", "fsl,imx95-ccm", "fsl,imx8ulp-cgc1", "imx-ccm", "-ccm", "fsl,scu-clk",
     )
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:

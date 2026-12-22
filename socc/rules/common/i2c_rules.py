@@ -1,4 +1,4 @@
-"""Rockchip I2C rules."""
+"""I2C address rules (BUS-404)."""
 
 import re
 from typing import Dict, List
@@ -13,7 +13,7 @@ from ..base import BaseRule, CheckContext, iter_compatibles
 _ADDRESS_MASK = 0x3FFFFFFF
 
 
-def _is_i2c_bus(node: IRNode) -> bool:
+def is_i2c_bus(node: IRNode) -> bool:
     return bool(re.match(r"i2c(@|-?\d|$)", node.name)) or any(
         c.endswith("-i2c") for c in iter_compatibles(node)
     )
@@ -23,13 +23,14 @@ class BUS404DuplicateI2cAddress(BaseRule):
     """BUS-404: Duplicate I2C Address
 
     Basis: rk3588-rock-5b-5bp-5t.dtsi, where &i2c1 has
-    ``vdd_npu_s0: regulator@42`` with ``reg = <0x42>``.  On all mainline
-    RK3588 / RK3576 boards the enabled devices of a bus have distinct addresses.
+    ``vdd_npu_s0: regulator@42`` with ``reg = <0x42>``.  On all mainline arm64
+    boards of the supported vendors the enabled devices of a bus have distinct addresses.
 
     Rockchip's kernel registers any number of clients at one address
     (i2c_check_addr_ex() in its drivers/i2c/i2c-core-base.c).  Its boards use that for
     a chip with two functions (icm_acc@68 and icm_gyro@68) and for parts of which one
-    is fitted (os04a10@36 and ov5695@36), so there it is no error.
+    is fitted (os04a10@36 and ov5695@36), so there it is no error.  Other vendor
+    kernels refuse the second client as mainline does.
     """
 
     code = "BUS-404"
@@ -40,10 +41,10 @@ class BUS404DuplicateI2cAddress(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Compare reg of the enabled children of every enabled I2C bus."""
         violations: List[Violation] = []
-        if is_vendor_tree(model):
+        if is_vendor_tree(model) and model.is_built_on("rockchip"):
             return violations
         for bus in model.nodes.values():
-            if not _is_i2c_bus(bus) or not model.is_enabled(bus):
+            if not is_i2c_bus(bus) or not model.is_enabled(bus):
                 continue
             users: Dict[int, List[IRNode]] = {}
             for device in bus.children:
@@ -69,6 +70,6 @@ class BUS404DuplicateI2cAddress(BaseRule):
         return violations
 
 
-def register_rockchip_i2c_rules(registry, soc_name: str) -> None:
-    """Register Rockchip I2C rules."""
+def register_i2c_rules(registry, soc_name: str = "common") -> None:
+    """Register BUS-404."""
     registry.register(BUS404DuplicateI2cAddress(), soc_name)

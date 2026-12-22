@@ -10,6 +10,7 @@ import yaml
 from socc.model import SoC, Violation
 
 from .._mainline import mainline_data
+from .._peripherals import is_supply
 from ..base import BaseRule, CheckContext, iter_compatibles
 from ..rockchip._supplies import core_supplies, voltage_limits_uv
 
@@ -49,7 +50,7 @@ class AW001PMICSupplyMissing(BaseRule):
                         if model.may_be_elsewhere(ref):
                             continue  # e.g. defined in the base tree of an overlay
                         problem = "is not declared"
-                    elif not _is_supply(target):
+                    elif not is_supply(target):
                         problem = f"is {target.path}, not a regulator"
                     else:
                         continue
@@ -69,16 +70,6 @@ class AW001PMICSupplyMissing(BaseRule):
                     ))
 
         return violations
-
-
-def _is_supply(node) -> bool:
-    compatibles = iter_compatibles(node)
-    return (
-        any(p.startswith("regulator-") for p in node.properties)
-        or any(c.startswith("regulator-") or c.endswith("-power-supply") for c in compatibles)
-        # an output without constraints of its own
-        or (node.parent is not None and re.fullmatch(r"regulators(@.*)?", node.parent.name))
-    )
 
 
 @lru_cache(maxsize=None)

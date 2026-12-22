@@ -7,11 +7,11 @@ nothing.  The tree itself shows which one it is: mainline has a compatible strin
 for the SoC blocks it describes, a vendor tree has dozens that mainline does not
 know ("rockchip,mpp-service", "allwinner,sunxi-pwm", "amlogic, meson-v2-pwm").
 
-Counted over the boards of mainline c912c0c963de: the 766 boards of the supported
-SoCs have 0 to 3 such strings.  Out of mainline, Armbian's boards for kernel 6.12 to
-7.4 have 0 to 4, those of Rockchip's 6.1 and 6.12 kernel 6 to 70, of NXP's 6.12 kernel 7
-or more, and of Amlogic's 5.4 and Allwinner's 4.9 kernel 40 or more.  A SoC that socc has
-no data for counts as unknown as well, which is right: there is nothing to compare with.
+Counted are the strings of the SoC's own vendor that are in no mainline .dts of
+c912c0c963de (socc/data/bindings.json), so its boards have none.  Armbian's boards for
+kernel 6.12 to 7.4 and OpenWrt's have 0 to 3, for names that changed since.  Those of
+Rockchip's 6.1 and 6.12 kernel have 5 to 78, of NXP's 6.12 kernel 7 to 27, of Raspberry
+Pi's 6.12 kernel 4 to 8, and of Amlogic's 5.4 and Allwinner's 4.9 kernel 50 or more.
 """
 
 from __future__ import annotations
@@ -19,26 +19,31 @@ from __future__ import annotations
 import re
 from typing import Tuple
 
-from socc.explain import _bindings
+from socc.explain import mainline_compatibles
 from socc.model import SoC
 
 from ._mainline import _DATA_DIR, _DATA_FILE
 from .base import iter_compatibles
 
-_SOC_VENDORS = re.compile(r"(allwinner|amlogic|brcm|fsl|mediatek|nxp|qcom|rockchip),")
-_MANY = 6
+_SOC_VENDORS = ("allwinner", "amlogic", "brcm", "cix", "fsl", "mediatek", "nvidia", "nxp",
+                "qcom", "rockchip", "ti")
+_MANY = 4
 
 
 def unknown_blocks(model: SoC) -> Tuple[str, ...]:
-    """Compatible strings of SoC vendors that no supported mainline board uses."""
+    """Compatible strings of SoC vendors of the SoC vendor that no mainline board uses."""
     if model.unknown_blocks is None:
-        found = {}
+        found, known = {}, mainline_compatibles()
+        vendors = [v for v in _SOC_VENDORS if model.is_built_on(v)] or _SOC_VENDORS
+        if "fsl" in vendors or "nxp" in vendors:
+            vendors = [*vendors, "fsl", "nxp"]
+        own = re.compile(rf"({'|'.join(vendors)}),")
         for node in model.nodes.values():
             if node.parent is None:
                 continue  # the name of the board
             compatibles = iter_compatibles(node)
-            if (any(_SOC_VENDORS.match(c) for c in compatibles)
-                    and not any(c in _bindings() for c in compatibles)):
+            if (any(own.match(c) for c in compatibles)
+                    and not any(c in known for c in compatibles)):
                 found[compatibles[0]] = True
         model.unknown_blocks = tuple(found)
     return model.unknown_blocks
@@ -61,3 +66,14 @@ def is_like_mainline(model: SoC, soc_name: str) -> bool:
 def is_vendor_tree(model: SoC) -> bool:
     """True if the device tree is not written against the mainline .dtsi of its SoC."""
     return len(unknown_blocks(model)) >= _MANY
+
+
+def vendor_note(model: SoC) -> str:
+    """Tell the user what the check of a vendor tree leaves out; empty for others."""
+    if not is_vendor_tree(model):
+        return ""
+    names = unknown_blocks(model)
+    return (f"This device tree is written for a vendor kernel, not for mainline Linux, which does "
+            f"not know {len(names)} of its compatible strings, such as {names[0]}. Comparisons with "
+            f"the mainline boards of the SoC were left out, so few findings do not mean that "
+            f"everything was checked.")

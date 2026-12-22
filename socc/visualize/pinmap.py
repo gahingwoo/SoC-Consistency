@@ -44,7 +44,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from socc.model import SoC
-from socc.rules.rockchip.gpio_rules import _flatten, _gpio_claims, _pad_name
+from socc.rules.common.pad_rules import rockchip_pad_name as _pad_name
+from socc.rules.rockchip.gpio_rules import _flatten, _gpio_claims
 from socc.rules.rockchip.power_rules import mainline_data
 
 # Shown on the page and printed by the command: see the header of the YAML files.

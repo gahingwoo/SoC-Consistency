@@ -258,10 +258,11 @@ def misnamed(body, soc="rockchip,px30"):
 
 @pytest.mark.parametrize("body", [
     "/ { rng@ff0b0000 { reg = <0xff0b0400 0x80>; }; };",  # px30.dtsi of Rockchip's kernel
-    # counted in decimal: rk3562.dtsi of Rockchip's kernel, aw21036 LEDs, ipq8074 ADC channels
-    "/ { p { #address-cells = <1>; #size-cells = <0>; pd_vdpu@11 { reg = <11>; }; }; };",
-    '/ { l { compatible = "a,leds"; #address-cells = <1>; #size-cells = <0>; led@36 { reg = <36>; }; }; };',
-    '/ { a { compatible = "qcom,spmi-vadc"; #address-cells = <1>; #size-cells = <0>; channel@131 { reg = <131>; }; }; };',
+    # by its binding: rk3562.dtsi of Rockchip's kernel
+    "/ { p { #power-domain-cells = <1>; #address-cells = <1>; #size-cells = <0>; pd_vdpu@11 { reg = <11>; }; }; };",
+    # by counting: LEDs of an aw21036
+    '/ { l { compatible = "a,leds"; #address-cells = <1>; #size-cells = <0>; %s }; };' % " ".join(
+        "led@%d { reg = <%d>; };" % (n, n) for n in range(37)),
     # mt8195.dtsi: two fuse cells in one word
     "/ { usb3-tx-imp@184,1 { reg = <0x184 0x1>; bits = <0 5>; }; };",
     # mt7622.dtsi
@@ -281,6 +282,11 @@ def test_other_ways_to_name_an_address(body):
     ("/ { rkvdec@ff36000 { reg = <0xff360000 0x400>; }; };", "rkvdec@ff36000"),  # rk3328.dtsi, 6.1 kernel
     ("/ { usb3-intr@8ec,3 { reg = <0x8ed 0x1>; bits = <0 5>; }; };", "usb3-intr@8ec,3"),  # mt7987a.dtsi, OpenWrt
     ("/ { i2c@1000 { #address-cells = <1>; #size-cells = <0>; rtc@51 { reg = <51>; }; }; };", "rtc@51"),
+    # msm8916-motorola-common.dtsi: 0x11 on other boards; ipq8074-hk01.dts: 0x83
+    ('/ { r@20 { #address-cells = <1>; #size-cells = <0>; rmi4-f01@1 { reg = <1>; }; rmi4-f11@11 { reg = <11>; }; }; };',
+     "rmi4-f11@11"),
+    ('/ { a { compatible = "qcom,spmi-vadc"; #address-cells = <1>; #size-cells = <0>; channel@131 { reg = <131>; }; }; };',
+     "channel@131"),
     ('/ { t@1000 { compatible = "a,x-i2c"; #address-cells = <1>; #size-cells = <0>; rtc@51 { reg = <51>; }; }; };',
      "rtc@51"),
 ])
@@ -311,10 +317,10 @@ COOLED = "cooling-maps { map0 { trip = <&c0>; cooling-device = <&fan 0 1>; }; };
 
 def test_thermal_zones_of_an_unknown_soc():
     # 125 degrees in mt7986a.dtsi and ipq6018.dtsi: no limit of these SoCs is known
-    assert found(THERMAL % COOLED, "mediatek,mt7986a") == []
+    assert found(THERMAL % COOLED, "mediatek,mt7999") == []
     # nothing cools any zone, or none has a critical trip
-    assert found(THERMAL % "", "mediatek,mt7986a") == ["THM-005"] * 2
-    assert "THM-002" in found((THERMAL % COOLED).replace('"critical"', '"passive"'), "mediatek,mt7986a")
+    assert found(THERMAL % "", "mediatek,mt7999") == ["THM-005"] * 2
+    assert "THM-002" in found((THERMAL % COOLED).replace('"critical"', '"passive"'), "mediatek,mt7999")
     # with data for the SoC each zone counts
     assert {"THM-001", "THM-002", "THM-005"} <= set(found(THERMAL % COOLED, "allwinner,sun50i-a64"))
 
@@ -336,7 +342,7 @@ def test_thermal_zones_of_an_unknown_soc():
 ])
 def test_vendor_tree_is_not_compared_with_mainline(body, soc, code):
     assert code in found(body, soc)
-    assert code not in found(vendor_blocks() + body, soc)
+    assert code not in found(vendor_blocks(soc.split(",")[0]) + body, soc)
 
 
 def test_supply_property_without_a_value():
@@ -357,6 +363,18 @@ def test_ranges_and_queues_of_allwinner_boards():
     assert found(vendor_blocks("allwinner") + body, "allwinner,sun55i-a527") == []
 
 
+def test_duplicate_address_in_another_vendor_kernel():
+    # only Rockchip's kernel registers two clients at one address
+    body = ("/ { i2c@1000 { #address-cells = <1>; #size-cells = <0>; a@68 { reg = <0x68>; }; "
+            "b@68 { reg = <0x68>; }; }; };")
+    for vendor, soc in (("amlogic", "meson-g12b"), ("allwinner", "sun50i-h616"), ("fsl", "imx8mp")):
+        assert "BUS-404" in found(vendor_blocks(vendor) + body, f"{vendor},{soc}")
+
+
+def test_chips_of_another_vendor_do_not_make_a_vendor_tree():
+    assert not check(vendor_blocks("ti"))["vendor_tree"]
+
+
 def test_vendor_tree_with_a_voltage_no_board_uses():
     body = ('/ { cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { device_type = "cpu"; reg = <0>; '
             'compatible = "arm,cortex-a35"; cpu-supply = <&v>; }; }; v: v { regulator-name = "vdd_arm"; '
@@ -366,10 +384,10 @@ def test_vendor_tree_with_a_voltage_no_board_uses():
 
 # rk3576-evb1-v10.dtsi: two touch controllers for one connector
 TOUCH = """/ { gpio0: gpio@100 { compatible = "rockchip,gpio-bank"; reg = <0x100 1>; #gpio-cells = <2>; };
-pinctrl { g: g { rockchip,pins = <0 21 0 &n>, <0 24 0 &n>; }; n: n { }; };
+pinctrl { g: g { rockchip,pins = <0 21 0 &n>, <0 24 0 &n>; }; h: h { rockchip,pins = <0 21 0 &n>, <0 24 0 &n>; }; n: n { }; };
 i2c@1000 { compatible = "rockchip,rk3399-i2c"; pinctrl-0 = <&n>; reg = <0x1000 1>; #address-cells = <1>; #size-cells = <0>;
   gt1x@14 { compatible = "a,t"; reg = <0x14>; pinctrl-0 = <&g>; irq-gpios = <&gpio0 21 8>; %s };
-  hynitron@5a { compatible = "b,t"; reg = <0x5a>; pinctrl-0 = <&g>; irq-gpios = <&gpio0 21 8>; reset-gpios = <&gpio0 24 0>; }; }; };"""
+  hynitron@5a { compatible = "b,t"; reg = <0x5a>; pinctrl-0 = <&h>; irq-gpios = <&gpio0 21 8>; reset-gpios = <&gpio0 24 0>; }; }; };"""
 
 
 def test_second_source_parts_of_a_vendor_board():
@@ -378,6 +396,21 @@ def test_second_source_parts_of_a_vendor_board():
     # one shared pin is a mistake, and mainline describes the parts that are fitted
     assert "PIN-201" in found(vendor_blocks() + one, "rockchip,rk3576")
     assert {"PIN-201", "PIN-203"} <= set(found(both, "rockchip,rk3576"))
+
+
+def test_pads_of_other_vendors():
+    # as in the BSP of Allwinner: two touch controllers with the same lines
+    body = """/ { pio: pinctrl@100 { compatible = "allwinner,sun50i-h616-pinctrl"; reg = <0x100 1>; #gpio-cells = <3>;
+        a: a { pins = "PF1", "PF2"; function = "csi"; }; b: b { pins = "PF1", "PF2"; function = "csi"; }; };
+    i2c@1000 { compatible = "a,x-i2c"; pinctrl-names = "default"; pinctrl-0 = <&c>; reg = <0x1000 1>;
+        #address-cells = <1>; #size-cells = <0>;
+        t@14 { compatible = "a,t"; reg = <0x14>; pinctrl-names = "default"%s; pinctrl-0 = <&a>; };
+        t@5a { compatible = "b,t"; reg = <0x5a>; pinctrl-names = %s; pinctrl-0 = <&c>; pinctrl-1 = <&b>; }; };
+    c: c { }; };"""
+    both, stale = body % ("", '"init", "default"'), body % ("", '"default"')
+    assert "PIN-203" in found(both, "allwinner,sun50i-h616")
+    assert "PIN-203" not in found(stale, "allwinner,sun50i-h616")
+    assert "PIN-203" not in found(vendor_blocks("allwinner") + both, "allwinner,sun50i-h616")
 
 
 def test_pins_that_linux_does_not_request():
@@ -548,6 +581,9 @@ def test_result_names_a_vendor_tree(tmp_path):
     result = check(vendor_blocks())
     assert result["vendor_tree"] and len(result["vendor_blocks"]) == 6
     assert result["vendor_blocks"][0] == "rockchip,vendor-block-0"
+    assert "Comparisons with the mainline boards of the SoC were left out" in result["note"]
+    both = check(vendor_blocks() + PATCHED, skip_missing=True)["note"]
+    assert "&i2c9" in both and "vendor kernel" in both
     assert not check()["vendor_tree"] and check()["vendor_blocks"] == []
     board = tmp_path / "board.dts"
     board.write_text(HEAD % ("rockchip,rk3588", "") + vendor_blocks())

@@ -172,8 +172,8 @@ class RegNameMismatchRule(BaseRule):
                 continue
             last = unit.split(",")[-1]
             wanted = int(last, 16)
-            if (last.isdigit() and _numbers_its_children(node.parent)
-                    and any(start == int(last) for start, _ in regions)):
+            if (last.isdigit() and any(start == int(last) for start, _ in regions)
+                    and _is_counted_in_decimal(node, int(last))):
                 continue
             # A unit address a little above the base is fine, a whole other
             # block that a too large size happens to cover is not.  Nor is it wrong to
@@ -205,21 +205,37 @@ class RegNameMismatchRule(BaseRule):
         return violations
 
 
-def _numbers_its_children(node) -> bool:
-    """True if reg of the children is a number, not an address on a bus.
+def _is_counted_in_decimal(node, number: int) -> bool:
+    """True if the unit address is a number that is written in decimal on purpose.
 
-    Such children are often counted in decimal: `power-domain@RK3588_PD_GPU` in
-    rk3588-base.dtsi, `dai-link@25 { reg = <LPASS_CDC_DMA_VA_TX0>; }` (25) in
-    sc7280-idp.dtsi, compute-cb@11 below "qcom,fastrpc" in kodiak.dtsi, led@10 of an LED
-    driver in sm8250-retroidpocket-rp5.dts (Armbian), channel@76 of an ADC in ipq8074.dtsi, and by habit the
-    addresses on MDIO (rk3582-radxa-e54c.dts, ethernet-switch@29).  On I2C and SPMI
-    `rtc@51 { reg = <51>; }` is a forgotten 0x.
+    By binding: `power-domain@RK3588_PD_GPU` in rk3588-base.dtsi (and pd_vdpu@11 below the
+    power controller in rk3562.dtsi of Rockchip's kernel), `dai-link@25 { reg =
+    <LPASS_CDC_DMA_VA_TX0>; }` (25) in sc7280-idp.dtsi, compute-cb@11 below "qcom,fastrpc" in
+    kodiak.dtsi, dai@22 below "qcom,q6afe-dais" in sdm845-db845c.dts, dai@16 below
+    "qcom,q6apm-lpass-dais" in qcs8550-ayntec-common.dtsi, and by habit the addresses on MDIO
+    (rk3582-radxa-e54c.dts, ethernet-switch@29).
+
+    By counting: led@10 follows led@9 and is not an address (sm8250-retroidpocket-rp5.dts of
+    Armbian).  Without the numbers before it the name may as well be a hexadecimal one and
+    reg wrong: `rmi4-f11@11 { reg = <11>; }` in msm8916-motorola-common.dtsi, or
+    `rtc@51 { reg = <51>; }`.
     """
-    if node.name.startswith("mdio"):
+    parent = node.parent
+    if (node.name.startswith(("power-domain@", "dai-link@")) or parent.name.startswith("mdio")
+            or "#power-domain-cells" in parent.properties
+            or any(c in ("qcom,fastrpc", "qcom,q6afe-dais", "qcom,q6apm-lpass-dais")
+                   for c in iter_compatibles(parent))):
         return True
-    return node.properties.get("#size-cells") in (0, [0]) and not (
-        re.match(r"(i2c|i3c|spmi)(@|-?\d|$)", node.name)
-        or any(re.search(r"i[23]c(-|$)|spmi-pmic-arb", c) for c in iter_compatibles(node)))
+    if number < 10 or parent.properties.get("#size-cells") not in (0, [0]):
+        return False
+    counted = {child.name.partition("@")[2] for child in parent.children
+               if _flatten(child.properties.get("reg", 0))[:1] == [_decimal(child)]}
+    return all(str(n) in counted for n in range(9, number))
+
+
+def _decimal(node):
+    unit = node.name.partition("@")[2]
+    return int(unit) if unit.isdigit() else None
 
 
 def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
@@ -227,14 +243,16 @@ def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
     if set(regions) == {(0, 0)} and _cell_count(node.parent, "#size-cells", 1):
         # left to the boot loader: the NAND partitions of s4_s905y4_ap222_linux-nand.dts (Khadas)
         return True
-    if "arm,gic-400" in iter_compatibles(node):
+    if {"arm,gic-400", "nvidia,tegra210-agic"} & set(iter_compatibles(node)):
         # rk3308.dtsi: interrupt-controller@ff580000 names the GIC aperture;
-        # the distributor in reg starts 4 KiB into it, or 64 KiB (mt7622.dtsi).
+        # the distributor in reg starts 4 KiB into it, and so it does in the
+        # interrupt-controller@2a40000 of tegra186.dtsi.  In fsl-ls1046a.dtsi
+        # (interrupt-controller@1400000, reg 0x1410000) and mt7622.dtsi it is 64 KiB.
         return regions[0][0] - wanted in (0x1000, 0x10000)
-    if "bits" in node.properties and "," in unit:
-        # Cells of a fuse block that share a word: usb3-tx-imp@184,1 with
-        # ``reg = <0x184 0x1>; bits = <0 5>;`` in mt8195.dtsi
-        return regions[0][0] == int(unit.split(",")[0], 16)
+    if "bits" in node.properties and unit.count(",") == 1:
+        # Fuse cells that share a byte: pciephy-rx-ln0@191,2 with reg = <0x191 0x1>
+        # and bits = <4 4> in mt8195.dtsi
+        return int(unit.split(",")[0], 16) == regions[0][0]
     if (_cell_count(node.parent, "#address-cells", 2) == 2
             and _cell_count(node.parent, "#size-cells", 1) == 0):
         # Two independent numbers, the first of which is the unit address:

@@ -4,7 +4,6 @@ from typing import Any, Dict, List, Tuple
 
 from socc.bounds import check_bounds
 from socc.model import SoC
-from socc.rules._vendor_tree import is_vendor_tree
 from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
 
 
@@ -82,48 +81,6 @@ def _are_peer_hubs(model: SoC, paths: List[str]) -> bool:
     return peers == [paths[1]]
 
 
-def _pin_states(node) -> List[Any]:
-    """Values of pinctrl-0, pinctrl-1, ... that Linux can select, i.e. those with a name.
-
-    rk3568-boardcon-sbc-v4.dts (Rockchip's 6.12 kernel) sets pinctrl-0 of &spi2 and one
-    name; pinctrl-1 of the .dtsi stays, but nothing selects it.  Without any name
-    only pinctrl-0 is taken as meant (&i2s3_2ch in rk3588-evb5-lp4.dtsi, 6.1 kernel).
-    """
-    named = len(_flatten(node.properties.get("pinctrl-names", []))) or 1
-    return [v for p, v in node.properties.items()
-            if p.startswith("pinctrl-") and p[8:].isdigit() and int(p[8:]) < named]
-
-
-def _pads(model: SoC, node) -> set:
-    """(bank, pin, function) of all pin groups that *node* selects."""
-    pads = set()
-    for _, group, _ in model.phandle_args(_pin_states(node), None):
-        cells = _flatten(group.properties.get("rockchip,pins", [])) if group is not None else []
-        pads.update(zip(cells[0::4], cells[1::4], cells[2::4]))
-    return pads
-
-
-def _are_second_source(model: SoC, paths: List[str]) -> bool:
-    """True for parts of a vendor's reference board of which one is fitted.
-
-    rk3576-evb1-v10.dtsi of Rockchip's kernel enables the touch controllers gt1x@14
-    and hynitron@5a with the same interrupt and reset line, and up to six cameras on
-    one connector.  The driver of a missing chip fails and gives its pins back.
-    Such parts are on one bus and share at least two signals; a single
-    shared pin is more likely a mistake.  Mainline describes what is fitted.
-    """
-    if not is_vendor_tree(model):
-        return False
-    nodes = [model.nodes[p] for p in paths]
-    bus = nodes[0].parent
-    if (bus is None or bus.properties.get("#size-cells") not in (0, [0])
-            or any(n.parent is not bus for n in nodes)):
-        return False
-    signals = [{claim[:2] for claim in _gpio_claims(model, n)}
-               | {pad for pad in _pads(model, n) if pad[2] != 0} for n in nodes]
-    return all(len(a & b) >= 2 for i, a in enumerate(signals) for b in signals[i + 1:])
-
-
 class PIN201DuplicateDefinition(BaseRule):
     """PIN-201: GPIO Pin Duplicate Definition"""
 
@@ -134,6 +91,8 @@ class PIN201DuplicateDefinition(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Check for GPIO pins claimed by more than one device."""
+        from socc.rules.common.pad_rules import are_second_source  # imports this package
+
         violations: List[Violation] = []
         
         # users per pin; regulators and other non-device nodes claim pins too
@@ -150,7 +109,7 @@ class PIN201DuplicateDefinition(BaseRule):
         for pin_name, devices in pin_definitions.values():
             if model.nodes and (all(_is_regulator(model.nodes[d]) for d in devices)
                                 or _are_peer_hubs(model, devices)
-                                or len(devices) > 1 and _are_second_source(model, devices)):
+                                or len(devices) > 1 and are_second_source(model, devices)):
                 continue
             if len(devices) > 1:
                 violations.append(
@@ -237,97 +196,6 @@ class PIN202VoltageMismatch(BaseRule):
         return violations
 
 
-def _pad_name(bank: int, pin: int) -> str:
-    return f"GPIO{bank}_{'ABCD'[pin // 8]}{pin % 8}" if 0 <= pin < 32 else f"GPIO{bank} pin {pin}"
-
-
-# Pinctrl groups of the SoC dtsi that mux signals a board may leave unwired.
-#
-# rk3588-base-pinctrl.dtsi has one `pmic-pins` group with all six PMIC_SLEEP
-# outputs; every board PMIC takes the whole group, whichever outputs are wired.
-# An rk806 has three control inputs (rk806_dvs1..3 in every pmic@N node), so
-# PMIC_SLEEP4-6 are spare: rk3588-edgeble-neu6a-common.dtsi uses the
-# PMIC_SLEEP4 pad (GPIO0_C2) for its LED.  Pads as (bank, pin).
-_OPTIONAL_PADS = {"rk3588": {"pmic-pins": {(0, 18), (0, 19), (0, 30)}}}
-
-
-class PIN203PadConflict(BaseRule):
-    """PIN-203: Pad Claimed by Two Enabled Devices
-
-    Follows ``pinctrl-N`` of every enabled node to its groups and compares the
-    ``rockchip,pins = <bank pin function &config>`` entries.
-
-    Basis: rk3588-base-pinctrl.dtsi for the entry format and
-    rk3588-rock-5b-5bp-5t.dtsi, where hdmi0 selects hdmi0_tx_on_h =
-    <4 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>.  A pad has one owner even if both
-    devices ask for the same function.
-    """
-
-    code = "PIN-203"
-    name = "Pad Conflict"
-    description = "A pad must not be selected by the pinctrl groups of two enabled devices."
-    severity = "error"
-
-    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        """Report every pad with more than one enabled owner."""
-        optional = _OPTIONAL_PADS.get(context.soc_name, {})
-        optional_pads: Dict[Tuple[int, int], Dict[str, str]] = {}
-        functions: Dict[Tuple[int, int, str], Any] = {}  # pad, node path -> function
-        owners: Dict[Tuple[int, int], Dict[str, str]] = {}  # pad -> node path -> group
-        violations: List[Violation] = []
-        for node in model.nodes.values():
-            if not model.is_enabled(node) or "fixed-clock" in iter_compatibles(node):
-                # Linux creates no device for a fixed-clock, so its pinctrl
-                # state is never applied (rk356x-base.dtsi: xin32k).
-                continue
-            if "compatible" not in node.properties and "reg" not in node.properties:
-                # Nor for a part of another device: key-power in gpio-keys
-                # (rk3399-sapphire-excavator.dtsi of Rockchip's kernel).
-                continue
-            states = _pin_states(node)
-            if not states:
-                continue
-            if (any(c.endswith("-pinctrl") for c in iter_compatibles(node))
-                    and "default" not in _flatten(node.properties.get("pinctrl-names", "default"))):
-                # pinctrl_claim_hogs() in drivers/pinctrl/core.c takes the pins of the
-                # controller itself in "default" only (rk3588-vehicle-evb-v23.dts of
-                # Rockchip's kernel has "init")
-                continue
-            for _, group, _ in model.phandle_args(states, None):
-                if group is None:
-                    continue
-                cells = _flatten(group.properties.get("rockchip,pins", []))
-                for bank, pin, func in zip(cells[0::4], cells[1::4], cells[2::4]):
-                    if not (isinstance(bank, int) and isinstance(pin, int)):
-                        continue
-                    functions.setdefault((bank, pin, node.path), func)
-                    if (bank, pin) in optional.get(group.name, ()):
-                        optional_pads.setdefault((bank, pin), {})[node.path] = group.name
-                        continue
-                    owners.setdefault((bank, pin), {}).setdefault(node.path, group.name)
-
-        for (bank, pin), claims in optional_pads.items():
-            # The exemption covers reuse as a plain GPIO only; a second
-            # peripheral function on the same pad is still a conflict.
-            others = owners.get((bank, pin), {})
-            if any(functions[bank, pin, path] != 0 for path in others):
-                others.update({p: g for p, g in claims.items() if p not in others})
-
-        for (bank, pin), claims in owners.items():
-            if len(claims) < 2 or _are_second_source(model, list(claims)):
-                continue
-            pad = _pad_name(bank, pin)
-            users = ", ".join(f"{path} (group {group})" for path, group in claims.items())
-            violations.append(self._create_violation(
-                message=f"Pad {pad} is selected by {len(claims)} enabled devices: {users}.",
-                impact="Only one device can own a pad; pinctrl refuses it to the other.",
-                suggestion=f"Use another pad for one of the devices, or disable the one that does not use {pad}.",
-                location=list(claims)[-1],
-                affected_nodes=[pad, *claims],
-            ))
-        return violations
-
-
 class PIN204InvalidPad(BaseRule):
     """PIN-204: Pad Does Not Exist
 
@@ -400,7 +268,10 @@ class _BoundsRule(BaseRule):
 
 class BND001GpioOutOfRange(_BoundsRule):
     """BND-001. Basis: rk3588-base.dtsi and rk3576.dtsi, where every GPIO bank
-    has ``gpio-ranges = <&pinctrl N 0 32>`` (32 pins per bank)."""
+    has ``gpio-ranges = <&pinctrl N 0 32>`` (32 pins per bank).
+
+    BND-001 to BND-003 are common rules: no mainline board of any vendor uses a
+    line outside the number its controller states."""
 
     code = "BND-001"
     name = "GPIO Index Out of Range"
@@ -429,8 +300,4 @@ def register_rockchip_gpio_rules(registry, soc_name: str) -> None:
     """Register Rockchip GPIO rules."""
     registry.register(PIN201DuplicateDefinition(), soc_name)
     registry.register(PIN202VoltageMismatch(), soc_name)
-    registry.register(PIN203PadConflict(), soc_name)
     registry.register(PIN204InvalidPad(), soc_name)
-    registry.register(BND001GpioOutOfRange(), soc_name)
-    registry.register(BND002DmaOutOfRange(), soc_name)
-    registry.register(BND003PwmOutOfRange(), soc_name)

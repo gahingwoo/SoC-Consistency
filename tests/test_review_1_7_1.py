@@ -184,7 +184,7 @@ def test_copied_interrupt_of_an_external_chip():
 
 def test_output_says_what_was_not_checked(tmp_path):
     board = tmp_path / "board.dts"
-    board.write_text('/dts-v1/;\n/ { compatible = "ti,am625"; };\n')
+    board.write_text('/dts-v1/;\n/ { compatible = "renesas,r8a779g0"; };\n')
 
     def run(*args):
         result = CliRunner().invoke(cli, [*args, str(board)])

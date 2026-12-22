@@ -21,7 +21,7 @@ from socc.missing import Missing, included_files, parse_incomplete
 from socc.model import IRNode, SoC, Violation
 from socc.parser import dts_to_soc, parse_dts
 from socc.rules._mainline import _DATA_FILE
-from socc.rules._vendor_tree import is_vendor_tree, unknown_blocks
+from socc.rules._vendor_tree import is_vendor_tree, unknown_blocks, vendor_note
 from socc.rules.base import iter_compatibles
 from socc.suppress import SuppressFilter
 
@@ -72,9 +72,12 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
     A board for a patched kernel may extend labels that this source tree does not
     have.  With *skip_missing* these blocks, and files that *include* does not
     find, are left out and the rest is checked.  ``incomplete`` is True then,
-    ``note`` is a sentence for the user, ``missing_labels``, ``missing_includes``
+    ``missing_labels``, ``missing_includes``
     and ``missing_macros`` are the names, ``missing`` says where they are used, and
     the findings begin with a warning (SE-002) that repeats the note.
+
+    ``note`` says what the check left out, for the user: the missing parts, and on a
+    vendor kernel's tree the comparisons with mainline.  It is empty otherwise.
     """
     missing = Missing()
     includes: Optional[Dict[str, Tuple[str, int]]] = {} if skip_missing else None
@@ -129,7 +132,7 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
         "vendor_tree": is_vendor_tree(model),
         "vendor_blocks": list(unknown_blocks(model)) if is_vendor_tree(model) else [],
         "incomplete": bool(missing),
-        "note": missing.note(),
+        "note": " ".join(filter(None, (missing.note(), vendor_note(model)))),
         "missing_labels": missing.labels,
         "missing_includes": list(missing.includes),
         "missing_macros": list(missing.macros),

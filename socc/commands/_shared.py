@@ -12,11 +12,14 @@ import click
 from socc.rules import RuleRegistry
 from socc.engine import Checker
 from socc.rules.rockchip import register_rockchip_rules
+from socc.rules.rockchip.clock_rules import CK101ClockTreeCycleDetected
+from socc.rules.rockchip.power_rules import PD001SupplyNotFound, PD003RegulatorCircularDependency
 from socc.rules.allwinner import register_allwinner_rules, ALLWINNER_SOC_NAMES
 from socc.rules.amlogic import register_amlogic_rules, AMLOGIC_SOC_NAMES
 from socc.rules.qualcomm import register_qualcomm_rules, QUALCOMM_SOC_NAMES
 from socc.rules.nxp import register_all_nxp_rules, NXP_SOC_NAMES
 from socc.rules.common import register_common_rules
+from socc.rules._mainline import OTHER_SOC_NAMES, compatible_vendors, soc_of_compatible
 from socc.parser import build_sample_model, parse_dts_file
 from socc.config import load_config, filter_by_severity, SAMPLE_CONFIG
 
@@ -28,7 +31,8 @@ ALLWINNER_SOCS = sorted(ALLWINNER_SOC_NAMES)
 AMLOGIC_SOCS = sorted(AMLOGIC_SOC_NAMES)
 QUALCOMM_SOCS = sorted(QUALCOMM_SOC_NAMES)
 NXP_SOCS = sorted(NXP_SOC_NAMES)
-ALL_SOC_CHOICES = ROCKCHIP_SOCS + ALLWINNER_SOCS + AMLOGIC_SOCS + QUALCOMM_SOCS + NXP_SOCS + ["auto"]
+ALL_SOC_CHOICES = (ROCKCHIP_SOCS + ALLWINNER_SOCS + AMLOGIC_SOCS + QUALCOMM_SOCS + NXP_SOCS
+                   + OTHER_SOC_NAMES + ["auto"])
 
 # Convenience re-exports used in command modules
 __all__ = [
@@ -100,6 +104,12 @@ def build_registry(extra_rules_dirs: Optional[list] = None) -> RuleRegistry:
         register_qualcomm_rules(registry, soc)
     for soc in NXP_SOCS:
         register_all_nxp_rules(registry, soc)
+    # Not specific to Rockchip
+    for soc in ALLWINNER_SOCS + AMLOGIC_SOCS + QUALCOMM_SOCS + NXP_SOCS + OTHER_SOC_NAMES:
+        registry.register(CK101ClockTreeCycleDetected(), soc)
+    for soc in OTHER_SOC_NAMES:
+        registry.register(PD001SupplyNotFound(), soc)
+        registry.register(PD003RegulatorCircularDependency(), soc)
 
     # ── load plugin rules from extra directories ──────────────────────────────
     if extra_rules_dirs:
@@ -185,6 +195,10 @@ def auto_detect_soc(filename: str) -> str:
         return "sun8i-h2-plus"
     if "sun8i-h3" in fn or _word("h3-", fn) or "-h3." in fn:
         return "sun8i-h3"
+    if "sun50i-a100" in fn:
+        return "sun50i-a100"
+    if "sun50i-a133" in fn:  # sun50i-a133-*.dts include sun50i-a100.dtsi
+        return "sun50i-a133"
     if "sun20i-d1" in fn or _word("d1-", fn):
         return "sun20i-d1"
     if "sun55i-a527" in fn or "a527" in fn or "t527" in fn:
@@ -212,9 +226,8 @@ def auto_detect_soc(filename: str) -> str:
     if "qcm6490" in fn:  # QCS6490 boards declare "qcom,qcm6490", both use kodiak.dtsi
         return "qcs6490"
 
-    # meson-s4-s905y4-khadas-vim1s.dts, amlogic-a5-a113x2-av400.dts; S7, S7D and
-    # A9 are other SoCs
-    match = re.search(r"(?:meson|amlogic)-(a1|a4|a5|c3|s4|t7)(?![a-z0-9])", fn)
+    # meson-s4-s905y4-khadas-vim1s.dts, amlogic-a5-a113x2-av400.dts
+    match = re.search(r"(?:meson|amlogic)-(a1|a4|a5|a9|c3|s4|s6|s7|s7d|t7)(?![a-z0-9])", fn)
     if match:
         return f"amlogic-{match.group(1)}"
     if "a113x2" in fn:  # not AXG
@@ -251,6 +264,13 @@ def auto_detect_soc(filename: str) -> str:
     if "imx8m" in fn:
         return "imx8mp"
 
+    # A whole word that is a SoC name: k3-am625-sk.dts, fsl-ls1028a-rdb.dts
+    for word in re.split(r"[-_.+]", fn):
+        for vendor in ("fsl", "nxp", "qcom", "brcm", "cix", "mediatek", "nvidia", "ti"):
+            soc = soc_of_compatible(f"{vendor},{word}")
+            if soc:
+                return soc
+
     return "unknown"
 
 
@@ -265,6 +285,9 @@ def detect_soc_from_model(model) -> str:
     # The SoC comes last ("radxa,rock-5b", "rockchip,rk3588"); board names may
     # contain another vendor's chip name.
     for compat in reversed(compatible if isinstance(compatible, list) else [compatible]):
+        named = soc_of_compatible(str(compat))
+        if named:
+            return named
         vendor, _, name = str(compat).rpartition(",")
         # "amlogic,a4" alone is too short to be recognised
         soc = auto_detect_soc(f"amlogic-{name}" if vendor == "amlogic" else name)
@@ -288,8 +311,9 @@ def detect_soc(model, filename: str) -> str:
     """
     by_name = auto_detect_soc(filename)
     for soc in (detect_soc_from_model(model), by_name):
-        if any(model.is_built_on(vendor) and soc.startswith(prefixes)
-               for vendor, prefixes in _SOC_PREFIXES.items()):
+        if (any(model.is_built_on(vendor) for vendor in compatible_vendors(soc))
+                or any(model.is_built_on(vendor) and soc.startswith(prefixes)
+                       for vendor, prefixes in _SOC_PREFIXES.items())):
             return soc
     # an overlay or a fragment often names no SoC
     root = model.nodes.get("/")

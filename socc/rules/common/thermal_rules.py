@@ -251,6 +251,9 @@ class THM002MissingCriticalTrip(BaseRule):
     (`zones_without_critical` in the data file): lemans.dtsi has none in any zone,
     sm8450.dtsi has "passive" trips without cooling device in aoss0-thermal, and
     msm8996.dtsi has critical trips in the CPU zones but not in gpu-top-thermal.
+    The same goes for zones that the dtsi leaves without trips and no mainline board
+    gives a critical one: tj-thermal of tegra234.dtsi only runs a fan
+    (tegra234-p3701-0000.dtsi).
     An overlay may add trips to a zone of the base tree
     (imx93-phyboard-nash-pwm-fan.dtso).
     """

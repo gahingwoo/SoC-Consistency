@@ -29,8 +29,8 @@ gpio_banks:
   - {bank: GPIOD, base: 0xfe004000, pins: 7}
   - {bank: GPIOA, base: 0xfe004000, pins: 6}
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled: []
   disabled: []

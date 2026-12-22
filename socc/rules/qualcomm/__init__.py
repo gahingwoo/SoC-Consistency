@@ -12,7 +12,8 @@ from .gpio_rules import (
     QC201TLMMControllerMissing, QC202TLMMVoltageConflict, QC203UARTDebugNodeMissing,
     register_qualcomm_gpio_rules,
 )
-from ..rockchip.power_rules import PD003RegulatorCircularDependency  # not specific to Rockchip
+# not specific to Rockchip
+from ..rockchip.power_rules import PD001SupplyNotFound, PD003RegulatorCircularDependency
 
 
 # Qualcomm SoC family names recognized by this rule set.
@@ -30,6 +31,35 @@ QUALCOMM_SOC_NAMES = {
     "qcs9100",    # QCS9100 — edge AI platform (preview)
     "msm8996",    # MSM8996, APQ8096 — DB820c
     "msm8998",    # Snapdragon 835 (legacy, still seen in dev boards)
+    # with data from mainline, see scripts/gen_soc_data.py for the dtsi
+    "eliza",
+    "glymur",
+    "ipq5018",
+    "ipq5210",
+    "ipq5332",
+    "ipq5424",
+    "ipq6018",
+    "ipq8074",
+    "ipq9574",
+    "ipq9650",
+    "msm8916",
+    "msm8939",
+    "nord",
+    "qcm2290",
+    "qcs404",
+    "qcs8300",
+    "qdu1000",
+    "sar2130p",
+    "sdm660",
+    "sdx75",
+    "shikra",
+    "sm4450",
+    "sm6115",
+    "sm6150",
+    "sm8550",
+    "sm8650",
+    "x1e80100",
+    "x1p42100",
 }
 
 
@@ -43,6 +73,7 @@ def register_qualcomm_rules(registry, soc_name: str) -> None:
     register_qualcomm_power_rules(registry, soc_name)
     register_qualcomm_clock_rules(registry, soc_name)
     register_qualcomm_gpio_rules(registry, soc_name)
+    registry.register(PD001SupplyNotFound(), soc_name)
     registry.register(PD003RegulatorCircularDependency(), soc_name)
 
 

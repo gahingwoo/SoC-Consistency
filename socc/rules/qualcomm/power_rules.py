@@ -14,6 +14,7 @@ import re
 from typing import List
 
 from socc.model import SoC, Violation
+from .._mainline import mainline_data
 from ..base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -30,6 +31,18 @@ def _rpm_domain_providers(model: SoC) -> list:
     ]
 
 
+def soc_has(soc_name: str, block: str) -> bool:
+    """False if the dtsi of the SoC has no such block, so that no board can lose it.
+
+    *block* is a key of the data file.  ipq9574.dtsi and the other IPQ router SoCs
+    have neither an RPM power domain controller nor an SPMI bus, and in nord.dtsi
+    the clocks, power domains and PMICs belong to firmware (nord-gearvm.dtsi).
+    Without data every SoC is expected to have it.
+    """
+    data = mainline_data(soc_name)
+    return not data or block in data
+
+
 class QC001RPMhMissing(BaseRule):
     """QC-001: RPMh power domain provider node missing."""
 
@@ -44,7 +57,8 @@ class QC001RPMhMissing(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        if not model.is_partial and not _rpm_domain_providers(model):
+        if (not model.is_partial and not _rpm_domain_providers(model)
+                and soc_has(context.soc_name, "power_domain_provider")):
             violations.append(
                 self._create_violation(
                     message=(
@@ -83,14 +97,15 @@ class QC002SPMIMissing(BaseRule):
     )
     severity = "warning"
 
+    # "qcom,spmi-pmic-arb" (sm8250.dtsi) or "qcom,x1e80100-spmi-pmic-arb" (hamoa.dtsi)
     _SPMI_COMPATIBLES = (
-        "qcom,spmi-pmic-arb",
+        "spmi-pmic-arb",
         "qcom,pmic-arb",
     )
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_partial:
+        if model.is_partial or not soc_has(context.soc_name, "spmi_bus"):
             return violations
 
         found = any(
@@ -152,7 +167,7 @@ class QC003CXRailMissing(BaseRule):
         violations: List[Violation] = []
         if model.is_partial or any(
             "#power-domain-cells" in node.properties for node in _rpm_domain_providers(model)
-        ):
+        ) or not soc_has(context.soc_name, "power_domain_provider"):
             return violations
 
         has_cx = any(

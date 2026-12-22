@@ -1,7 +1,7 @@
 """Find SoC peripherals by what the device tree says, not by parts of a name.
 
 unclocked_controllers is shared by the vendor rules AW-101 and ML-101,
-pad_supplies_above by ML-202 and QC-202.
+pad_supplies_above by ML-202 and QC-202, is_supply by AW-001 and PD-001.
 """
 
 import re
@@ -13,6 +13,40 @@ from .base import iter_compatibles
 
 # Node names that state the function (DT specification 2.2.2)
 _CLOCKED_RE = re.compile(r"(i2c|spi|serial|uart|mmc|ethernet|emac|usb)\d*(@.*)?")
+
+
+# Devices whose driver registers a regulator for the node itself
+_ALSO_REGULATORS = {
+    "microchip,ucs1002",         # imx8mq-zii-ultra.dtsi, vbus-supply = <&ucs1002>
+    "mediatek,mt8195-hdmi-phy",  # mt8395-genio-common.dtsi, hdmi-pwr-supply = <&hdmi_phy>
+}
+
+
+def is_supply(node: IRNode) -> bool:
+    """True if a ``*-supply`` property may name *node*.
+
+    Besides regulators with constraints (``regulator-*``) that is
+      sun50i-a64-bananapi-m64.dts    usb-power, "x-powers,axp803-usb-power-supply"
+      sunxi-d1s-t113.dtsi            ldoa below regulators@3000150, without constraints;
+                                     msm8998-oneplus-common.dtsi, lvs2 below regulators-0
+      sc7180.dtsi                    regulator@ff1000, "qcom,sc7180-refgen-regulator"
+      imx8mq-evk.dts                 vddh-regulator of an ethernet-phy
+      msm8953-flipkart-rimob.dts     lab and ibb below "qcom,pmi8998-lab-ibb"
+      sdm845-sony-xperia-tama.dtsi   a panel, which has to probe first; the comment
+                                     there calls it an abuse, so it is intended
+    """
+    compatibles = iter_compatibles(node)
+    parent = node.parent
+    return (
+        any(p.startswith("regulator-") for p in node.properties)
+        or "regulator" in node.name or node.name.startswith("panel")
+        or any("regulator" in c or c.endswith("-power-supply") or c in _ALSO_REGULATORS
+               for c in compatibles)
+        # an output without constraints of its own
+        or (parent is not None and (
+            re.fullmatch(r"regulators(-\d+|@.*)?", parent.name) is not None
+            or any(c.endswith("-lab-ibb") for c in iter_compatibles(parent))))
+    )
 
 
 def unclocked_controllers(model: SoC) -> Iterator[IRNode]:

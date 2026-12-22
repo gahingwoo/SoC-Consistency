@@ -3,7 +3,8 @@
 Usage: python scripts/gen_binding_data.py [--check]
 
 For every compatible string used by the mainline boards of the supported
-vendors, records which binding schema of the pinned kernel describes it.
+vendors, records which binding schema of the pinned kernel describes it.  Those that
+no schema describes are in "_undescribed", for socc/rules/_vendor_tree.py.
 """
 
 from __future__ import annotations
@@ -25,8 +26,11 @@ BINDINGS = "Documentation/devicetree/bindings"
 OUTPUT = ROOT / "socc" / "data" / "bindings.json"
 DTS_DIRS = ("arch/arm64/boot/dts/rockchip", "arch/arm64/boot/dts/allwinner",
             "arch/arm64/boot/dts/amlogic", "arch/arm64/boot/dts/qcom",
+            "arch/arm64/boot/dts/broadcom", "arch/arm64/boot/dts/cix",
+            "arch/arm64/boot/dts/mediatek", "arch/arm64/boot/dts/nvidia",
+            "arch/arm64/boot/dts/ti", "arch/arm/boot/dts/broadcom",
             "arch/arm/boot/dts/allwinner", "arch/riscv/boot/dts/allwinner")
-DTS_FILES = ("arch/arm64/boot/dts/freescale/imx[89]*",)
+DTS_FILES = ("arch/arm64/boot/dts/freescale/*.dts*",)
 
 
 def bindings_tree() -> Path:
@@ -106,8 +110,10 @@ def main() -> int:
                  {"title": titles[file], "compatible": sorted(names)}, ensure_ascii=False)
              for file, names in sorted(chosen.items())]
     source = f"{BINDINGS} at mainline Linux commit {mainline_tree.MAINLINE_COMMIT}"
+    undescribed = sorted(used - {name for names in chosen.values() for name in names})
     text = (f'{{"_generated": "by scripts/gen_binding_data.py - do not edit",\n'
-            f'"_source": {json.dumps(source)},\n' + ",\n".join(lines) + "}\n")
+            f'"_source": {json.dumps(source)},\n'
+            f'"_undescribed": {json.dumps(undescribed)},\n' + ",\n".join(lines) + "}\n")
     json.loads(text)
     print(f"{len(lines)} bindings, {sum(map(len, chosen.values()))} of {len(used)} compatible strings")
     old = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
