@@ -997,29 +997,32 @@ def self_update(check_only: bool):
               metavar="DIR",
               help="Linux mainline DTS directory to scan (e.g. arch/arm64/boot/dts/rockchip/).")
 @click.option("--soc", default=None, metavar="NAME",
-              help="Target SoC name (default: auto-detect from directory name).")
+              help="Name of the chip's .dtsi without extension, e.g. rk3588 or sun50i-a64 "
+                   "(may be omitted if DIR has a single .dtsi).")
 @click.option("-o", "--output-dir", default=None, metavar="DIR",
               help="Output directory for the generated YAML (default: socc/data/soc/<vendor>/; existing files are kept).")
 @click.option("--verbose", is_flag=True, help="Print extraction details.")
 def bootstrap(src_dir: str, soc: Optional[str], output_dir: Optional[str], verbose: bool):
-    """Generate a SoC YAML constraint stub from Linux mainline .dtsi files.
+    """Write a SoC data stub from a Linux mainline .dtsi file.
+
+    Records the clock, GPIO and interrupt controllers of the chip with their
+    addresses.  It is a starting point for adding a SoC to socc; the rules do
+    not read the file by themselves.
 
     \b
     Example:
         socc bootstrap --from-mainline ./linux/arch/arm64/boot/dts/rockchip/ --soc rk3588 -o ./out
-        socc bootstrap --from-mainline ./linux/arch/arm64/boot/dts/marvell/
     """
     from socc.bootstrap import bootstrap_from_directory
     try:
         out = bootstrap_from_directory(
             src_dir, soc, output_dir=output_dir, verbose=verbose
         )
-        click.echo(click.style(f"[bootstrap] YAML stub written to: {out}", fg="green", bold=True))
-        click.echo("Edit the file to add datasheet-level signal constraints, then run:")
-        click.echo(f"  socc check board.dts --soc {out.stem}")
-    except ValueError as e:
+    except (ValueError, SyntaxError, OSError) as e:
         click.echo(click.style(f"Error: {e}", fg="red"), err=True)
         raise SystemExit(1)
+    click.echo(click.style(f"[bootstrap] YAML stub written to: {out}", fg="green", bold=True))
+    click.echo("To use it, add the chip to a rule pack; see docs/development.md.")
 
 
 # ── install-hook ──────────────────────────────────────────────────────────────
