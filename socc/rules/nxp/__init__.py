@@ -10,6 +10,7 @@ from .imx_power_rules import (
 from .imx_gpio_rules import (
     register_nxp_gpio_rules, IMX301IomuxcMissing, IMX302GpioPinOutOfRange,
 )
+from ..rockchip.power_rules import PD003RegulatorCircularDependency  # not specific to Rockchip
 
 # Recognized NXP SoC names for CLI auto-detection
 NXP_SOC_NAMES = [
@@ -29,6 +30,7 @@ def register_all_nxp_rules(registry, soc_name: str = "imx8mp") -> None:
     register_nxp_clock_rules(registry, soc_name)
     register_nxp_power_rules(registry, soc_name)
     register_nxp_gpio_rules(registry, soc_name)
+    registry.register(PD003RegulatorCircularDependency(), soc_name)
 
 
 __all__ = [

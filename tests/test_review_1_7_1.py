@@ -114,3 +114,18 @@ def test_disabled_spmi_bus():
     for status, missing in (("okay", False), ("disabled", True)):
         found = {code for code, _ in codes(body % status, "qcom,sm8250", "sm8250")}
         assert ("QC-002" in found) == missing
+
+
+@pytest.mark.parametrize("compatible,name,code", [
+    ("rockchip,rk3588", "rk3588", "PD-003"), ("fsl,imx8mp", "imx8mp", "PD-003"),
+    ("qcom,sm8250", "sm8250", "PD-003"), ("allwinner,sun50i-a64", "sun50i-a64", "AW-003"),
+    ("amlogic,g12b", "meson-g12b", "ML-003"),
+])
+def test_supply_loops_on_every_vendor(compatible, name, code):
+    body = """a: regulator-a { compatible = "regulator-fixed"; vin-supply = <&%s>; };
+              b: regulator-b { compatible = "regulator-fixed"; %s };"""
+    def loops(*args):
+        return [c for c, _ in codes(body % args, compatible, name)].count(code)
+    assert loops("b", "vin-supply = <&a>;") == 1
+    assert loops("a", "") == 1  # copied from the next node, the label not changed
+    assert loops("b", "") == 0

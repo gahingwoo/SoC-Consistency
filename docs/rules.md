@@ -256,7 +256,9 @@ regulator of the device tree.
 
 **Severity**: error | **Applies to**: all SoCs
 
-The regulator supply chain contains a cycle (A supplies B which supplies A).
+The regulator supply chain contains a cycle (A supplies B which supplies A), or
+a regulator names itself as its input.  Allwinner and Amlogic boards get the same
+finding as AW-003 and ML-003.
 The kernel regulator framework cannot resolve boot order and will deadlock.
 
 **Fix**: break the cycle; ensure the supply graph is a directed acyclic graph.
@@ -293,7 +295,7 @@ current rating on the affected channel.
 
 #### CK-101 — Clock tree cycle
 
-**Severity**: error | **Applies to**: all SoCs
+**Severity**: error | **Applies to**: Rockchip
 
 A clock provider is listed as its own ancestor.  The clock framework cannot
 initialise such a tree.
@@ -302,7 +304,7 @@ initialise such a tree.
 
 #### CK-105 — Invalid clock divider
 
-**Severity**: error | **Applies to**: all SoCs
+**Severity**: error | **Applies to**: Rockchip
 
 A `clock-div` or `assigned-clock-rates` value implies a divider of zero,
 negative, or a non-power-of-two where the hardware requires it.
@@ -313,10 +315,11 @@ negative, or a non-power-of-two where the hardware requires it.
 
 #### PIN-201 — Duplicate pin definition
 
-**Severity**: error | **Applies to**: all SoCs
+**Severity**: error | **Applies to**: Rockchip
 
-Two device nodes reference the same physical pad in their `pinctrl-0` group.
-The last binding silently wins; the first device's signal is unrouted.
+Two enabled devices name the same GPIO in a `gpios` or `*-gpios` property.  Not
+reported: regulators that share an enable line (`rk3588-rock-5b-plus.dts`) and the
+two halves of one USB hub.  Pads in `pinctrl-N` groups are checked by PIN-203.
 
 ---
 
@@ -355,7 +358,7 @@ Two enabled devices on one I2C bus have the same `reg` address.
 
 #### PIN-202 — Voltage domain mismatch
 
-**Severity**: error | **Applies to**: all SoCs
+**Severity**: error | **Applies to**: Rockchip, with `--constraints`
 
 The IO supply voltage for a pin group is incompatible with the signal voltage
 of the connected peripheral.
@@ -383,7 +386,7 @@ loader has already set up the pads of these consoles.
 
 #### MEM-301 — Addressing error
 
-**Severity**: error | **Applies to**: all SoCs
+**Severity**: error | **Applies to**: Rockchip; others with `--constraints` (see also `analyze memory`)
 
 Two `memory` nodes declare overlapping or identical address ranges.  One
 driver will corrupt the other's register space at `ioremap()` time.
@@ -394,7 +397,7 @@ driver will corrupt the other's register space at `ioremap()` time.
 
 #### IRQ-501 — Duplicate interrupt
 
-**Severity**: error | **Applies to**: all SoCs
+**Severity**: error | **Applies to**: Rockchip; others with `--constraints` (see also `analyze irq`)
 
 Two device nodes share the same interrupt number.  The kernel returns
 `-EBUSY` on the second registration, or both handlers fire on every

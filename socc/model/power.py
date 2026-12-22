@@ -44,6 +44,9 @@ class PowerTree:
         self.edges: Dict[str, List[str]] = {}  # parent -> children
         self.reverse_edges: Dict[str, List[str]] = {}  # child -> parents
         self.root_nodes: List[str] = []  # regulators with no parent
+        # Regulators that name themselves as input.  Not in `edges`, so that
+        # code which walks the tree always comes to an end.
+        self.self_supplied: List[str] = []
 
     def add_regulator(self, regulator: Regulator) -> None:
         """Add a regulator node."""
@@ -86,7 +89,7 @@ class PowerTree:
 
     def detect_cycles(self) -> List[List[str]]:
         """Detect cycles in the power tree and return all cycle paths."""
-        cycles: List[List[str]] = []
+        cycles: List[List[str]] = [[name, name] for name in self.self_supplied]
         visited: Set[str] = set()
         rec_stack: Set[str] = set()
 

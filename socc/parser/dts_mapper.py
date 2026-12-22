@@ -328,9 +328,10 @@ class DTSMapper:
             if not refs:
                 continue
             parent_name = refs[0].split(":", 1)[0]
-            if (parent_name in self.power_tree.nodes
-                    and reg_name in self.power_tree.nodes
-                    and parent_name != reg_name):
+            if parent_name == reg_name:
+                self.power_tree.self_supplied.append(reg_name)
+            elif (parent_name in self.power_tree.nodes
+                    and reg_name in self.power_tree.nodes):
                 self.power_tree.nodes[reg_name].parent = parent_name
                 self.power_tree.add_edge(parent_name, reg_name)
 

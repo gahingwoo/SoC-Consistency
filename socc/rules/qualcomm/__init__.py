@@ -12,6 +12,7 @@ from .gpio_rules import (
     QC201TLMMControllerMissing, QC202TLMMVoltageConflict, QC203UARTDebugNodeMissing,
     register_qualcomm_gpio_rules,
 )
+from ..rockchip.power_rules import PD003RegulatorCircularDependency  # not specific to Rockchip
 
 
 # Qualcomm SoC family names recognized by this rule set.
@@ -42,6 +43,7 @@ def register_qualcomm_rules(registry, soc_name: str) -> None:
     register_qualcomm_power_rules(registry, soc_name)
     register_qualcomm_clock_rules(registry, soc_name)
     register_qualcomm_gpio_rules(registry, soc_name)
+    registry.register(PD003RegulatorCircularDependency(), soc_name)
 
 
 __all__ = [
