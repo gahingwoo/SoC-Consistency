@@ -224,7 +224,7 @@ def _numbers_its_children(node) -> bool:
 
 def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
     """Bindings whose unit address is not simply the first reg address."""
-    if set(regions) == {(0, 0)}:
+    if set(regions) == {(0, 0)} and _cell_count(node.parent, "#size-cells", 1):
         # left to the boot loader: the NAND partitions of s4_s905y4_ap222_linux-nand.dts (Khadas)
         return True
     if "arm,gic-400" in iter_compatibles(node):

@@ -276,6 +276,7 @@ def test_other_ways_to_name_an_address(body):
 @pytest.mark.parametrize("body,name", [
     ("/ { serial@3000 { reg = <0x4000 0x18>; }; };", "serial@3000"),
     ("/ { mac-address@0 { reg = <0x514 6>; }; };", "mac-address@0"),
+    ("/ { mdio { #address-cells = <1>; #size-cells = <0>; ethernet-phy@1 { reg = <0>; }; }; };", "ethernet-phy@1"),
     ("/ { rng@ff0b0000 { reg = <0xff0c0400 0x80>; }; };", "rng@ff0b0000"),
     ("/ { rkvdec@ff36000 { reg = <0xff360000 0x400>; }; };", "rkvdec@ff36000"),  # rk3328.dtsi, 6.1 kernel
     ("/ { usb3-intr@8ec,3 { reg = <0x8ed 0x1>; bits = <0 5>; }; };", "usb3-intr@8ec,3"),  # mt7987a.dtsi, OpenWrt
