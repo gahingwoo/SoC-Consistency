@@ -83,7 +83,7 @@ def _has_keyword(text: str, keywords: FrozenSet[str]) -> bool:
     return any(kw in text for kw in keywords)
 
 
-def _is_peripheral(text: str) -> bool:
+def is_peripheral(text: str) -> bool:
     """Match peripheral keywords at the start of a word: "ar0330" is a camera,
     ppvar-centerlogic (rk3399-gru.dtsi) is not."""
     return any(re.search(rf"(?<![a-z]){re.escape(kw)}", text) for kw in _PERIPHERAL_KEYWORDS)
@@ -127,7 +127,7 @@ def _regulator_of(model: SoC, node):
     return None
 
 
-def _has_no_switch(node) -> bool:
+def has_no_switch(node) -> bool:
     """True for a fixed rail without an enable line.
 
     regulator-always-on then only states a fact, as for vcc5v0_sys in
@@ -237,7 +237,7 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
                 continue
 
             regulator = _regulator_of(model, ir_node)
-            if model.nodes and _has_no_switch(ir_node):
+            if model.nodes and has_no_switch(ir_node):
                 continue
             if _suspend_state_is_set(model, ir_node.path):
                 continue
@@ -263,23 +263,27 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
             consumers = list(dict.fromkeys(consumers))
 
             if not consumers:
-                # No consumer data → raise informational finding
+                # A rail without a consumer in the tree feeds something that has no
+                # node, such as the DRAM.  Without regulator-always-on Linux would turn
+                # it off, so the property is right there.  Only a rail named after
+                # a peripheral is worth a look.
+                if model.nodes and not is_peripheral(
+                        f"{node_lower} {props.get('regulator-name', '')}".lower()):
+                    continue
                 violations.append(
                     self._create_violation(
                         message=(
-                            f"{node_name}: regulator-always-on set but no "
-                            f"consumers found — verify this is intentional."
+                            f"{node_name} is always on (regulator-always-on), and no device "
+                            f"names it as its supply."
                         ),
                         impact=(
-                            "The regulator stays on through suspend even "
-                            "though no device is known to depend on it.  "
-                            "If this is a peripheral rail the flag is likely "
-                            "a copy-paste mistake."
+                            "The rail stays powered in suspend.  That is right if it feeds "
+                            "a part without a node."
                         ),
                         suggestion=(
-                            f"Remove regulator-always-on from {node_name} "
-                            f"unless this supply feeds a core component "
-                            f"required to keep the SoC alive during suspend."
+                            f"If the part has a node, name {node_name} as its supply first. "
+                            f"Only then can regulator-always-on go; before, Linux would turn "
+                            f"the rail off."
                         ),
                         location=ir_node.path,
                         affected_nodes=[node_name],
@@ -295,7 +299,7 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
                 c_lower = c.lower()
                 if _is_critical(c_lower):
                     critical_consumers.append(c)
-                elif _is_peripheral(c_lower):
+                elif is_peripheral(c_lower):
                     peripheral_consumers.append(c)
 
             if critical_consumers:
@@ -304,7 +308,7 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
             if model.nodes and peripheral_consumers and (
                     _feeds_soc_pads(model, ir_node.path)
                     or (_is_pmic_output(ir_node)
-                        and not _is_peripheral(str(props.get("regulator-name", "")).lower()))):
+                        and not is_peripheral(str(props.get("regulator-name", "")).lower()))):
                 continue
 
             if peripheral_consumers:
@@ -312,20 +316,16 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
                 violations.append(
                     self._create_violation(
                         message=(
-                            f"{node_name}: regulator-always-on on peripheral "
-                            f"supply (consumers: {consumers_str})."
+                            f"{node_name} is always on (regulator-always-on), although it can be "
+                            f"switched and the device tree lists only peripherals on it: "
+                            f"{consumers_str}."
                         ),
-                        impact=(
-                            f"Rail {node_name} will remain powered during "
-                            f"system suspend, causing standby current leakage "
-                            f"on the following peripherals: {consumers_str}."
-                        ),
+                        impact="The rail stays powered in suspend, which costs standby current.",
                         suggestion=(
-                            f"Remove regulator-always-on from {node_name}. "
-                            f"Ensure the peripheral drivers implement proper "
-                            f"regulator_enable/disable calls, or that the "
-                            f"board design does not require this rail to "
-                            f"remain active through suspend."
+                            "Keep the property if the rail also feeds something without a node, or "
+                            "if one of these devices must wake the board or its driver does not "
+                            "turn the supply on. Otherwise try the board without it: Linux then "
+                            "switches the rail with its users."
                         ),
                         location=ir_node.path,
                         affected_nodes=[node_name] + peripheral_consumers[:4],

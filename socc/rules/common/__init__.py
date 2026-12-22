@@ -1,11 +1,13 @@
 """Common rules applicable to all SoC targets."""
 
+import re
 from typing import List
 
 from socc.model import SoC, Violation
 from socc.model.soc import _flatten
 
-from ..base import BaseRule, CheckContext
+from .._vendor_tree import is_vendor_tree
+from ..base import BaseRule, CheckContext, iter_compatibles
 from .netlist_rules import register_netlist_rules
 from .power_rules import register_common_power_rules
 from .thermal_rules import register_thermal_rules
@@ -38,11 +40,18 @@ def _is_connected(node, referenced, phandles) -> bool:
 
 
 class GEN401OrphanedNode(BaseRule):
-    """GEN-401: Orphaned Node"""
+    """GEN-401: Unconnected Node
+
+    A device of its own, i.e. with a compatible and at the top level, whose node refers
+    to nothing and is referred to by nothing.  It has no registers, supply, clock or
+    GPIO either, so its driver learns nothing from the tree.  That is the point of the
+    virtual devices of a vendor kernel ("rockchip,system-monitor"), so such trees are
+    left out.
+    """
 
     code = "GEN-401"
-    name = "Orphaned Node"
-    description = "Detect nodes that are defined but never referenced."
+    name = "Unconnected Node"
+    description = "A device node has no registers, refers to nothing and is referred to by nothing."
     severity = "info"
 
     # Well-known structural / topology node names that are not peripheral
@@ -67,6 +76,8 @@ class GEN401OrphanedNode(BaseRule):
         Check for orphaned device nodes.
         """
         violations: List[Violation] = []
+        if is_vendor_tree(model):
+            return violations
 
         referenced = model.referenced_paths()
 
@@ -96,6 +107,12 @@ class GEN401OrphanedNode(BaseRule):
             ):
                 continue
 
+            # Oscillators and rails that nobody uses are normal, see PD-006.
+            if node is not None and any(
+                    re.fullmatch(r"fixed-clock|regulator-.*|operating-points-v2.*", c)
+                    for c in iter_compatibles(node)):
+                continue
+
             # Skip well-known structural / CPU-topology nodes.
             base = device_name.split("@")[0]
             if base in self._STRUCTURAL_EXACT or any(
@@ -116,9 +133,12 @@ class GEN401OrphanedNode(BaseRule):
             if not (has_supplies or has_power_domains or has_clocks or in_power_tree or in_clock_consumers):
                 violations.append(
                     self._create_violation(
-                        message=f"Device {device_name!r} is not referenced by any other node.",
-                        impact="Dead code; increases maintenance burden.",
-                        suggestion="Remove the orphaned node or document its purpose.",
+                        message=(
+                            f"Device {device_name!r} ({iter_compatibles(device)[0]}) has no registers, "
+                            f"supply, clock or GPIO, and no other node refers to it."
+                        ),
+                        impact="None if its driver needs no such data.  Otherwise it cannot find its hardware.",
+                        suggestion="Compare the node with the binding of its compatible string.",
                         location=f"/{device_name}",
                         affected_nodes=[device_name],
                     )
