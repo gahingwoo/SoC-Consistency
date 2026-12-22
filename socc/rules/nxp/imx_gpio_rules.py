@@ -13,17 +13,11 @@ IMX-302  GPIO pin index out of range
     driver at probe.
 """
 
+import re
 from typing import Dict, List
 
 from socc.model import SoC, Violation
-from ..base import BaseRule, CheckContext
-
-
-def _compat_of(node) -> str:
-    val = getattr(node, "properties", {}).get("compatible", "")
-    if isinstance(val, (list, tuple)):
-        return " ".join(str(v) for v in val).lower()
-    return str(val).lower()
+from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 class IMX301IomuxcMissing(BaseRule):
@@ -37,19 +31,15 @@ class IMX301IomuxcMissing(BaseRule):
     )
     severity = "error"
 
-    _IOMUXC_TOKENS = (
-        "fsl,imx8mp-iomuxc", "fsl,imx8mq-iomuxc", "fsl,imx8mm-iomuxc",
-        "fsl,imx8mn-iomuxc", "fsl,imx93-iomuxc", "fsl,imx95-iomuxc",
-        "fsl,imx8ulp-iomuxc", "imx-iomuxc", "-iomuxc",
-    )
-
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        found = any(
-            any(tok in _compat_of(node) for tok in self._IOMUXC_TOKENS)
-            or "iomuxc" in name.lower()
-            for name, node in model.devices.items()
+        # imx8mp.dtsi: iomuxc is "fsl,imx8mp-iomuxc"; the register file next to it,
+        # "fsl,imx8mp-iomuxc-gpr", controls no pads
+        found = model.is_overlay or any(
+            re.search(r"-iomuxc\d?$", compat)  # imx8ulp.dtsi: iomuxc1
+            for node in (model.nodes or model.devices).values() if model.is_enabled(node)
+            for compat in iter_compatibles(node)
         )
 
         if not found:

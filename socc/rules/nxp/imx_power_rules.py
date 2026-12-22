@@ -44,6 +44,8 @@ class IMX201PmicMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        if model.is_overlay:
+            return violations  # the PMIC is in the base tree
 
         found = any(
             any(tok in _compat_of(node) for tok in self._PMIC_TOKENS)
@@ -84,7 +86,14 @@ class IMX201PmicMissing(BaseRule):
 
 
 class IMX202CoreRailMissing(BaseRule):
-    """IMX-202: VDD_ARM / VDD_SOC core rail missing from the power tree."""
+    """IMX-202: VDD_ARM / VDD_SOC core rail missing from the power tree.
+
+    VDD_ARM is the rail the CPU nodes name in cpu-supply, whatever it is called
+    (imx8mp-msc-sm2s.dtsi, ``cpu-supply = <&vcc_arm>``; imx8mp-prt8ml.dts, a
+    fan53555), or a regulator of that name (imx8mp-sr-som.dtsi, BUCK2).  Nothing in imx8mp.dtsi consumes VDD_SOC, so it is looked up by
+    name, and only on boards that describe a PMIC with its regulators;
+    imx8mp-prt8ml.dts does not.
+    """
 
     code = "IMX-202"
     name = "Core Power Rail Missing (i.MX)"
@@ -100,15 +109,30 @@ class IMX202CoreRailMissing(BaseRule):
 
         # Don't fire on a model with no power tree at all (parser found nothing);
         # the PMIC-missing rule already covers that case.
-        if not names:
+        if not names or model.is_overlay:
             return violations
 
+        # Rails are labelled freely ("reg_arm", "VCC_SOC", "fan53555")
+        names += [str(n.properties["regulator-name"]).lower() for n in model.nodes.values()
+                  if "regulator-name" in n.properties]
         rail_aliases = {
             "vdd_arm": ("vdd_arm", "vddarm", "buck2", "arm_dvfs"),
-            "vdd_soc": ("vdd_soc", "vddsoc", "buck1", "soc_dvfs"),
+            "vdd_soc": ("vdd_soc", "vddsoc", "vcc_soc", "buck1", "soc_dvfs"),
         }
+        has_pmic_regulators = any(n.name == "regulators" for n in model.nodes.values())
         for rail, aliases in rail_aliases.items():
-            if not any(any(a in n for a in aliases) for n in names):
+            found = any(any(a in n for a in aliases) for n in names)
+            if rail == "vdd_arm":
+                found = found or any(
+                    regulator is not None
+                    for cpu in model.nodes.values()
+                    if cpu.properties.get("device_type") == "cpu"
+                    for _, regulator, _ in model.phandle_args(
+                        cpu.properties.get("cpu-supply", []), None)
+                )
+            elif model.nodes and not has_pmic_regulators:
+                found = True
+            if not found:
                 violations.append(
                     self._create_violation(
                         message=(

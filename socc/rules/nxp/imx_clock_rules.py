@@ -46,13 +46,17 @@ class IMX101CCMControllerMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        if model.is_overlay:
+            return violations  # the clock tree is in the base
 
         # A CCM may surface either as a device node or as a registered clock
         # provider in the clock tree.
         found = any(
             any(tok in _compat_of(node) for tok in self._CCM_TOKENS)
             or "ccm" in name.lower()
-            for name, node in model.devices.items()
+            # imx8mp.dtsi, clk: clock-controller@30380000: model.devices has no
+            # *clock* nodes
+            for name, node in (model.nodes or model.devices).items() if model.is_enabled(node)
         )
         if not found:
             found = any("ccm" in p.lower() for p in model.clock_tree.providers)
@@ -99,6 +103,8 @@ class IMX102ReferenceOscMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        if model.is_overlay:
+            return violations  # the clock tree is in the base
 
         # Look for a 24 MHz fixed-clock either by name or by clock-frequency.
         def _is_24m(name, node) -> bool:
