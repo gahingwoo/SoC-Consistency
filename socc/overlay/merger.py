@@ -47,7 +47,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from socc import dt
 from socc.model import SoC
 from socc.parser.dts_mapper import dts_to_soc
-from socc.parser.dts_parser import DTSParser, parse_dts
+from socc.parser.dts_parser import DTSParser, decode_source, parse_dts
 from socc.visualize.pinmap import rockchip_board_pads
 
 
@@ -82,11 +82,11 @@ def _load(path: str) -> Tree:
     from socc.preprocess import UnpreprocessedDTSError, detect_unpreprocessed, is_dtb, preprocess_file
     if is_dtb(path):
         return parse_dts(preprocess_file(path))
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    text = decode_source(Path(path).read_bytes())
     problem = detect_unpreprocessed(text, path)
     if problem:
         raise UnpreprocessedDTSError(problem)
-    return parse_dts(text)
+    return parse_dts(text, path=path)
 
 
 def _root(tree: Tree) -> Tree:
