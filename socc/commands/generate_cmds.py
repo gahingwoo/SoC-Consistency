@@ -221,11 +221,15 @@ def generate_compliance(dts_file: str, standard: str, output_format: str,
 @click.argument("dts_file", type=click.Path(exists=True))
 @click.option("--format", "output_format", default="html",
               type=click.Choice(["html"]))
-@click.option("--soc", default="auto")
+@click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), metavar="SOC", default="auto",
+              show_default=True)
 @click.option("-o", "--output", default=None)
 def generate_report(dts_file: str, output_format: str,
                     soc: Optional[str], output: Optional[str]):
     """Generate a self-contained HTML architecture report.
+
+    Contains the results of 'socc check', the devices with addresses and
+    interrupts, and the regulators.
 
     \b
     Example:
@@ -233,17 +237,15 @@ def generate_report(dts_file: str, output_format: str,
     """
     from socc.report import generate_html_report
     from socc.commands._shared import build_registry, Checker
-    soc_model = parse_dts_file(dts_file)
-    registry = build_registry()
-    detected_soc = soc if soc != "auto" else auto_detect_soc(Path(dts_file).name)
-    checker = Checker(registry)
-    raw_violations = checker.check(soc_model, detected_soc)
+    soc_model = load_model(dts_file, soc)
+    checker = Checker(build_registry())
+    raw_violations = checker.check(soc_model, soc_model.name)
     violations = [{"severity": v.severity, "node_path": v.location,
                    "description": v.message, "fix": getattr(v, "suggestion", "")}
                   for v in raw_violations]
     html_text = generate_html_report(soc_model, dts_path=dts_file, violations=violations)
     out = output or f"{Path(dts_file).stem}-report.html"
-    Path(out).write_text(html_text)
+    Path(out).write_text(html_text, encoding="utf-8")
     click.echo(f"[INFO] HTML report written to {out}")
     click.echo(f"       Open in browser: file://{Path(out).resolve()}")
 

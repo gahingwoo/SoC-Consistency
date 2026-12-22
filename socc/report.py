@@ -3,11 +3,11 @@ HTML Architecture Report Generator — "socc-ui" Visual Architect
 
 Generates a self-contained, single-file HTML report with:
   * Board summary card (SoC name, device count, issue count)
-  * Power tree visualisation (collapsible tree)
+  * Regulator table
   * Clock domain table
   * Peripheral register map table
-  * Embedded Mermaid.js diagrams (no external CDN required for text)
-  * Full socc check results (colour-coded by severity)
+  * Mermaid source of the power and clock diagrams, to paste into Markdown
+  * socc check results (colour-coded by severity)
 
 Designed to be dropped into a Yocto build artefacts folder, attached to
 a GitLab/GitHub MR, or opened on any device with a browser — no server
@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from socc import dt
+from socc.diagram import _mermaid
 from socc.model import SoC
 
 
@@ -57,17 +59,15 @@ def _collect_report_data(
     # Power nodes
     power_nodes = []
     for name, reg in soc.power_tree.nodes.items():
-        v_min = getattr(reg, "voltage_min", 0) or 0
-        v_max = getattr(reg, "voltage_max", 0) or 0
-        # Convert µV to V if value looks like µV (> 1000)
-        if v_max > 1000:
-            v_min /= 1_000_000
-            v_max /= 1_000_000
+        node = dt.regulator_node(soc, name)
+        if node is not None and not soc.is_enabled(node):
+            continue
+        low, high = dt.voltage_range(soc, name)
         power_nodes.append({
             "name": name,
             "type": getattr(reg, "type", "regulator"),
-            "v_min": f"{v_min:.3f}",
-            "v_max": f"{v_max:.3f}",
+            "v_min": "not stated" if low is None else f"{low:.3f}",
+            "v_max": "not stated" if high is None else f"{high:.3f}",
             "parent": getattr(reg, "parent", "") or "",
             "consumers": getattr(reg, "consumers", []) or [],
         })
@@ -86,34 +86,26 @@ def _collect_report_data(
 
     # Peripherals
     peripherals = []
-    for dev_name, node in sorted(soc.devices.items()):
-        status = node.properties.get("status", "okay")
-        if isinstance(status, (list, tuple)):
-            status = status[0] if status else "okay"
-        status = str(status)
-        compat = node.properties.get("compatible") or []
-        if isinstance(compat, str):
-            compat = [compat]
-        reg = node.properties.get("reg")
-        base = ""
-        size = ""
-        addr_size = _reg_addr_size(reg)
-        if addr_size:
-            addr, sz = addr_size
-            base = f"0x{addr:08X}"
-            if sz is not None:
-                size = f"0x{sz:08X}"
-        elif reg is not None:
-            base = str(reg)[:20]
-        irq = node.properties.get("interrupts") or ""
+    for _, node in sorted(dt.devices(soc, enabled=False), key=lambda d: d[1].path):
+        compat = dt.compatibles(node)
+        if not compat:
+            continue  # ports, pin groups, partitions
+        regions = dt.regions(node)
+        address = dt.bus_address(node)
+        irqs = []
+        for irq in dt.interrupts(soc, node):
+            number = dt.gic_number(irq)
+            irqs.append(str(number) if number is not None else
+                        f"{irq.controller.name} {' '.join(map(str, irq.cells))}")
         peripherals.append({
-            "name": dev_name,
+            "name": node.path,
             "path": node.path,
-            "status": status,
-            "compat": ", ".join(str(c) for c in compat[:2]),
-            "base": base,
-            "size": size,
-            "irq": str(irq)[:30] if irq else "",
+            "status": "okay" if soc.is_enabled(node) else "disabled",
+            "compat": ", ".join(compat[:2]),
+            "base": f"0x{regions[0][0]:08X}" if regions else
+                    f"0x{address:x} on {dt.bus_of(node)}" if address is not None and dt.bus_of(node) else "",
+            "size": f"0x{regions[0][1]:08X}" if regions else "",
+            "irq": ", ".join(irqs),
         })
 
     # Count enabled
@@ -138,55 +130,12 @@ def _collect_report_data(
     )
 
 
-def _reg_addr_size(reg) -> Optional[tuple]:
-    """Return (addr, size_or_None) from a reg property.
-
-    Handles multi-entry list-of-lists (first entry taken) and 2-cell
-    address/size formats where 64-bit values are split into <hi lo> pairs.
-    """
-    if isinstance(reg, (list, tuple)) and reg and isinstance(reg[0], (list, tuple)):
-        reg = reg[0]
-    if isinstance(reg, (list, tuple)) and len(reg) >= 2:
-        try:
-            cells = [int(c) for c in reg]
-        except (TypeError, ValueError):
-            return None
-        if len(cells) == 4:
-            return ((cells[0] << 32) | cells[1], (cells[2] << 32) | cells[3])
-        if len(cells) == 3:
-            return ((cells[0] << 32) | cells[1], cells[2])
-        return (cells[0], cells[1])
-    if isinstance(reg, int):
-        return (reg, None)
-    return None
-
-
 def _mermaid_power(soc: SoC) -> str:
-    lines = ["graph TD"]
-    for name, reg in list(soc.power_tree.nodes.items())[:30]:
-        safe = name.replace("-", "_").replace(",", "_").replace(".", "_")
-        parent = getattr(reg, "parent", None)
-        if parent:
-            psafe = parent.replace("-", "_").replace(",", "_").replace(".", "_")
-            lines.append(f"  {psafe}[{parent}] --> {safe}[{name}]")
-        else:
-            lines.append(f"  {safe}[{name}]")
-    return "\n".join(lines)
+    return _mermaid(soc, "power").replace("```mermaid\n", "").replace("\n```\n", "")
 
 
 def _mermaid_clock(soc: SoC) -> str:
-    lines = ["graph LR"]
-    for name, clk in list(soc.clock_tree.clocks.items())[:30]:
-        safe = name.replace("-", "_").replace(",", "_").replace(".", "_")
-        parent = getattr(clk, "parent", None)
-        if parent:
-            psafe = parent.replace("-", "_").replace(",", "_").replace(".", "_")
-            hz = getattr(clk, "rate", None) or getattr(clk, "frequency", 0) or 0
-            label = f"{name}" + (f"\\n{hz/1e6:.0f}MHz" if hz else "")
-            lines.append(f"  {psafe} --> {safe}[{label}]")
-        else:
-            lines.append(f"  {safe}([{name}])")
-    return "\n".join(lines)
+    return _mermaid(soc, "clock").replace("```mermaid\n", "").replace("\n```\n", "")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -260,7 +209,7 @@ def _power_rows(power_nodes: List[Dict[str, Any]]) -> str:
             f'<td>{_h(n["v_min"])}</td>'
             f'<td>{_h(n["v_max"])}</td>'
             f'<td><code>{_h(n["parent"])}</code></td>'
-            f'<td><small>{_h(", ".join(n["consumers"][:4]))}</small></td>'
+            f'<td><small>{_h(", ".join(n["consumers"]))}</small></td>'
             f'</tr>'
         )
     return "\n".join(rows)
@@ -290,6 +239,19 @@ def generate_html_report(
 
     header_color = "#22c55e" if fatal == 0 else "#ef4444"
     result_text  = "PASS" if fatal == 0 else f"FAIL — {fatal} critical/fatal violation(s)"
+
+    # Device trees rarely describe clocks as nodes; no empty table then
+    clock_section = "" if not data.clock_nodes else f"""<h2>Clock Tree (top 40 by frequency)</h2>
+<div style="overflow-x:auto">
+<table>
+  <thead><tr><th>Clock</th><th>Frequency</th><th>Parent</th></tr></thead>
+  <tbody>
+    {_clock_rows(data.clock_nodes)}
+  </tbody>
+</table>
+</div>
+
+"""
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -341,7 +303,7 @@ def generate_html_report(
   <div class="card"><h3>Total Devices</h3><div class="val">{data.device_count}</div></div>
   <div class="card"><h3>Enabled</h3><div class="val">{data.enabled_count}</div></div>
   <div class="card"><h3>Power Rails</h3><div class="val">{len(data.power_nodes)}</div></div>
-  <div class="card"><h3>Clock Domains</h3><div class="val">{len(data.clock_nodes)}</div></div>
+  <div class="card"><h3>Clock Nodes</h3><div class="val">{len(data.clock_nodes)}</div></div>
   <div class="card"><h3>Violations</h3><div class="val" style="color:{header_color}">{vcount}</div></div>
 </div>
 
@@ -360,14 +322,14 @@ def generate_html_report(
 <h2>Peripheral Register Map</h2>
 <div style="overflow-x:auto">
 <table>
-  <thead><tr><th>Device</th><th>Status</th><th>Base Addr</th><th>Size</th><th>Compatible</th><th>IRQ</th></tr></thead>
+  <thead><tr><th>Device</th><th>Status</th><th>Base Addr</th><th>Size</th><th>Compatible</th><th>IRQ (GIC ID)</th></tr></thead>
   <tbody>
     {_peripheral_rows(data.peripherals)}
   </tbody>
 </table>
 </div>
 
-<h2>Power Domains</h2>
+<h2>Regulators</h2>
 <div style="overflow-x:auto">
 <table>
   <thead><tr><th>Supply</th><th>Min (V)</th><th>Max (V)</th><th>Parent</th><th>Consumers</th></tr></thead>
@@ -377,22 +339,12 @@ def generate_html_report(
 </table>
 </div>
 
-<h2>Clock Tree (top 40 by frequency)</h2>
-<div style="overflow-x:auto">
-<table>
-  <thead><tr><th>Clock</th><th>Frequency</th><th>Parent</th></tr></thead>
-  <tbody>
-    {_clock_rows(data.clock_nodes)}
-  </tbody>
-</table>
-</div>
-
-<h2>Power Tree Diagram (Mermaid)</h2>
+{clock_section}<h2>Power Tree (Mermaid source)</h2>
 <div class="mermaid-wrap">
 <pre class="mermaid">{_h(data.mermaid_power)}</pre>
 </div>
 
-<h2>Clock Tree Diagram (Mermaid)</h2>
+<h2>Clock Consumers (Mermaid source)</h2>
 <div class="mermaid-wrap">
 <pre class="mermaid">{_h(data.mermaid_clock)}</pre>
 </div>
@@ -401,7 +353,7 @@ def generate_html_report(
 
 <footer>
   Generated by <strong>SoC-Consistency</strong> &nbsp;|&nbsp;
-  <a href="https://github.com/woo/SoC-Consistency" style="color:var(--accent)">GitHub</a>
+  <a href="https://github.com/gahingwoo/SoC-Consistency" style="color:var(--accent)">GitHub</a>
   &nbsp;|&nbsp; {_h(data.generated_at)}
 </footer>
 
