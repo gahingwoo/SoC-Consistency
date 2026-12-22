@@ -18,6 +18,7 @@ This is one of the most time-consuming DTS bugs to diagnose because:
 
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Tuple
 
 from socc.model import SoC, Violation
@@ -61,7 +62,12 @@ _BUS_COMPAT_KEYWORDS = [
 _CONSUMER_KEYWORDS = (
     "leds", "led", "backlight", "fan", "regulator", "beeper",
     "buzzer", "vibrator", "ir-tx", "ir-receiver",
+    # meson-gxl-s905x-p212.dtsi, wifi32k: a clock made from a PWM output
+    "pwm-clock",
 )
+
+# A device tree node name that states the function (DT specification 2.2.2).
+_BUS_NAME_RE = re.compile(r"(i2c|spi|uart|serial|usart|pwm|can|sdmmc|usdhc|sdhci)[-_]?\d*(@.*)?")
 
 
 def _classify_bus(node_name: str, compatible: str) -> str | None:
@@ -69,8 +75,15 @@ def _classify_bus(node_name: str, compatible: str) -> str | None:
     text = (node_name + " " + compatible).lower()
     if any(kw in text for kw in _CONSUMER_KEYWORDS):
         return None
+    # The name counts only if it is nothing but the function: opp-table-qspi
+    # (sc7180.dtsi) and usdhc1-pwrseq (imx8mp-sr-som.dtsi) are no controllers.
+    text = compatible.lower()
+    if _BUS_NAME_RE.fullmatch(node_name.lower()):
+        text = f"{node_name.lower()} {text}"
     for kw in _BUS_COMPAT_KEYWORDS:
-        if kw in text:
+        # "amlogic,canvas" (meson-gx.dtsi) and the transceiver "ti,tcan1043"
+        # (imx95-libra-rdk-fpsc.dts) are not CAN controllers
+        if kw in text and (kw != "can" or re.search(r"(?<!t)can(?!vas)", text)):
             # Normalise to the canonical key used in _BUS_REQUIRED_SIGNALS
             canonical = kw.split(",")[-1].split("-")[0]   # e.g. "uart"
             # Return whichever key from _BUS_REQUIRED_SIGNALS matches
@@ -93,6 +106,10 @@ def _is_bus_child(ir_node) -> bool:
     while parent is not None:
         if _classify_bus(parent.name, _compatible_str(parent.properties)):
             return True
+        if parent.name.startswith("spmi@"):
+            # pmi8998.dtsi, pwm of the "qcom,pmi8998-lpg" on spmi@c440000: the
+            # outputs are pins of the PMIC, not pads of the SoC
+            return True
         parent = getattr(parent, "parent", None)
     return False
 
@@ -102,6 +119,8 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
 
     * rk3399-base.dtsi, "rockchip,rk3399-sdhci-5.1": eMMC pads have no mux.
     * i2c-mux-*: selects between buses with GPIOs, drives no SCL/SDA itself.
+    * i2c-gpio: bit-banged; sun50i-a64-pinetab.dts, i2c-csi names its lines in
+      sda-gpios and scl-gpios, and requesting a GPIO selects the pad.
     * the console UART (``stdout-path``) of a Rockchip SoC whose dtsi gives its
       UARTs no default pins: rk3562.dtsi and rk3368.dtsi, used by
       rk3562-evb2-v10.dts (uart0) and rk3368-px5-evb.dts (uart4).  The boot
@@ -109,6 +128,8 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
       pinctrl-0 on every UART, so there a missing one was removed.
     """
     compatibles = iter_compatibles(node)
+    if "i2c-gpio" in compatibles and "sda-gpios" in node.properties:
+        return True
     if any(c == "rockchip,rk3399-sdhci-5.1" or c.startswith("i2c-mux-") for c in compatibles):
         return True
     if not model.is_built_on("rockchip") or not any(c.endswith("-uart") for c in compatibles):
@@ -182,6 +203,12 @@ class PIN301PhantomPinmux(BaseRule):
 
             # Determine compatible string
             compatible_str = _compatible_str(props)
+
+            # Linux creates no device for a node without compatible: pin groups
+            # (can-grp in imx8mp-evk.dts), GPIO hogs, and the i2c-bus@0 of a
+            # Qualcomm CCI (sdm845.dtsi), whose pads its parent selects.
+            if model.nodes and not compatible_str:
+                continue
 
             # Classify on the node's own name (the dict key may be a full
             # path whose ancestors would false-match, e.g. /i2c@X/…/ports)
