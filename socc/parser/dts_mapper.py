@@ -69,6 +69,7 @@ class DTSMapper:
         self.power_tree = PowerTree()
         self.clock_tree = ClockTree()
         self.devices: Dict[str, IRNode] = {}
+        self._regulator_names: Dict[int, str] = {}  # id(node) -> key in power_tree
         self.device_supplies: Dict[str, List[str]] = {}
         self.device_power_domains: Dict[str, List[str]] = {}
         self.device_clocks: Dict[str, List[str]] = {}
@@ -338,9 +339,16 @@ class DTSMapper:
         node_name = node.get("name", "regulator")
         props = node.get("properties", {})
 
-        # prefer label as the regulator name
+        # Prefer the label as the name.  A binary has none, and node names repeat:
+        # rk3582-radxa-e52c.dts has a regulator@42 on two buses.  Use the path then.
         actual_name = node.get("label") or node_name
-        
+        if actual_name in self.power_tree.nodes:
+            actual_name = path
+        if actual_name in self.power_tree.nodes:
+            # an overlay that overrides the same regulator twice
+            self._regulator_names[id(node)] = actual_name
+            return
+
         # extract voltage range
         voltage_min = _get_int_prop(props, "regulator-min-microvolt", 3300000) / 1_000_000
         voltage_max = _get_int_prop(props, "regulator-max-microvolt", 3300000) / 1_000_000
@@ -369,12 +377,9 @@ class DTSMapper:
             boot_on=bool(props.get("regulator-boot-on", False)),
         )
 
-        try:
-            self.power_tree.add_regulator(reg)
-            self._regulator_nodes.append((actual_name, node))
-        except ValueError:
-            # already exists, skip
-            pass
+        self.power_tree.add_regulator(reg)
+        self._regulator_nodes.append((actual_name, node))
+        self._regulator_names[id(node)] = actual_name
     
     def _extract_clock_nodes(self) -> None:
         """Extract clock providers and clocks from the DTS tree."""
@@ -513,7 +518,8 @@ class DTSMapper:
 
                     specifiers = cells_raw[i + 1: i + 1 + n_cells]
                     provider_name = (
-                        provider_node.get("label")
+                        self._regulator_names.get(id(provider_node))
+                        or provider_node.get("label")
                         or provider_node.get("name")
                         or f"phandle{cell}"
                     )
@@ -546,7 +552,8 @@ class DTSMapper:
 
                 if provider_node is not None:
                     provider_name = (
-                        provider_node.get("label")
+                        self._regulator_names.get(id(provider_node))
+                        or provider_node.get("label")
                         or provider_node.get("name")
                         or cell[1:]
                     )
