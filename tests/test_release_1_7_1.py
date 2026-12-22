@@ -319,3 +319,24 @@ def test_dependencies_are_imported():
     modules = {"pyyaml": yaml.__name__}
     for name in declared:
         assert re.search(rf"^\s*import {modules.get(name, name)}\b", sources, re.M), name
+
+
+def test_check_reads_a_dtb_without_an_option(tmp_path):
+    dts = tmp_path / "board.dts"
+    dts.write_text('/dts-v1/; / { compatible = "a,b", "rockchip,rk3588"; };')
+    dtb = tmp_path / "board.dtb"
+    subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", str(dtb), str(dts)], check=True)
+    result = subprocess.run([sys.executable, "-m", "socc", "check", str(dtb), "--format", "json"],
+                            capture_output=True, universal_newlines=True, cwd=str(ROOT))
+    assert "violations" in json.loads(result.stdout) and "SoC: rk3588" in result.stderr
+    assert "Note:" not in result.stderr
+
+
+@pytest.mark.parametrize("compatible, words", [
+    ("mediatek,mt8195", "only the common rules ran"), ("allwinner,sun55i-a733", "was not tested")])
+def test_check_says_when_the_soc_is_not_covered(tmp_path, compatible, words):
+    dts = tmp_path / "board.dts"
+    dts.write_text(f'/dts-v1/; / {{ compatible = "a,b", "{compatible}"; }};')
+    result = subprocess.run([sys.executable, "-m", "socc", "check", str(dts), "--format", "json"],
+                            capture_output=True, universal_newlines=True, cwd=str(ROOT))
+    assert words in result.stderr and "violations" in json.loads(result.stdout)

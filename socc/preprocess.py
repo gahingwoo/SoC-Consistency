@@ -123,6 +123,8 @@ _DTB_MAGIC = b"\xd0\x0d\xfe\xed"
 def is_dtb(path: str) -> bool:
     """Return True if *path* starts with the DTB magic bytes (``0xd00dfeed``)."""
     try:
+        if Path(path).is_fifo():
+            return False  # reading would wait for the writer and take its data
         with open(path, "rb") as fh:
             return fh.read(4) == _DTB_MAGIC
     except OSError:

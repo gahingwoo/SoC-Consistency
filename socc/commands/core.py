@@ -235,7 +235,10 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     err=True,
                 )
 
-        preprocessed = do_preprocess
+        from socc.preprocess import is_dtb
+        # Like all other commands, decompile a .dtb without being asked
+        preprocessed = do_preprocess or bool(
+            dts_file and not demo and not no_preprocess and is_dtb(dts_file))
         if demo:
             echo("Running in demo mode...", color=use_color)
             model    = build_sample_model("rk3588")
@@ -266,7 +269,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                 source_text = Path(dts_file).read_text(errors="replace")
 
                 try:
-                    model = _parse(do_preprocess)
+                    model = _parse(preprocessed)
                 except _UnprepError as _exc:
                     # ── decide whether to prompt or fail ─────────────────────
                     if no_preprocess:
@@ -320,6 +323,14 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                 if soc_name == "unknown":
                     soc_name = model.name = detect_soc_from_model(model)
                 echo(f"Loaded device tree (SoC: {soc_name})", color=use_color)
+                from socc.api import TESTED_SOCS
+                if soc_name not in TESTED_SOCS:
+                    # e.g. THM-001 then uses built-in, unverified limits
+                    click.echo(
+                        "Note: " + ("the SoC is not known, so only the common rules ran"
+                                    if soc_name == "unknown" else
+                                    f"socc was not tested on mainline boards with {soc_name}")
+                        + "; a finding may be a mistake of socc.", err=True)
             except FileNotFoundError:
                 click.echo(f"Error: file not found: {dts_file!r}", err=True)
                 return 1

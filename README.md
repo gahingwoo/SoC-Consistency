@@ -141,7 +141,7 @@ socc check board.dts --soc rk3588
 
 # Kernel source with #include, and a compiled tree
 socc check board.dts --preprocess --include linux/include
-socc check board.dtb --preprocess
+socc check board.dtb
 
 # Fix misspelled status / repeated compatible strings, list advice for the rest
 socc fix board.dts --soc rk3588 -o board.patch
