@@ -16,6 +16,9 @@ Releases follow [Semantic Versioning](https://semver.org/).
 - CRU and GPIO bank addresses of RK3588 and RK3576 are generated from mainline.
 - The SoC is detected from the root `compatible` when the file name does not
   name it; such boards used to skip all vendor rules.
+- SoC data lives only in `socc/data/soc`; the duplicate `data/soc` is gone.
+  `socc bootstrap` writes there and no longer replaces an existing file unless
+  `--output-dir` is given.
 - Cached results are invalidated when rules, parser or data change.
 
 ### Added

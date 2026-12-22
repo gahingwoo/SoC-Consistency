@@ -13,7 +13,7 @@ The most common real-world victims:
   - ``cs-gpios = <&gpio0 8 ...>``             — GPIO0 has only 8 pins
 
 The auditor uses the SoC hardware database loaded from the YAML
-(``data/soc/<vendor>/<soc>.yaml``) as the authoritative source of physical
+(``socc/data/soc/<vendor>/<soc>.yaml``) as the authoritative source of physical
 limits.  A built-in fallback table covers common Rockchip families when no
 YAML limit is configured.
 

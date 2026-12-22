@@ -224,7 +224,7 @@ def render_bga_heatmap(
     if not bga_data:
         raise ValueError(
             f"No BGA layout data found for '{soc_name}'. "
-            f"Add a 'bga:' section to the corresponding YAML file in data/soc/."
+            f"Add a 'bga:' section to the corresponding YAML file in socc/data/soc/."
         )
 
     rows: List[str] = bga_data.get("rows", [])

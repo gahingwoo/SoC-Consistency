@@ -954,14 +954,14 @@ def self_update(check_only: bool):
 @click.option("--soc", default=None, metavar="NAME",
               help="Target SoC name (default: auto-detect from directory name).")
 @click.option("-o", "--output-dir", default=None, metavar="DIR",
-              help="Output directory for the generated YAML (default: data/soc/<vendor>/).")
+              help="Output directory for the generated YAML (default: socc/data/soc/<vendor>/; existing files are kept).")
 @click.option("--verbose", is_flag=True, help="Print extraction details.")
 def bootstrap(src_dir: str, soc: Optional[str], output_dir: Optional[str], verbose: bool):
     """Generate a SoC YAML constraint stub from Linux mainline .dtsi files.
 
     \b
     Example:
-        socc bootstrap --from-mainline ./linux/arch/arm64/boot/dts/rockchip/ --soc rk3588
+        socc bootstrap --from-mainline ./linux/arch/arm64/boot/dts/rockchip/ --soc rk3588 -o ./out
         socc bootstrap --from-mainline ./linux/arch/arm64/boot/dts/marvell/
     """
     from socc.bootstrap import bootstrap_from_directory

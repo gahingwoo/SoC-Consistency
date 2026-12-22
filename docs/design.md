@@ -179,6 +179,6 @@ this way from the mainline Linux kernel source.
 
 1. Create `socc/rules/<vendor>/` with an `__init__.py` that exposes
    `register_<vendor>_rules(registry, soc_name)`.
-2. Add a YAML constraint file under `data/soc/<vendor>/<soc>.yaml` with
+2. Add a YAML constraint file under `socc/data/soc/<vendor>/<soc>.yaml` with
    voltage ranges, clock limits, etc.
 3. Register the new SoC name in `socc/cli.py`.

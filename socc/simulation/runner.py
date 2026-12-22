@@ -5,7 +5,7 @@ Usage::
     from socc.simulation.runner import ScenarioRunner
     from socc.simulation._constraints import load_sim_constraints, stability_requirements_from_constraints
 
-    constraints = load_sim_constraints("data/soc/rockchip/rk3588.yaml")
+    constraints = load_sim_constraints("socc/data/soc/rockchip/rk3588.yaml")
     runner = ScenarioRunner(soc_model, constraints)
 
     result = runner.run("boot")          # → ScenarioResult

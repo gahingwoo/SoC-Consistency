@@ -232,7 +232,17 @@ def test_rk3588_addresses():
 
 
 def test_soc_data_has_one_copy():
-    assert (ROOT / "data/soc").resolve() == (ROOT / "socc/data/soc").resolve()
+    assert not (ROOT / "data/soc").exists()
+
+
+def test_bootstrap_does_not_replace_existing_data(tree):
+    from socc.commands.core import bootstrap
+    path = ROOT / "socc/data/soc/rockchip/rk3588.yaml"
+    before = path.read_bytes()
+    result = CliRunner().invoke(
+        bootstrap, ["--from-mainline", str(tree / DTS_DIR), "--soc", "rk3588"])
+    assert result.exit_code == 1 and "already exists" in result.stderr
+    assert path.read_bytes() == before
 
 
 # ── parser: constructs mainline boards rely on ───────────────────────────────

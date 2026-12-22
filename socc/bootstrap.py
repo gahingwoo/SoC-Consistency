@@ -2,7 +2,7 @@
 
 Scans a directory of .dtsi files (e.g. arch/arm64/boot/dts/<vendor>/),
 extracts GPIO controllers, clock providers and interrupt controllers,
-and writes a minimal data/soc/<vendor>/<soc>.yaml that socc can use
+and writes a minimal socc/data/soc/<vendor>/<soc>.yaml that socc can use
 immediately for basic checks.
 
 Usage (CLI wired in socc/commands/core.py):
@@ -266,19 +266,23 @@ def bootstrap_from_directory(
 
     # ── write output ──────────────────────────────────────────────────────────
     if output_dir is None:
-        # Prefer the in-tree data directory (source-checkout workflow), but
-        # fall back to ./data/soc/<vendor> when the package location is not
+        # Prefer the package data directory, where socc reads it from, but
+        # fall back to ./data/soc/<vendor> when that location is not
         # writable (e.g. installed into a read-only site-packages).
-        pkg_root = Path(__file__).parent.parent / "data" / "soc" / vendor
+        pkg_root = Path(__file__).parent / "data" / "soc" / vendor
         if _dir_is_writable(pkg_root):
             out_root = pkg_root
         else:
             out_root = Path.cwd() / "data" / "soc" / vendor
     else:
         out_root = Path(output_dir)
-    out_root.mkdir(parents=True, exist_ok=True)
-
     out_path = out_root / f"{soc_name}.yaml"
+    if output_dir is None and out_path.exists():
+        raise ValueError(
+            f"{out_path} already exists; a stub would replace the data socc uses. "
+            f"Use --output-dir to write it elsewhere."
+        )
+    out_root.mkdir(parents=True, exist_ok=True)
     out_path.write_text(yaml_text)
 
     if verbose:

@@ -366,7 +366,7 @@ topology, and common pitfalls of each family.
 Adding a new SoC requires only a YAML hardware-constraint file:
 
 ```yaml
-# data/soc/rockchip/rk3588.yaml
+# socc/data/soc/rockchip/rk3588.yaml
 name: rk3588
 hardware_limits:
   gpio0: {pins: 32}

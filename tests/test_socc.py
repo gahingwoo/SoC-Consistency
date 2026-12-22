@@ -540,7 +540,7 @@ class TestNXPRegistration:
 
 
 class TestIMX8MPYaml:
-    _yaml_path = Path(__file__).parent.parent / "data" / "soc" / "nxp" / "imx8mp.yaml"
+    _yaml_path = Path(__file__).parent.parent / "socc" / "data" / "soc" / "nxp" / "imx8mp.yaml"
 
     def test_yaml_exists(self):
         assert self._yaml_path.exists(), f"Missing: {self._yaml_path}"
