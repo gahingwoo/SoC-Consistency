@@ -1,4 +1,4 @@
-"""REF-101, REF-102, REF-103 and REF-104: faults that a board author makes, and
+"""REF-101, REF-102, REF-103, REF-104 and GEN-403: faults that a board author makes, and
 the valid forms next to them, which must stay silent.
 
 Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang or gcc.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.api import check_source  # noqa: E402
 
-NEW = {"REF-101", "REF-102", "REF-103", "REF-104"}
+NEW = {"REF-101", "REF-102", "REF-103", "REF-104", "GEN-403"}
 EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
@@ -223,6 +223,22 @@ def test_generic_device_without_resource():
     assert codes(tree('fan { compatible = "pwm-fan"; };')) == ["REF-104"]
     assert codes(tree('fan { compatible = "pwm-fan"; status = "disabled"; };')) == []
     assert codes(tree('fan { compatible = "pwm-fan"; pwms = <&pwm 0 5>; };')) == []
+
+
+# ── GEN-403 ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("value, severity", [
+    ("enabled", "error"), ("on", "error"), ("okey", "error"), ("Okay", "error"),
+    ("disable", "info"), ("dsiabled", "info"), ("maybe", "warning"),
+])
+def test_unknown_status(value, severity):
+    found = both(tree(DEVICE % f'status = "{value}";'))
+    assert [(f["code"], f["severity"]) for f in found] == [("GEN-403", severity)]
+
+
+@pytest.mark.parametrize("value", ["okay", "ok", "disabled", "reserved", "fail", "fail-needs-probe"])
+def test_known_status(value):
+    assert codes(tree(DEVICE % f'status = "{value}";')) == []
 
 
 # ── all of them ──────────────────────────────────────────────────────────────

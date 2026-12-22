@@ -70,6 +70,7 @@ FAULTS = [
     ("DMA-002", RK3588, "&rknn_core_0 { iommus = <&uart7>; };"),
     ("GEN-401", RK3588, '/ { zz { compatible = "a,b"; }; };'),
     ("GEN-402", RK3588, "&uart2 { some-prop = <NO_SUCH_MACRO>; };"),
+    ("GEN-403", RK3588, '&uart2 { status = "enabled"; };'),
     ("IRQ-501", RK3588, "&uart2 { interrupts = <0 340 4 0>; };"
      ' &uart9 { status = "okay"; interrupts = <0 340 4 0>; };'),
     ("IRQ-502", RK3588, "", limits("interrupt_priority: {timer: {irq: 27, priority: 9}}")),

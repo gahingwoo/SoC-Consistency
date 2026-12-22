@@ -90,6 +90,7 @@ report begins with SE-002, which lists them.
 | COMP-101   | W   | Compat      | Deprecated vendor BSP compatible string                   |
 | GEN-401    | I   | General     | <a id="gen-401"></a>Device node without registers or any reference            |
 | GEN-402    | W   | General     | <a id="gen-402"></a>Property uses a label or macro that nothing defines       |
+| GEN-403    | E   | General     | `status` with a value that Linux does not know            |
 | REF-101    | E   | References  | Entry with a cell too few or too many for its provider    |
 | REF-102    | W   | References  | Enabled device uses a disabled regulator, clock, PHY, ... |
 | REF-103    | W   | References  | `clock-names` and the like name an entry that is missing  |
@@ -609,6 +610,17 @@ example after `/delete-property/ clocks`.  A driver finds an entry by the positi
 `pwms`; `adc-keys`, `current-sense-shunt`, `generic-adc-thermal` and `voltage-divider` need
 `io-channels`; `gpio-ir-receiver` needs `gpios` and `gpio-mux` needs `mux-gpios`.  Without it
 the driver stops with an error.
+
+---
+
+#### <a id="gen-403"></a>GEN-403 — Unknown status
+
+**Severity**: error, warning or info | **Applies to**: all SoCs
+
+`status` is not `okay`, `ok`, `disabled`, `reserved`, `fail` or `fail-...`.  Linux takes any
+other string as disabled.  An error if the word means on (`"enabled"`), info if it means off
+(`"disable"`, common in vendor kernels), otherwise a warning.  `socc autofix` corrects it
+(AF-S001).
 
 ---
 

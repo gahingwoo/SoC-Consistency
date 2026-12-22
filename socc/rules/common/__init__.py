@@ -3,6 +3,7 @@
 import re
 from typing import List
 
+from socc.autofix import status_meant
 from socc.model import SoC, Violation
 from socc.model.soc import _flatten
 
@@ -183,10 +184,48 @@ class GEN402UndefinedName(BaseRule):
         ) for name in model.undefined]
 
 
+class GEN403UnknownStatus(BaseRule):
+    """GEN-403: status with a value that Linux does not know
+
+    __of_device_is_available() in drivers/of/base.c compares with "okay" and "ok"; with any
+    other string the node is off.  The DT specification (2.3.4) has "disabled", "reserved",
+    "fail" and "fail-sss" besides.  No mainline board has another value.  Vendor kernels
+    often write "disable" (rk3308-evb-dmic-pdm-v10.dts), which does what is meant.
+    """
+
+    code = "GEN-403"
+    name = "Unknown Status"
+    description = "status must be \"okay\", \"disabled\", \"reserved\" or \"fail\"; anything else means disabled."
+    severity = "error"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        violations: List[Violation] = []
+        for node in model.nodes.values():
+            value = (_flatten(node.properties.get("status", "okay")) or ["okay"])[0]
+            if not isinstance(value, str) or value in _STATUS or value.startswith("fail-"):
+                continue
+            meant = status_meant(value)
+            violations.append(self._create_violation(
+                message=f"{node.path} has status = \"{value}\", which is no valid status.",
+                impact=("Linux takes the node as disabled, although it seems meant to be on."
+                        if meant == "okay" else "Linux takes the node as disabled."),
+                suggestion=(f"Write status = \"{meant}\"." if meant else
+                            "Write \"okay\" if the device is to be used, else \"disabled\"."),
+                location=node.path,
+                affected_nodes=[node.path],
+                severity={"okay": "error", None: "warning"}.get(meant, "info"),
+            ))
+        return violations
+
+
+_STATUS = ("okay", "ok", "disabled", "reserved", "fail")
+
+
 def register_common_rules(registry, soc_name: str = "common") -> None:
     """Register common rules into *registry*."""
     registry.register(GEN401OrphanedNode(), soc_name)
     registry.register(GEN402UndefinedName(), soc_name)
+    registry.register(GEN403UnknownStatus(), soc_name)
     register_iommu_rules(registry, soc_name)
     register_netlist_rules(registry, soc_name)
     register_common_power_rules(registry, soc_name)
@@ -212,6 +251,7 @@ __all__ = [
     "register_common_rules",
     "GEN401OrphanedNode",
     "GEN402UndefinedName",
+    "GEN403UnknownStatus",
     "register_netlist_rules",
     "register_common_power_rules",
     "register_pin_rules",

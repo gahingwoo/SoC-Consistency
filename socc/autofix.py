@@ -127,10 +127,11 @@ def _blank_comments(text: str) -> str:
 _STATUS_RE = re.compile(r'(?<![\w,.+?#-])status\s*=\s*"([^"\n]*)"\s*;')
 _COMPATIBLE_RE = re.compile(
     r'(?<![\w,.+?#-])compatible\s*=\s*("[^"\n]*"(?:\s*,\s*"[^"\n]*")+)\s*;')
-_STATUS_WORDS = {"enabled": "okay", "enable": "okay", "disable": "disabled"}
+_STATUS_WORDS = {"enabled": "okay", "enable": "okay", "on": "okay", "true": "okay", "yes": "okay",
+                 "disable": "disabled", "off": "disabled", "no": "disabled", "false": "disabled"}
 
 
-def _status_meant(value: str) -> Optional[str]:
+def status_meant(value: str) -> Optional[str]:
     """Return the status that *value* misspells, or None."""
     if value in ("okay", "ok", "disabled", "reserved", "fail") or value.startswith("fail-"):
         return None
@@ -172,7 +173,7 @@ def generate_fixes_from_dts(dts_path: str) -> PatchSet:
             old_text=match.group(1), new_text=new, start=start, rationale=why))
 
     for match in _STATUS_RE.finditer(clean):
-        meant = _status_meant(match.group(1))
+        meant = status_meant(match.group(1))
         if meant:
             add("AF-S001", match, meant, f"status typo: '{match.group(1)}' → '{meant}'",
                 "Linux treats an unknown status as disabled.")
