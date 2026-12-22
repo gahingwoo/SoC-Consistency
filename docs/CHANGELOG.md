@@ -27,6 +27,10 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 - `audit overlay` saw no pad conflict if an overlay selects a pin group that the board itself
   does not use.
+- `analyze memory` on a vendor kernel's tree leaves out overlaps with blocks that mainline does
+  not have, and says how many. On 249 boards of such kernels 106 findings remain of 8,904.
+- `analyze irq` does the same with lines that such blocks share: it lists them as "not judged"
+  (JSON: `judged`). 7 of the 249 boards have findings, before 146.
 - PIN-201 no longer reports `wireless-wlan` next to `sdio-pwrseq` in Rockchip's kernel.
 
 ---

@@ -49,6 +49,7 @@ from socc.memmap import cpu_regions, refers_to
 from socc.model import SoC, IRNode
 from socc.model.soc import _flatten
 from socc.rules._mainline import mainline_data
+from socc.rules._vendor_tree import has_unknown_driver, is_vendor_tree
 from socc.rules.base import iter_compatibles
 from socc.rules.common.interrupt_rules import _share_by_design
 from socc.rules.common.reg_rules import _cell_count
@@ -98,10 +99,11 @@ class IRQIssue:
 
 @dataclass
 class SharedLine:
-    """A line that several enabled nodes claim by design."""
+    """A line that several enabled nodes claim by design, or that socc cannot judge."""
     irq_key: str
     reason:  str
     nodes:   List[Tuple[str, str]]   # [(name, path), ...]
+    judged:  bool = True             # False: see _unknown_driver()
 
 
 @dataclass
@@ -687,6 +689,19 @@ def _chips_on_one_pin(key: str, chips: List[IRQClaim]) -> Tuple[str, str]:
             "if the outputs are wired together.")
 
 
+def _unknown_driver(a: IRNode, b: IRNode) -> Optional[str]:
+    """Why a line is not judged in a vendor kernel's tree, or None.
+
+    Blocks of the SoC often share a line there, and only their drivers tell how:
+    iep@27960000 and vdpp@27961000 in Rockchip's 6.1 rk3576.dtsi.  Chips on the board are
+    judged in any case, as their pin is the choice of whoever wrote the board file.
+    """
+    if _off_soc(a) or _off_soc(b):
+        return None
+    unknown = next((n for n in (a, b) if has_unknown_driver(n)), None)
+    return unknown and f"no mainline board has {unknown.name} like this, so its driver is not known"
+
+
 def check_irq(soc: SoC) -> IRQReport:
     """Run IRQ collision & routing analysis on a SoC model."""
     nodes = list((soc.nodes or soc.devices).values())
@@ -697,15 +712,20 @@ def check_irq(soc: SoC) -> IRQReport:
 
     # ── collisions (IRQ-C01) ─────────────────────────────────────────────────
     sharing = _Sharing(soc)
+    vendor_tree = is_vendor_tree(soc)
     for line, claims in sorted(claim_map.items(), key=lambda item: [str(k) for k in item[0]]):
         if len(claims) < 2:
             continue
         key = _describe(soc, line)
         reasons: List[str] = []
+        judged = True
         strangers: List[IRQClaim] = []
         for i, a in enumerate(claims):
             for b in claims[i + 1:]:
                 reason = sharing.reason(a, b, line, claims)
+                if reason is None and vendor_tree:
+                    reason = _unknown_driver(a.node, b.node)
+                    judged = judged and reason is None
                 if reason is None:
                     strangers += [a, b]
                 elif reason not in reasons:
@@ -714,7 +734,7 @@ def check_irq(soc: SoC) -> IRQReport:
         if not strangers:
             report.shared.append(SharedLine(
                 irq_key=key, reason="; ".join(reasons),
-                nodes=[(c.node_name, c.node_path) for c in claims]))
+                nodes=[(c.node_name, c.node_path) for c in claims], judged=judged))
             continue
         description = (
             f"Interrupt {key} is claimed by {len(strangers)} enabled nodes, "
@@ -791,7 +811,10 @@ def render_irq_text(report: IRQReport, use_color: bool = True) -> str:
     lines.append(f"{C['BOLD']}{'─' * 60}{C['RESET']}")
     lines.append(f"  Active IRQ claims : {report.total_claims}")
     lines.append(f"  Unique IRQ lines  : {report.unique_lines}")
-    lines.append(f"  Shared by design  : {len(report.shared)}")
+    unjudged = [line for line in report.shared if not line.judged]
+    lines.append(f"  Shared by design  : {len(report.shared) - len(unjudged)}")
+    if unjudged:
+        lines.append(f"  Shared, not judged: {len(unjudged)}")
     lines.append(
         f"  Issues found     : "
         f"{C['CRITICAL'] if report.critical_count else C['OK']}"
@@ -814,10 +837,12 @@ def render_irq_text(report: IRQReport, use_color: bool = True) -> str:
             lines.append(f"    {C['DIM']}💡 {issue.suggestion}{C['RESET']}")
             lines.append("")
 
-    if report.shared:
-        lines.append("")
-        lines.append("Shared by design:")
-        for line in report.shared:
+    for title, shared in (("Shared by design:", [line for line in report.shared if line.judged]),
+                          ("Shared, not judged:", unjudged)):
+        if not shared:
+            continue
+        lines += ["", title]
+        for line in shared:
             lines.append(f"  {line.irq_key}: {', '.join(n for n, _ in line.nodes)}"
                          f"  {C['DIM']}({line.reason}){C['RESET']}")
 
@@ -846,6 +871,7 @@ def render_irq_json(report: IRQReport) -> str:
             {
                 "irq_key": line.irq_key,
                 "reason":  line.reason,
+                "judged":  line.judged,
                 "nodes":   [{"name": n, "path": p} for n, p in line.nodes],
             }
             for line in report.shared

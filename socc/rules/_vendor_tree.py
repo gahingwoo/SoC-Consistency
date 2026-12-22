@@ -73,6 +73,17 @@ def unknown_blocks(model: SoC) -> Tuple[str, ...]:
     return model.unknown_blocks
 
 
+def has_unknown_driver(node: IRNode) -> bool:
+    """True if no mainline board uses a compatible string of *node*, or of the node it is
+    a part of if it has none itself: /cpu_iomap/io_cbus_base in Amlogic's 5.4 kernel."""
+    while node.parent is not None:
+        compatibles = iter_compatibles(node)
+        if compatibles:
+            return not any(c in mainline_compatibles() for c in compatibles)
+        node = node.parent
+    return False  # the root has the name of the board
+
+
 def is_like_mainline(model: SoC, soc_name: str) -> bool:
     """True if the board can be compared with the mainline boards of its SoC.
 

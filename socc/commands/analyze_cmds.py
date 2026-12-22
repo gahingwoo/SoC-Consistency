@@ -25,12 +25,10 @@ def _note_untested(model) -> None:
                                f"this analysis was not tested on mainline boards with {soc_name}")
                    + "; a finding may be a mistake of socc.", err=True)
     if is_vendor_tree(model):
-        # rga@fdb60000 and iommu@fdb60f00 in rk3588s.dtsi of Rockchip's kernel, dvb-demux and
-        # smartcard in the .dtsi files of Amlogic's
         click.echo("Note: This device tree is written for a vendor kernel, or for a mainline kernel "
-                   "newer than the one socc knows. The .dtsi files of vendor kernels often describe "
-                   "one block with several nodes, so an overlap or a shared line of nodes that the "
-                   "board file does not mention is usually intended.", err=True)
+                   "newer than the one socc knows. Overlaps and shared lines of blocks that no "
+                   "mainline board has are counted, but not judged: only their drivers tell "
+                   "whether they are intended.", err=True)
 
 
 # ── analyze memory ────────────────────────────────────────────────────────────

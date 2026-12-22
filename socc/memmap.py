@@ -34,6 +34,7 @@ from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple
 from socc.model import SoC, IRNode
 from socc.model.soc import _flatten
 from socc.rules._mainline import mainline_data
+from socc.rules._vendor_tree import has_unknown_driver, is_vendor_tree
 from socc.rules.base import iter_compatibles
 from socc.rules.common.reg_rules import _cell_count, _incomplete_reg, reg_regions
 
@@ -73,6 +74,7 @@ class MemMapReport:
     warning_count: int = 0
     disabled:     List[MemRegion] = field(default_factory=list)  # not compared
     unmapped:     int = 0  # windows without a CPU address (I2C, partitions, ...)
+    unknown:      int = 0  # findings left out, see _is_for_unknown_driver()
     undecoded:    List[str] = field(default_factory=list)  # paths; reg does not fit the cell sizes
 
     # Quick helpers
@@ -675,6 +677,20 @@ def detect_single_node_problems(regions: List[MemRegion]) -> List[MemIssue]:
     return issues
 
 
+def _is_for_unknown_driver(issue: MemIssue) -> bool:
+    """True for a finding in a vendor kernel's tree on a block that mainline does not have.
+
+    Its driver may well expect the window: npu@fdab0000 has iommu@fdab9000 inside and
+    /clocks has several nodes for one register in Rockchip's 6.1 rk3588s.dtsi, and
+    /dvb-demux covers most of the registers in Amlogic's 5.4 kernel.  On 249 boards
+    of eight such kernels 8,798 of 8,904 findings were on such blocks.
+    No driver makes up for RAM over registers or for a window outside the bus.
+    """
+    regions = [r for r in (issue.node_a, issue.node_b) if r is not None]
+    return (issue.rule_id != "MM-007" and not any(_is_ram(r) for r in regions)
+            and any(has_unknown_driver(r.node) for r in regions))
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def check_memory(soc: SoC) -> MemMapReport:
@@ -688,6 +704,10 @@ def check_memory(soc: SoC) -> MemMapReport:
         detect_overlaps(soc, report.regions)
         + detect_single_node_problems(report.regions)
     )
+    if is_vendor_tree(soc):
+        kept = [issue for issue in report.issues if not _is_for_unknown_driver(issue)]
+        report.unknown = len(report.issues) - len(kept)
+        report.issues = kept
 
     # Sort: FATAL → ERROR → WARNING
     _order = {"FATAL": 0, "ERROR": 1, "WARNING": 2, "INFO": 3}
@@ -734,6 +754,11 @@ def render_memmap_report(report: MemMapReport, use_color: bool = True) -> str:
         f"{C['ERROR']}{report.error_count} ERROR{C['RESET']}  "
         f"{C['WARNING']}{report.warning_count} WARNING{C['RESET']}"
     )
+    if report.unknown:
+        lines.append(
+            f"  Left out        : {report.unknown} on blocks of a vendor kernel that mainline does "
+            f"not have; socc cannot tell if their drivers expect it"
+        )
     for path in report.undecoded:
         lines.append(
             f"  {C['WARNING']}Not decoded{C['RESET']}     : {path}: "
