@@ -32,12 +32,12 @@ $ socc check board.dts --preprocess --include linux/include --min-severity error
 SoC Consistency Check Report
 ================================================================================
 
-Found 2 violation(s):
+Found 1 violation(s):
 
 
-Errors (2):
+Errors (1):
 --------------------------------------------------------------------------------
-error[PIN-203]: Pad GPIO0_B6 is selected by 2 enabled devices: /serial@feb50000 (group uart2m0-xfer), /serial@feb60000 (group uart2m0-xfer).
+error[PIN-203]: Pads GPIO0_B6 and GPIO0_B5 are selected by 2 enabled devices: /serial@feb50000 (group uart2m0-xfer), /serial@feb60000 (group uart2m0-xfer).
          Location : /serial@feb60000:3
   --> board.dts:3
     |
@@ -48,28 +48,14 @@ error[PIN-203]: Pad GPIO0_B6 is selected by 2 enabled devices: /serial@feb50000 
   4 | 	pinctrl-0 = <&uart2m0_xfer>;	/* the pads of the console */
   5 | 	status = "okay";
     |
-    = hint: Use another pad for one of the devices, or disable the one that does not use GPIO0_B6.
-         Impact   : Only one device can own a pad; pinctrl refuses it to the other.
-
-error[PIN-203]: Pad GPIO0_B5 is selected by 2 enabled devices: /serial@feb50000 (group uart2m0-xfer), /serial@feb60000 (group uart2m0-xfer).
-         Location : /serial@feb60000:3
-  --> board.dts:3
-    |
-  1 | #include "linux/arch/arm64/boot/dts/rockchip/rk3588-rock-5b.dts"
-  2 | 
-  3 | &uart3 {
-    | ~~~~~~~~
-  4 | 	pinctrl-0 = <&uart2m0_xfer>;	/* the pads of the console */
-  5 | 	status = "okay";
-    |
-    = hint: Use another pad for one of the devices, or disable the one that does not use GPIO0_B5.
+    = hint: Use other pads for one of the devices, or disable the one that does not use GPIO0_B6 and GPIO0_B5.
          Impact   : Only one device can own a pad; pinctrl refuses it to the other.
 
 ================================================================================
 
-  Subsystems: [GPIO:2]
+  Subsystems: [GPIO:1]
 
-Summary: 2 error(s), 0 warning(s), 0 info
+Summary: 1 error(s), 0 warning(s), 0 info
 ================================================================================
 ```
 

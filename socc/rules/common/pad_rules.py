@@ -216,7 +216,7 @@ class PIN203PadConflict(BaseRule):
     severity = "error"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        """Report every pad with more than one enabled owner."""
+        """Report the pads with more than one enabled owner, together if the owners are the same."""
         optional = _OPTIONAL_PADS.get(context.soc_name, {})
         # (controller, pad) -> node path -> what it selects
         optional_pads: Dict[Tuple[Any, ...], Dict[str, _Owner]] = {}
@@ -254,22 +254,36 @@ class PIN203PadConflict(BaseRule):
             if any(not owner.claim.is_gpio for owner in others.values()):
                 others.update({p: owner for p, owner in claims.items() if p not in others})
 
-        violations: List[Violation] = []
+        # (controller, device and group of each owner) -> pads: groups that collide usually do
+        # so on several, such as eMMC and SPI NAND on ipq5332-rdp441.dts
+        conflicts: Dict[Tuple[Any, ...], List[str]] = {}
         for key, claims in owners.items():
-            controller = controllers[key[0]]
-            if (len(claims) < 2 or _may_share(model, controller, claims)
+            if (len(claims) < 2 or _may_share(model, controllers[key[0]], claims)
                     or are_second_source(model, list(claims))):
                 continue
-            pad = next(iter(claims.values())).claim.name
-            users = ", ".join(f"{path} (group {owner.group.name})" for path, owner in claims.items())
+            users = tuple((path, owner.group.path, owner.group.name) for path, owner in claims.items())
+            conflicts.setdefault((key[0], users), []).append(next(iter(claims.values())).claim.name)
+
+        violations: List[Violation] = []
+        for (controller_path, users), pads in conflicts.items():
+            paths = [path for path, _, _ in users]
+            listed, others = pads[0], "another pad"
+            if len(pads) > 1:
+                # "gpio8 of pinctrl@1000000": the name of the controller once is enough
+                *names, last = [pad.partition(" of ")[0] for pad in pads]
+                listed = f"{', '.join(names)} and {last}{''.join(pads[0].partition(' of ')[1:])}"
+                others = "other pads"
             violations.append(self._create_violation(
-                message=f"Pad {pad} is selected by {len(claims)} enabled devices: {users}.",
+                message=(f"Pad{'s' * (len(pads) > 1)} {listed} {'is' if len(pads) == 1 else 'are'} "
+                         f"selected by {len(paths)} enabled devices: "
+                         + ", ".join(f"{path} (group {group})" for path, _, group in users) + "."),
                 impact=("The setting that Linux writes last wins."
-                        if is_scmi_protocol(controller, PINCTRL) else
+                        if is_scmi_protocol(controllers[controller_path], PINCTRL) else
                         "Only one device can own a pad; pinctrl refuses it to the other."),
-                suggestion=f"Use another pad for one of the devices, or disable the one that does not use {pad}.",
-                location=list(claims)[-1],
-                affected_nodes=[pad, *claims],
+                suggestion=(f"Use {others} for one of the "
+                            f"devices, or disable the one that does not use {listed}."),
+                location=paths[-1],
+                affected_nodes=[*pads, *paths],
             ))
         return violations
 

@@ -161,3 +161,39 @@ def test_unit_address_is_the_page_of_the_first_register_block_only():
     assert "MM-006" not in codes("/ { rng@ff0b0000 { reg = <0xff0b0400 0x100>; }; };")
     # sdio2 of bcm2712.dtsi, reg = <0x1100000 0x260>, <0x1100400 0x200>, with a wrong first address
     assert "MM-006" in codes("/ { mmc@1100000 { reg = <0x1110000 0x260>, <0x1100400 0x200>; }; };")
+
+
+# ── PIN-203: one finding for all pads of the same collision ──────────────────
+
+PADS = """/ { pinctrl { compatible = "rockchip,rk3588-pinctrl"; n: n { };
+  g: g { rockchip,pins = %s; }; h: h { rockchip,pins = <0 1 2 &n>, <0 2 2 &n>, <0 3 2 &n>; };
+  k: k { rockchip,pins = <0 3 3 &n>; }; };
+a@1000 { compatible = "a,a"; reg = <0x1000 1>; pinctrl-0 = <&g>, <&k>; };
+b@2000 { compatible = "a,b"; reg = <0x2000 1>; pinctrl-0 = <&h>; }; };"""
+
+
+def test_pads_of_one_collision_are_one_finding():
+    pads = [f for f in check(PADS % "<0 1 1 &n>, <0 2 1 &n>")["findings"] if f["code"] == "PIN-203"]
+    assert [f["message"] for f in pads] == [
+        "Pads GPIO0_A1 and GPIO0_A2 are selected by 2 enabled devices: /a@1000 (group g), /b@2000 (group h).",
+        # another group of the same device is another mistake
+        "Pad GPIO0_A3 is selected by 2 enabled devices: /a@1000 (group k), /b@2000 (group h)."]
+
+
+def test_pads_are_listed_with_their_controller_once():
+    body = """/ { pio: pinctrl@100 { compatible = "qcom,ipq5332-tlmm"; reg = <0x100 1>;
+        a: a { pins = "gpio8", "gpio9", "gpio10"; function = "sdc"; };
+        b: b { pins = "gpio8", "gpio9", "gpio10"; function = "qspi"; }; };
+      x@1000 { compatible = "a,x"; reg = <0x1000 1>; pinctrl-names = "default"; pinctrl-0 = <&a>; };
+      y@2000 { compatible = "a,y"; reg = <0x2000 1>; pinctrl-names = "default"; pinctrl-0 = <&b>; }; };"""
+    (pads,) = [f for f in check(body, "qcom,ipq5332")["findings"] if f["code"] == "PIN-203"]
+    assert pads["message"].startswith("Pads gpio8, gpio9 and gpio10 of pinctrl@100 are selected by 2 ")
+
+
+def test_grouped_finding_names_all_pads():
+    from socc.parser import dts_to_soc, parse_dts
+    from socc.rules.base import CheckContext
+    from socc.rules.common.pad_rules import PIN203PadConflict
+    model = dts_to_soc(parse_dts(HEAD % "rockchip,rk3588" + PADS % "<0 1 1 &n>, <0 2 1 &n>"), "rk3588")
+    found = PIN203PadConflict().check(model, CheckContext("rk3588"))
+    assert found[0].affected_nodes == ["GPIO0_A1", "GPIO0_A2", "/a@1000", "/b@2000"]

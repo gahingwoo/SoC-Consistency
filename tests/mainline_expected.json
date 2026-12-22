@@ -1928,11 +1928,6 @@
   ],
   "ipq5332-rdp441.dts": [
    "error MM-006 /soc@0/timer@b120000/frame@b120000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
    "error PIN-203 /soc@0/spi@79b0000"
   ],
   "ipq5332-rdp442.dts": [
@@ -1940,20 +1935,10 @@
   ],
   "ipq5332-rdp468.dts": [
    "error MM-006 /soc@0/timer@b120000/frame@b120000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
    "error PIN-203 /soc@0/spi@79b0000"
   ],
   "ipq5332-rdp474.dts": [
    "error MM-006 /soc@0/timer@b120000/frame@b120000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
-   "error PIN-203 /soc@0/spi@79b0000",
    "error PIN-203 /soc@0/spi@79b0000"
   ],
   "ipq6018-cp01-c1.dts": [
@@ -2624,7 +2609,6 @@
    "warning PWR-102 /i2c@ff650000/pmic@1b"
   ],
   "rk3368-orion-r68-meta.dts": [
-   "error PIN-203 /serial@ff690000",
    "error PIN-203 /serial@ff690000"
   ],
   "rk3368-px5-evb.dts": [

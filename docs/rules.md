@@ -396,7 +396,7 @@ two halves of one USB hub.  Pads in `pinctrl-N` groups are checked by PIN-203.
 
 The pinctrl groups of two enabled devices select the same pad.  Linux gives a pad to
 one device only (`pin_request()` in `drivers/pinctrl/pinmux.c`), so the other one fails
-to probe.
+to probe.  Pads on which the same groups of the same devices collide are one finding.
 
 | Vendor | Pads are read from |
 |--------|--------------------|
