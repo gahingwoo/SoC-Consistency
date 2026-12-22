@@ -29,6 +29,10 @@ from socc.rules.base import BaseRule, CheckContext
 #
 # "since_kernel" is the first mainline version where the replacement is
 # required; the deprecated name may still compile on older kernels.
+#
+# A string that a mainline dtsi uses is not deprecated.  rk3399-base.dtsi has
+# "rockchip,rk3399-vop-big" and "-vop-lit", sun6i-a31.dtsi "allwinner,sun6i-a31-dma",
+# sun4i-a10.dtsi "allwinner,sun4i-a10-tcon", msm8916.dtsi "qcom,smd-rpm".
 
 @dataclass
 class _BindingEntry:
@@ -46,16 +50,6 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
         replacement="rockchip,rk3588-vop",
         since_kernel="6.8",
         description="VOP compatible split into -vop/-vop2; vendor BSP used -vop-core",
-    ),
-    "rockchip,rk3399-vop-big": _BindingEntry(
-        replacement="rockchip,rk3288-vop",
-        since_kernel="5.10",
-        description="rk3399 VOP reuses rk3288 binding in mainline DRM",
-    ),
-    "rockchip,rk3399-vop-lit": _BindingEntry(
-        replacement="rockchip,rk3288-vop",
-        since_kernel="5.10",
-        description="rk3399 VOP lit reuses rk3288 binding in mainline DRM",
     ),
     # Crypto
     "rockchip,rk3588s-crypto": _BindingEntry(
@@ -77,14 +71,14 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
     ),
     # ISP
     "rockchip,rkisp1": _BindingEntry(
-        replacement="rockchip,rk3399-rkisp1",
+        replacement="rockchip,rk3399-cif-isp",
         since_kernel="5.11",
-        description="ISP requires SoC-specific suffix in mainline media tree",
+        description="Mainline names the ISP per SoC, e.g. isp0@ff910000 in rk3399-base.dtsi",
     ),
     "rockchip,rk3568-hdmi": _BindingEntry(
-        replacement="rockchip,rk3399-hdmi",
+        replacement="rockchip,rk3568-dw-hdmi",
         since_kernel="6.0",
-        description="rk3568 HDMI reuses rk3399 binding (same IP)",
+        description="Mainline names the IP, e.g. hdmi@fe0a0000 in rk356x-base.dtsi",
     ),
 
     # ── Allwinner ─────────────────────────────────────────────────────────────
@@ -94,21 +88,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
         since_kernel="6.6",
         description="LED controller renamed when H618 diverged from H616",
     ),
-    "allwinner,sun6i-a31-dma": _BindingEntry(
-        replacement="allwinner,sun50i-h5-dma",
-        since_kernel="5.4",
-        description="H5 DMA is a separate IP; vendor BSP incorrectly reused A31",
-    ),
-    # Display
-    "allwinner,sun4i-a10-tcon": _BindingEntry(
-        replacement="allwinner,sun8i-h3-tcon-tv",
-        since_kernel="5.0",
-        description="TCON-TV path on H3/H5 has its own binding",
-    ),
     "allwinner,sun8i-a83t-de2-mixer": _BindingEntry(
-        replacement="allwinner,sun50i-h5-de2-mixer-0",
+        replacement="allwinner,sun8i-a83t-de2-mixer-0",
         since_kernel="4.20",
-        description="DE2 mixer binding is per-SoC in mainline",
+        description="Mainline tells the two mixers apart, see sun8i-a83t.dtsi",
     ),
 
     # ── Amlogic ───────────────────────────────────────────────────────────────
@@ -150,11 +133,6 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
         replacement="qcom,sdm845-cdsp-pas",
         since_kernel="5.14",
         description="PIL renamed to PAS (Peripheral Authentication Service)",
-    ),
-    "qcom,smd-rpm": _BindingEntry(
-        replacement="qcom,rpm-smd",
-        since_kernel="5.7",
-        description="RPM SMD compatible reversed in mainline bindings update",
     ),
 
     # ── NXP i.MX ──────────────────────────────────────────────────────────────
