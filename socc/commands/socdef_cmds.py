@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import click
 
-from socc.commands._shared import parse_dts_file, Path, Optional
+from socc.commands._load import load_model
+from socc.commands._shared import Path, Optional
 
 
 @click.group("socdef")
@@ -44,7 +45,7 @@ def socdef_check(dts_file: str, socdef: str, color: bool, output: Optional[str])
     """Check a DTS file against a vendor .socdef constraint file."""
     from socc.socdef import parse_socdef, check_dts_against_socdef, render_socdef_violations
     soc_def = parse_socdef(socdef)
-    soc_model = parse_dts_file(dts_file)
+    soc_model = load_model(dts_file)
     violations = check_dts_against_socdef(soc_model, soc_def)
     text = render_socdef_violations(violations, soc_def, use_color=color and output is None)
     if output:

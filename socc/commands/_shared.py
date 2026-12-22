@@ -323,20 +323,26 @@ def input_options(command):
 
 
 def load_board(dts_file: str, soc: Optional[str] = None,
-               do_preprocess: bool = False, include_paths=()):
+               do_preprocess: bool = False, include_paths=(),
+               raw_source_hint: Optional[str] = None):
     """Parse a .dts or .dtb for a command; exit 1 with a message if that fails.
 
     Without *soc* the SoC is taken from the file name, else from the root
-    ``compatible``.
+    ``compatible``.  *raw_source_hint* replaces the message about source that
+    still needs cpp, which names ``--preprocess``.
     """
-    from socc.preprocess import is_dtb
+    from socc.preprocess import UnpreprocessedDTSError, is_dtb
     soc_name = soc if soc and soc != "auto" else auto_detect_soc(Path(dts_file).name)
+    binary = is_dtb(dts_file) or dts_file.lower().endswith(".dtb")
     try:
         model = parse_dts_file(
             dts_file, soc_name, include_dirs=list(include_paths),
-            preprocess=do_preprocess or is_dtb(dts_file) or dts_file.lower().endswith(".dtb"))
+            preprocess=do_preprocess or binary)
     except Exception as exc:
-        click.echo(f"Error: failed to parse {dts_file}: {exc}", err=True)
+        message = f"failed to parse {dts_file}: {exc}"
+        if raw_source_hint and isinstance(exc, UnpreprocessedDTSError) and not binary:
+            message = raw_source_hint
+        click.echo(f"Error: {message}", err=True)
         raise SystemExit(1)
     if soc_name == "unknown":
         model.name = detect_soc_from_model(model)

@@ -138,8 +138,8 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
         dts_file_path: Path to the DTS file (or compiled DTB when
             ``preprocess=True``).
         soc_name: SoC name used for constraint matching.
-        preprocess: When ``True``, run an external tool (``cpp`` for DTS,
-            ``dtc`` for DTB) before parsing.  When ``False`` (default),
+        preprocess: When ``True``, preprocess DTS or decompile a DTB before
+            parsing (see :mod:`socc.preprocess`).  When ``False`` (default),
             raise :class:`~socc.preprocess.UnpreprocessedDTSError` if the
             file appears to contain unprocessed CPP directives or macros.
 
@@ -149,7 +149,7 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
     Raises:
         FileNotFoundError: If the file does not exist.
         socc.preprocess.UnpreprocessedDTSError: If the file contains CPP
-            tokens and ``preprocess=False``, or if the external tool fails.
+            tokens and ``preprocess=False``, or if preprocessing fails.
         DTSSyntaxError: On DTS syntax errors (a SyntaxError).
     """
     from socc.preprocess import (
@@ -157,6 +157,9 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
     )
 
     path = str(dts_file_path)
+    if Path(path).is_fifo():
+        # is_dtb() and socc.suppress read the file as well, a pipe only gives it once
+        raise OSError("this is a pipe; save the device tree to a file first")
 
     # ── DTB binary ────────────────────────────────────────────────────────────
     if is_dtb(path) or path.lower().endswith(".dtb"):
@@ -164,8 +167,7 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
             fname = Path(path).name
             raise UnpreprocessedDTSError(
                 f"{fname!r} is a compiled DTB (binary).  "
-                f"Pass --preprocess to decompile it automatically, or run:\n"
-                f"  dtc -I dtb -O dts {path} | socc check /dev/stdin"
+                f"Pass --preprocess to decompile it; dtc is not needed."
             )
         content = preprocess_file(path, include_dirs=include_dirs)
     else:

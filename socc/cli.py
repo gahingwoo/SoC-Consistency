@@ -145,18 +145,8 @@ _alias(socdef_group,   "init-socdef",     "init")
 @click.option("--color/--no-color", default=None)
 def _simulate_alias(action, node_name, dts_file, soc, color):
     """[Deprecated] Use 'socc sim failure' instead."""
-    from socc.commands._shared import auto_detect_soc, parse_dts_file, Path
-    from socc.fmea import simulate_failure, render_fmea_report
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
-    report = simulate_failure(model, node_name)
-    click.echo(render_fmea_report(report, use_color=color))
-    if report.severity in ("FATAL", "CRITICAL", "NOT_FOUND"):
-        raise SystemExit(1)
+    click.get_current_context().invoke(
+        sim_group.commands["failure"], node_name=node_name, dts_file=dts_file, soc=soc, color=color)
 
 
 # ── entry point ───────────────────────────────────────────────────────────────

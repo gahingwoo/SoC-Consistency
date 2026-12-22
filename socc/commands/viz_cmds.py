@@ -5,8 +5,8 @@ from __future__ import annotations
 import click
 
 from socc.commands._shared import (
-    ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
-    build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
+    ALL_SOC_CHOICES, FuzzySoCType, build_registry,
+    build_sample_model, Checker, Path, Optional,
 )
 from socc.commands._load import load_model
 
@@ -38,7 +38,7 @@ def viz_topology(dts_file: Optional[str], soc: Optional[str], output: Optional[s
     Example:
         socc viz topology board.dts --with-violations
     """
-    import subprocess, sys
+    import os, subprocess, sys
     from socc.visualize.topology import render_topology_html
 
     if demo:
@@ -78,7 +78,7 @@ def viz_topology(dts_file: Optional[str], soc: Optional[str], output: Optional[s
             elif sys.platform.startswith("linux"):
                 subprocess.Popen(["xdg-open", result])
             elif sys.platform == "win32":
-                subprocess.Popen(["start", result], shell=True)
+                os.startfile(result)  # type: ignore[attr-defined]
         except Exception:
             pass
 
@@ -111,12 +111,9 @@ def viz_pinmap(dts_file: Optional[str], soc_name: str, output: Optional[str],
     dts_pinmux = None
     board_pads = None
     if dts_file and not no_dts:
-        try:
-            model = parse_dts_cached(dts_file, soc_name)
-            dts_pinmux = model.pinmux_config or None
-            board_pads = rockchip_board_pads(model) or None
-        except Exception as e:
-            click.echo(f"Warning: could not parse DTS for cross-reference: {e}", err=True)
+        model = load_model(dts_file, soc_name)
+        dts_pinmux = model.pinmux_config or None
+        board_pads = rockchip_board_pads(model) or None
 
     if fmt == "html":
         out_path = output or f"{soc_name}-pinmap.html"

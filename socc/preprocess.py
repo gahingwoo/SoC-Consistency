@@ -92,7 +92,8 @@ def detect_unpreprocessed(content: str, path: str = "") -> Optional[str]:
         m = pattern.search(cleaned)
         if m:
             path_hint = f" in {path!r}" if path else ""
-            cpp_cmd = f"cpp -E -x assembler-with-cpp -P {path or '<file>'}"
+            cpp_cmd = ("cpp -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp "
+                       f"-I <linux>/include {path or '<file>'}")
             return (
                 f"This DTS appears unpreprocessed{path_hint} — "
                 f"found {label} at line {_line_of(m.start())}.\n"
