@@ -9,6 +9,15 @@ from socc.commands._shared import (
 )
 
 
+def _load(dts_file: str, soc_name: str = "unknown"):
+    """Parse a DTS or a compiled DTB; exit with a message if that fails."""
+    from socc.preprocess import is_dtb
+    try:
+        return parse_dts_file(dts_file, soc_name, preprocess=is_dtb(dts_file))
+    except (ValueError, SyntaxError) as exc:  # ValueError: not preprocessed, not text
+        raise click.ClickException(f"failed to parse {dts_file}: {exc}")
+
+
 @click.group("analyze")
 def analyze_group():
     """Static analysis: memory map, dependency graph, bounds, IRQ, GC."""
@@ -21,14 +30,18 @@ def analyze_group():
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
 def analyze_memory(dts_file: str, color: bool, output: Optional[str]):
-    """Scan MMIO address map for overlapping or invalid regions.
+    """Scan the CPU address map for overlapping or invalid regions.
+
+    Accepts a preprocessed DTS or a DTB.  Addresses are translated through
+    ranges; only enabled nodes are compared.  Exits with 1 on an overlap.
 
     \b
     Error classes: MM-001 through MM-005 (duplicate, containment,
-    partial overlap, zero-size, suspiciously large region).
+    partial overlap, zero-size, suspiciously large region),
+    MM-007 (outside the ranges of the bus).
     """
     from socc.memmap import check_memory as _check_memory, render_memmap_report
-    soc_model = parse_dts_file(dts_file)
+    soc_model = _load(dts_file)
     report = _check_memory(soc_model)
     text = render_memmap_report(report, use_color=color and output is None)
     if output:
@@ -110,12 +123,15 @@ def analyze_bounds(dts_file: str, soc: str, fmt: str, color: bool, output: str):
 def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str):
     """Detect IRQ collisions, reserved-PPI use, and routing mismatches.
 
+    Accepts a preprocessed DTS or a DTB.  Lines that are shared by design are
+    listed with the reason.  Exits with 1 on a CRITICAL or ERROR finding.
+
     \b
     Checks: IRQ-C01 (collision), IRQ-C02 (reserved PPI),
-            IRQ-C03 (missing controller), IRQ-C04 (missing cells).
+            IRQ-C03 (missing controller), IRQ-C04 (interrupt cells).
     """
     from socc.irqcheck import check_irq, render_irq_text, render_irq_json
-    model = parse_dts_file(dts_file, soc or "generic")
+    model = _load(dts_file, soc or "generic")
     report = check_irq(model)
     text = (render_irq_json(report) if fmt == "json"
             else render_irq_text(report, use_color=color and output is None))
