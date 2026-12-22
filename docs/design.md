@@ -54,6 +54,7 @@ socc/
   api.py             check_source(): the check of a tree in memory
   boards.py          Board data from SBC Mainline (socc board)
   cpp.py             C preprocessor in Python
+  places.py          Finds the source line of a finding
   fdt.py             Reader for .dtb files
   __main__.py        Allows python -m socc
   parser/

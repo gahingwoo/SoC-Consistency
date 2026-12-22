@@ -162,6 +162,34 @@ def test_pd007_my_new_rule():
     assert violations[0].code == "PD-007"
 ```
 
+Two more things, which tests insist on:
+
+- a row in `tests/test_every_rule_fires.py`: a fault of the rule's kind on a clean mainline
+  board.  It must be reported from source and from the `.dtb`.
+- a row in `docs/rules.md` with an anchor, `<a id="pd-007"></a>`, for the SARIF links.
+
+Then run `python scripts/gen_expected.py`.  It writes what socc finds on all mainline
+boards to `tests/mainline_expected.json`.  Each new line in its diff is by default a mistake
+of the rule.  If the board is wrong, add the reason to `scripts/reviewed_findings.py`.
+
+---
+
+## Moving to a Newer Linux
+
+`.github/workflows/mainline.yml` does this once a month and opens a pull request; it can be
+started by hand on the Actions page.  The same on your machine:
+
+```bash
+python scripts/update_mainline.py              # newest release, or: --to v7.5
+```
+
+It moves the commit in `scripts/mainline_tree.py`, runs the generators (`gen_*.py`) and the
+tests, and prints what changed: new boards, limits, findings.  "Findings without a review"
+are for a person to look up.  GitHub does not start other workflows for a pull request made
+by a workflow, so the test result is in its text; push a commit or reopen it to run them.
+
+`scripts/update_recipe.py` points the recipe of `meta-socc` to the newest release on PyPI.
+
 ---
 
 ## Adding a New SoC
