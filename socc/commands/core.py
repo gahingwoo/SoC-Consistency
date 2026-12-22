@@ -491,93 +491,128 @@ def version():
     click.echo("Supported vendors: Rockchip, Allwinner, Amlogic, Qualcomm, NXP")
 
 
+# ── findings, as ``socc check`` reports them ─────────────────────────────────
+
+def _check_board(path: str, model) -> list:
+    """Check *model* and drop what .socc.yaml, .socc_ignore or a comment in the
+    source suppresses.  Exits 1 if a rule crashed."""
+    from socc.preprocess import is_dtb
+    from socc.suppress import SuppressFilter
+
+    registry = build_registry()
+    violations = Checker(registry).check(model, model.name, source_file=str(Path(path).resolve()))
+    if registry.failed_rules:
+        click.echo("Error: the check is incomplete, these rules failed: "
+                   f"{', '.join(registry.failed_rules)}", err=True)
+        raise SystemExit(1)
+    ignored = set(load_config().get("ignore_rules", []))
+    source = None if is_dtb(path) else Path(path).read_text(encoding="utf-8", errors="replace")
+    return SuppressFilter.load(Path(path).parent).apply(
+        [v for v in violations if v.code not in ignored], source)
+
+
 # ── fix ─────────────────────────────────────────────────────────────────────
 
 @click.command()
-@click.argument("dts_file", type=click.Path(exists=True))
+@click.argument("dts_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), metavar="SOC", default=None,
-              help="Target SoC (default: auto-detect from filename).")
+              help="Target SoC (default: auto-detect from the file name or the board).")
 @click.option("--color/--no-color", default=None,
               help="Force colored output on or off.")
 @click.option("-o", "--output", "output_path", default=None, metavar="PATH",
-              help="Write a unified-diff patch of the safe fixes to PATH.")
+              help="Write a unified-diff patch of the automatic fixes to PATH.")
+@input_options
 def fix(dts_file: str, soc: Optional[str], color: Optional[bool],
-        output_path: Optional[str]):
-    """Suggest automated fixes for common DTS violations."""
-    use_color = color
-    if output_path:
-        from socc.autofix import generate_fixes_from_dts
-        patch_set = generate_fixes_from_dts(dts_file)
-        Path(output_path).write_text(patch_set.as_unified_patch(), encoding="utf-8")
-        click.echo(
-            f"Wrote patch with {len(patch_set.fixes)} fix(es) to {output_path}",
-            err=True,
-        )
-    registry = build_registry()
-    soc_name = soc if (soc and soc != "auto") else auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as e:
-        click.echo(f"Error: {e}", err=True)
-        raise SystemExit(1)
+        output_path: Optional[str], do_preprocess: bool, include_paths: tuple):
+    """Show automatic fixes, and advice for the other findings.
 
-    checker = Checker(registry)
-    violations = checker.check(model, soc_name)
-    fixable = [v for v in violations if getattr(v, "suggestion", None)]
-    if not fixable:
-        click.echo("No auto-fixable violations found.")
-        return
+    An automatic fix is one that follows from the text alone: a misspelled
+    status or a compatible string given twice.  Voltages, supplies, pins and
+    clock rates are never changed; for those, the advice of each finding of
+    'socc check' is listed.
+    """
+    from socc.autofix import generate_fixes_from_dts, render_patch_summary
+    from socc.preprocess import is_dtb
 
-    if use_color is False:
-        head = lambda s: s
-        add = lambda s: s
+    model = load_board(dts_file, soc, do_preprocess, include_paths)
+    if is_dtb(dts_file):
+        if output_path:
+            click.echo("Error: a patch needs DTS source, not a compiled DTB.", err=True)
+            raise SystemExit(1)
+        click.echo("[INFO] Compiled DTB: no automatic fixes, advice only.")
     else:
-        head = lambda s: click.style(s, fg="cyan", bold=True)
-        add = lambda s: click.style(s, fg="green")
+        patch_set = generate_fixes_from_dts(dts_file)
+        click.echo(render_patch_summary(patch_set, use_color=color is not False))
+        if output_path and patch_set.fixes:
+            from socc.autofix import write_text
+            write_text(output_path, patch_set.as_unified_patch())
+            click.echo(f"Wrote patch with {len(patch_set.fixes)} fix(es) to {output_path}",
+                       err=True)
+        elif output_path:
+            click.echo(f"No automatic fixes; {output_path} was not written.", err=True)
 
-    click.echo(f"Found {len(fixable)} fixable violation(s) in {dts_file}:\n")
-    for v in fixable:
-        tag = severity_tag(v.severity, use_color)
-        click.echo(f"{tag} [{v.code}] {v.message}")
-        click.echo(head("  --- Suggested fix ---"))
+    advice = [v for v in _check_board(dts_file, model) if v.suggestion]
+    if not advice:
+        click.echo("No findings that need a manual fix.")
+        return
+    click.echo(f"\n{len(advice)} finding(s) to look at by hand:\n")
+    for v in advice:
+        click.echo(f"{severity_tag(v.severity, color)} [{v.code}] {v.message}")
+        if v.location:
+            click.echo(f"  at {v.location}")
         for line in v.suggestion.splitlines():
-            click.echo(add(f"  + {line}"))
+            click.echo(f"  Advice: {line}" if color is False
+                       else click.style(f"  Advice: {line}", fg="cyan"))
         click.echo()
 
 
 # ── autofix ─────────────────────────────────────────────────────────────────
 
 @click.command()
-@click.argument("dts_file", type=click.Path(exists=True))
+@click.argument("dts_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--apply/--no-apply", default=False,
               help="Apply fixes to the file in-place (default: preview only)")
 @click.option("--generate-patch", is_flag=True,
               help="Write a .patch file (does NOT modify the DTS)")
-@click.option("-o", "--output", default=None, help="Patch output path (default: auto-named)")
+@click.option("-o", "--output", default=None,
+              help="Patch output path; implies --generate-patch (default: auto-named)")
 @click.option("--color/--no-color", default=True)
 def autofix(dts_file: str, apply: bool, generate_patch: bool,
             output: Optional[str], color: bool):
-    """Auto-fix common DTS hardware constraint violations.
+    """Fix a misspelled status or a repeated compatible string.
+
+    Voltages, supplies, pins and clock rates are never changed.  Works on
+    source with or without #include lines.
 
     \b
     Preview only (default):
       socc autofix board.dts
 
+    \b
     Apply in-place:
       socc autofix board.dts --apply
 
-    Generate a git-apply-ready patch:
+    \b
+    Generate a patch for git apply:
       socc autofix board.dts --generate-patch -o 0001-socc-fix.patch
     """
-    from socc.autofix import generate_fixes_from_dts, apply_fixes_to_file, render_patch_summary
-    patch_set = generate_fixes_from_dts(dts_file)
+    from socc.autofix import (
+        apply_fixes_to_file, generate_fixes_from_dts, render_patch_summary, write_text,
+    )
+    generate_patch = generate_patch or output is not None
+    if apply and generate_patch:
+        raise click.UsageError("--apply and --generate-patch exclude each other.")
+    try:
+        patch_set = generate_fixes_from_dts(dts_file)
+    except ValueError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1)
     click.echo(render_patch_summary(patch_set, use_color=color))
     if not patch_set.fixes:
         return
     if generate_patch:
-        patch_text = patch_set.as_unified_patch()
         out = output or f"0001-socc-autofix-{Path(dts_file).stem}.patch"
-        Path(out).write_text(patch_text)
+        write_text(out, patch_set.as_unified_patch())
         click.echo(f"\n[SUCCESS] Patch written to {out}")
         click.echo(f"          Apply with: git apply {out}")
     elif apply:
