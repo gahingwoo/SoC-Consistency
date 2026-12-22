@@ -9,6 +9,8 @@ from __future__ import annotations
 import fnmatch
 from typing import Dict, List, Optional, Tuple
 
+from socc import dt
+from socc.model import SoC
 from socc.model.base import IRNode
 from socc.simulation.types import ResetState, SimEvent, SimViolation
 
@@ -33,7 +35,7 @@ class ResetStateMachine:
                   requires_before_deassert: list of provider names that must
                       be deasserted/ready first (e.g. ["cru", "phy"])
             required_resets_patterns: list of dicts with:
-                  device_pattern (glob)
+                  compatible, or device_pattern (glob on the node name)
                   required (bool): whether a 'resets' property is mandatory
         """
         self.reset_dependencies: List[dict] = reset_dependencies or []
@@ -44,8 +46,11 @@ class ResetStateMachine:
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _matches(self, device_path: str, pattern: str) -> bool:
-        """True if *device_path* contains the glob *pattern*."""
-        return fnmatch.fnmatch(device_path, f"*{pattern}*")
+        """True if the node name starts with the glob *pattern*.
+
+        Only the node itself counts: usb@fc000000/port is not a USB controller.
+        """
+        return fnmatch.fnmatch(device_path.rsplit("/", 1)[-1], f"{pattern}*")
 
     def _requires_before_deassert(self, device_path: str) -> List[str]:
         """Return list of provider names that must be ready before *device_path*."""
@@ -55,10 +60,12 @@ class ResetStateMachine:
                 return dep.get("requires_before_deassert", [])
         return []
 
-    def _reset_required(self, device_path: str) -> bool:
-        """Return True if *device_path* must have a 'resets' property."""
+    def _reset_required(self, device_path: str, node: IRNode) -> bool:
+        """Return True if *node* must have a 'resets' property."""
         for pat in self.required_resets_patterns:
-            if self._matches(device_path, pat.get("device_pattern", "")):
+            if ("compatible" in pat and pat["compatible"] in dt.compatibles(node)
+                    or "device_pattern" in pat
+                    and self._matches(device_path, pat["device_pattern"])):
                 return bool(pat.get("required", False))
         return False
 
@@ -125,6 +132,8 @@ class ResetStateMachine:
                     ))
 
             # Record deassert event
+            if "resets" not in node.properties:
+                continue
             self.states[dev_name] = ResetState.DEASSERTED
             events.append(SimEvent(
                 time_ms=current_time,
@@ -133,9 +142,39 @@ class ResetStateMachine:
                 old_state=ResetState.ASSERTED.value,
                 new_state=ResetState.DEASSERTED.value,
             ))
-            current_time += 0.1  # negligible inter-device gap
 
         return events, violations
+
+    # ── Reset controllers named by the devices ────────────────────────────────
+
+    def check_reset_providers(self, model: SoC, devices: Dict[str, IRNode]) -> List[SimViolation]:
+        """RS-001 for a reset controller that is disabled or does not exist.
+
+        No mainline Rockchip, Allwinner, Amlogic, i.MX 8M Plus or Qualcomm
+        board has an enabled device with such a reference.
+        """
+        violations: List[SimViolation] = []
+        for dev_name, node in devices.items():
+            for ref, target, _ in model.phandle_args(
+                    node.properties.get("resets", []), "#reset-cells"):
+                if target is not None and not dt.is_disabled(target):
+                    continue
+                if target is None and model.is_overlay:
+                    continue
+                provider = model.ref_name(ref, target)
+                state = "missing" if target is None else "disabled"
+                violations.append(SimViolation(
+                    code="RS-001",
+                    severity="error",
+                    message=(f"Device '{dev_name}' cannot leave reset: its reset "
+                             f"controller '{provider}' is {state}"),
+                    time_ms=0.0,
+                    scenario="boot",
+                    component=dev_name,
+                    detail=f"Device path: {node.path}",
+                    suggestion=f"Enable '{provider}' or correct the resets property.",
+                ))
+        return violations
 
     # ── Missing resets check ──────────────────────────────────────────────────
 
@@ -157,7 +196,7 @@ class ResetStateMachine:
 
         for dev_name, node in devices.items():
             path = node.path or dev_name
-            if not self._reset_required(path):
+            if not self._reset_required(path, node):
                 continue
 
             has_resets = node.has_property("resets")

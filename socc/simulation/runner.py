@@ -16,12 +16,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from socc import dt
 from socc.model.soc import SoC
 from socc.simulation._constraints import stability_requirements_from_constraints
 from socc.simulation.clock_sim import ClockStateMachine
 from socc.simulation.power_sim import PowerStateMachine
 from socc.simulation.reset_sim import ResetStateMachine
-from socc.simulation.types import DeviceState, RegulatorState, ScenarioResult, SimViolation
+from socc.simulation.types import ClockState, ScenarioResult
 
 
 # Scenarios supported by this runner
@@ -52,12 +53,29 @@ class ScenarioRunner:
         stability = stability_requirements_from_constraints(self.constraints)
         gating    = self.constraints.get("clock_gating", [])
 
+        rails = list(model.power_tree.nodes)
+        from_tree = bool(model.nodes)
         self.power_sm = PowerStateMachine(
-            model.power_tree, stability_requirements=stability
+            model.power_tree, stability_requirements=stability,
+            enable_delays_us={r: dt.enable_delay_us(model, r) for r in rails},
+            off_in_suspend={r for r in rails if dt.off_in_suspend(model, r)}
+            if from_tree else None,
+            unavailable={r for r in rails if from_tree
+                         and dt.is_disabled(dt.regulator_node(model, r))},
         )
         self.clock_sm = ClockStateMachine(
             model.clock_tree, gating_constraints=gating
         )
+        # Disabled devices neither probe nor suspend
+        self.devices = {
+            name: node for name, node in model.devices.items()
+            if model.is_enabled(dt.tree_node(model, node))
+        }
+        # clock_tree.clocks has only clocks that are nodes; the outputs of a
+        # clock controller are known by their users ("cru:123").
+        for name in self.devices:
+            for ref in model.device_clocks.get(name, []):
+                self.clock_sm.states.setdefault(ref, ClockState.DISABLED)
         self.reset_sm = ResetStateMachine(
             reset_dependencies=self.constraints.get("reset_dependencies", []),
             required_resets_patterns=self.constraints.get("required_resets_patterns", []),
@@ -67,8 +85,18 @@ class ScenarioRunner:
 
     def _device_probe_order(self) -> List[str]:
         """Return a stable deterministic probe order (sorted by DTS path)."""
-        return sorted(self.model.devices.keys(),
-                      key=lambda n: self.model.devices[n].path or n)
+        return sorted(self.devices, key=lambda n: self.devices[n].path or n)
+
+    def _external_supplies(self, device: str) -> List[str]:
+        """Supplies of *device* without its own outputs.
+
+        The PMIC in rk3566-anbernic-rg-arc-d.dts, a wakeup source, has
+        vcc9-supply = <&dcdc_boost>, one of its own regulators.
+        """
+        path = self.devices[device].path + "/"
+        rails = self.model.power_tree.nodes
+        return [s for s in self.model.device_supplies.get(device, [])
+                if s not in rails or not rails[s].path.startswith(path)]
 
     # ── Scenario dispatch ─────────────────────────────────────────────────────
 
@@ -110,11 +138,11 @@ class ScenarioRunner:
 
         # ── Power simulation ──────────────────────────────────────────────────
         power_events, power_violations = self.power_sm.simulate_boot(
-            self.model.device_supplies
+            {d: self.model.device_supplies.get(d, []) for d in self.devices}
         )
         result.timeline.extend(power_events)
         result.violations.extend(power_violations)
-        last_t = power_events[-1].time_ms if power_events else 0.0
+        last_t = max((e.time_ms for e in power_events), default=0.0)
 
         # ── Clock enable ──────────────────────────────────────────────────────
         clock_events, _ = self.clock_sm.simulate_enable(current_time=last_t)
@@ -126,19 +154,25 @@ class ScenarioRunner:
         # present in the DTS model (the CRU itself is assumed up by the time
         # boot completes).  A provider genuinely absent from the DTS is not in
         # the set and correctly triggers RS-001.
-        provider_ready = sorted({"cru", *self.model.clock_tree.providers})
+        disabled = {label for label, path in self.model.labels.items()
+                    if dt.is_disabled(self.model.nodes[path])}
+        provider_ready = sorted({"cru", *self.model.clock_tree.providers} - disabled)
         reset_events, reset_violations = self.reset_sm.simulate_boot_deassert(
-            self.model.devices,
+            self.devices,
             provider_ready=provider_ready,
             current_time=last_t,
         )
         result.timeline.extend(reset_events)
         result.violations.extend(reset_violations)
 
+        result.violations.extend(
+            self.reset_sm.check_reset_providers(self.model, self.devices))
+
         # RS-002: missing resets properties
-        missing_violations = self.reset_sm.check_missing_resets(self.model.devices)
+        missing_violations = self.reset_sm.check_missing_resets(self.devices)
         result.violations.extend(missing_violations)
 
+        result.timeline.sort(key=lambda e: e.time_ms)
         if result.timeline:
             result.duration_ms = result.timeline[-1].time_ms
         return result
@@ -150,9 +184,9 @@ class ScenarioRunner:
         # Restrict supply/clock maps to devices actually present in the model:
         # a device_supplies key with no backing device node must not default
         # to "offline / never suspended" and produce phantom violations.
-        known = self.model.devices
+        known = self.devices
         device_supplies = {
-            d: s for d, s in self.model.device_supplies.items() if d in known
+            d: self._external_supplies(d) for d in self.model.device_supplies if d in known
         }
         device_clocks = {
             d: c for d, c in self.model.device_clocks.items() if d in known
@@ -211,16 +245,17 @@ class ScenarioRunner:
 
         # Resume re-runs the boot power sequence from suspended state
         power_events, power_violations = self.power_sm.simulate_resume(
-            self.model.device_supplies
+            {d: self.model.device_supplies.get(d, []) for d in self.devices}
         )
         result.timeline.extend(power_events)
         result.violations.extend(power_violations)
-        last_t = power_events[-1].time_ms if power_events else 0.0
+        last_t = max((e.time_ms for e in power_events), default=0.0)
 
         # Clock re-enable
         clock_events, _ = self.clock_sm.simulate_enable(current_time=last_t)
         result.timeline.extend(clock_events)
 
+        result.timeline.sort(key=lambda e: e.time_ms)
         if result.timeline:
             result.duration_ms = result.timeline[-1].time_ms
         return result
@@ -234,7 +269,12 @@ class ScenarioRunner:
         """
         result = ScenarioResult(scenario="runtime_pm")
 
+        # regulator-state-mem applies to system suspend only
+        off_in_suspend = self.power_sm.off_in_suspend
+        if off_in_suspend is not None:
+            self.power_sm.off_in_suspend = set()
         suspend_result = self._run_suspend()
+        self.power_sm.off_in_suspend = off_in_suspend
         resume_result  = self._run_resume()
 
         # The resume simulation restarts its own clock at t=0; shift it past

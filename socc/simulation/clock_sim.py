@@ -112,7 +112,6 @@ class ClockStateMachine:
                 old_state=old,
                 new_state=ClockState.ENABLED.value,
             ))
-            current_time += 0.01  # negligible gating latency
 
         return events, []
 
@@ -156,16 +155,17 @@ class ClockStateMachine:
             for clk in device_clocks.get(dev, []):
                 affected_clocks.add(clk)
 
-        for clk_name in affected_clocks:
+        for clk_name in sorted(affected_clocks):
             if self.states.get(clk_name) != ClockState.ENABLED:
                 continue
 
-            # Find devices consuming this clock that are still ACTIVE.
-            # device_clocks is keyed by device name (dev → [clk1, clk2, ...]),
-            # so we must iterate items() and check membership, not .get(clk_name).
+            # Devices on this rail that use the clock and are still ACTIVE.
+            # Consumers on other rails keep the clock running: Linux gates a
+            # clock only when its last user is gone.
             active_consumers = [
-                dev for dev, clks in device_clocks.items()
-                if clk_name in clks and device_states.get(dev) == DeviceState.ACTIVE
+                dev for dev in sorted(powered_devices)
+                if clk_name in device_clocks.get(dev, [])
+                and device_states.get(dev) == DeviceState.ACTIVE
             ]
 
             # Also check all consumers listed in the Clock node itself
@@ -173,7 +173,7 @@ class ClockStateMachine:
             clk_obj = self.clock_tree.clocks.get(clk_name)
             if clk_obj:
                 for consumer in clk_obj.consumers:
-                    if (consumer not in active_consumers
+                    if (consumer not in active_consumers and consumer in powered_devices
                             and device_states.get(consumer) == DeviceState.ACTIVE):
                         active_consumers.append(consumer)
 
@@ -195,9 +195,8 @@ class ClockStateMachine:
                     ),
                     suggestion=(
                         f"Ensure devices {', '.join(active_consumers)} "
-                        f"complete runtime PM suspend before '{disabled_regulator}' "
-                        f"is powered off. Add the appropriate regulator-off-in-suspend "
-                        f"or runtime_pm autosuspend delay."
+                        f"are suspended before '{disabled_regulator}' is turned off, "
+                        f"or keep the rail on with regulator-on-in-suspend."
                     ),
                 ))
 

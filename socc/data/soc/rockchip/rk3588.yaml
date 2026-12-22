@@ -255,29 +255,12 @@ version_history:
 # Used by socc sim scenario to detect power/clock/reset sequencing violations.
 simulation_constraints:
 
-  # Power sequencing: minimum stability window before consumers may probe.
-  # The state machine flags PS-001 when a regulator's ramp+startup time is
-  # less than stable_before_consumers_ms.
-  power_sequencing:
-    - regulator: vcc_3v3
-      stable_before_consumers_ms: 5.0
-      description: "3.3V rail must stabilize before IO peripherals probe"
-    - regulator: vdd_cpu_lit
-      stable_before_consumers_ms: 2.0
-      description: "CPU-Lite supply must ramp before cores start"
-    - regulator: vdd_cpu_big0
-      stable_before_consumers_ms: 2.0
-      description: "CPU-Big0 supply must ramp before A76 cluster"
-    - regulator: vdd_cpu_big1
-      stable_before_consumers_ms: 2.0
-      description: "CPU-Big1 supply must ramp before A76 cluster"
-    - regulator: vcc_1v8
-      stable_before_consumers_ms: 3.0
-      description: "1.8V IO rail stability window"
-    - regulator: vdd_npu
-      stable_before_consumers_ms: 3.0
-      description: "NPU core supply stability window"
-  suspend_order_strict: true
+  # PS-001 fires when the enable delay of a regulator is below
+  # stable_before_consumers_ms.  Mainline does not state such windows, so there
+  # are none here; add entries only with a datasheet as source:
+  #   - regulator: <label>
+  #     stable_before_consumers_ms: <ms>
+  power_sequencing: []
 
   # Clock gating: whether consumers must be idle before a clock can be gated.
   # consumers_must_idle_before_gate: true  → PS-001 / CG-001 violation if not idle
@@ -324,16 +307,22 @@ simulation_constraints:
         - cru
 
   # Devices that must declare a 'resets' property (RS-002 if missing).
+  # Source: every node with these compatibles has resets in
+  # arch/arm64/boot/dts/rockchip/rk3588-base.dtsi and rk3588-extra.dtsi, commit
+  # c912c0c963de8cfd561de2f7711a06eb3a623f6c.  The I2C, SPI, UART, EHCI and OHCI
+  # nodes there have none.
   required_resets_patterns:
-    - device_pattern: "spi@"
+    - compatible: rockchip,rk3588-pcie
       required: true
-    - device_pattern: "i2c@"
+    - compatible: rockchip,rk3588-gmac
       required: true
-    - device_pattern: "uart@"
+    - compatible: rockchip,rk3588-dwc3
       required: true
-    - device_pattern: "gmac@"
+    - compatible: rockchip,rk3588-dwcmshc
       required: true
-    - device_pattern: "pcie@"
+    - compatible: rockchip,rk3588-tsadc
       required: true
-    - device_pattern: "usb@"
+    - compatible: rockchip,rk3588-usbdp-phy
+      required: true
+    - compatible: rockchip,rk3588-naneng-combphy
       required: true

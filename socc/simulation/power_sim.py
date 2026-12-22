@@ -17,13 +17,17 @@ from socc.simulation.types import (
 class PowerStateMachine:
     """Behavioural model of a SoC power tree across boot / suspend / resume.
 
-    All times are in milliseconds.
+    All times are in milliseconds and contain only delays stated in the device
+    tree; steps without a stated delay take no time.
     """
 
     def __init__(
         self,
         power_tree: PowerTree,
         stability_requirements: Optional[Dict[str, float]] = None,
+        enable_delays_us: Optional[Dict[str, int]] = None,
+        off_in_suspend: Optional[Set[str]] = None,
+        unavailable: Optional[Set[str]] = None,
     ):
         """
         Args:
@@ -31,9 +35,20 @@ class PowerStateMachine:
             stability_requirements: mapping of regulator_name →
                 required_stable_ms.  Consumers must not probe until their
                 supply has been stable for at least this long.
+            enable_delays_us: delay after enabling each regulator; default
+                ``Regulator.startup_delay_us``.
+            off_in_suspend: regulators that suspend entry turns off even if
+                they are always-on.  Linux does this only for a
+                regulator-state-mem node with regulator-off-in-suspend.
+                None (hand-built models): every rail that is not always-on.
+            unavailable: disabled regulators, which never turn on.
         """
         self.power_tree = power_tree
         self.stability_requirements: Dict[str, float] = stability_requirements or {}
+
+        self.enable_delays_us = enable_delays_us or {}
+        self.off_in_suspend = off_in_suspend
+        self.unavailable: Set[str] = set(unavailable or ())
 
         # Current state of each regulator
         self.states: Dict[str, RegulatorState] = {
@@ -106,18 +121,17 @@ class PowerStateMachine:
         self.reset_to_boot()
         events: List[SimEvent] = []
         violations: List[SimViolation] = []
-        current_time: float = 0.0
 
         for reg_name in self._topo_order():
+            if reg_name in self.unavailable:
+                continue
             reg = self.power_tree.nodes[reg_name]
+            # Rails without a common parent start together
+            current_time = self.stable_at.get(reg.parent, 0.0) if reg.parent else 0.0
 
             # ── PS-003: check parent is ON before enabling child ──────────────
-            # NOTE: _topo_order() always processes parents before children,
-            # so this check never fires when called from simulate_boot() in a
-            # well-formed tree.  It IS reachable when callers manipulate
-            # self.states directly (e.g. tests that patch individual states)
-            # before calling simulate_boot(), making it a useful guard for
-            # externally-triggered out-of-order sequences.
+            # _topo_order() handles parents first, so only a parent that never
+            # turns on (disabled in the device tree) triggers this.
             if reg.parent and reg.parent in self.power_tree.nodes:
                 parent_state = self.states[reg.parent]
                 if parent_state != RegulatorState.ON:
@@ -137,9 +151,8 @@ class PowerStateMachine:
                             f"at t={current_time:.1f}ms"
                         ),
                         suggestion=(
-                            f"Verify the regulator enable order: '{reg.parent}' "
-                            f"must reach ON state before '{reg_name}' is asserted. "
-                            f"Check regulator-enable-ramp-delay values."
+                            f"Enable '{reg.parent}' in the device tree or correct "
+                            f"vin-supply of '{reg_name}'."
                         ),
                     ))
 
@@ -154,7 +167,8 @@ class PowerStateMachine:
                 new_state=RegulatorState.RAMPING_UP.value,
             ))
 
-            ramp_ms = (reg.startup_delay_us + reg.ramp_delay_us) / 1000.0
+            # regulator-ramp-delay is a slope (uV/us), not a delay
+            ramp_ms = self.enable_delays_us.get(reg_name, reg.startup_delay_us) / 1000.0
             current_time += ramp_ms
 
             # ── ON transition ─────────────────────────────────────────────────
@@ -189,7 +203,7 @@ class PowerStateMachine:
                         scenario="boot",
                         component=reg_name,
                         detail=(
-                            f"Regulator ramp+startup = {ramp_ms:.1f}ms; "
+                            f"Declared enable delay = {ramp_ms:.1f}ms; "
                             f"stability requirement = {req_ms:.1f}ms. "
                             f"Consumers: {', '.join(consumers)}"
                         ),
@@ -244,7 +258,7 @@ class PowerStateMachine:
         self,
         device_supplies: Dict[str, List[str]],
         device_probe_order: List[str],
-        device_suspend_ms: float = 2.0,
+        device_suspend_ms: float = 0.0,
         wakeup_devices: Optional[Set[str]] = None,
     ) -> Tuple[List[SimEvent], List[SimViolation]]:
         """Simulate system suspend sequence.
@@ -256,10 +270,10 @@ class PowerStateMachine:
         already off (leaf → root ordering).  Regulators marked
         regulator-always-on (or feeding an always-on descendant) stay ON.
 
-        After the device phase, any regulator still ON that is not always-on
-        is force-disabled (modelling the platform cutting the rail on suspend
-        entry).  At that moment the simulation snapshots which consumers have
-        *not* completed suspend — those produce PS-002.
+        After the device phase, the regulators in ``off_in_suspend`` that are
+        still ON are turned off (suspend entry).  At that moment the simulation
+        snapshots which consumers have *not* completed suspend — those produce
+        PS-002.
 
         Violation PS-002:
             A regulator is powered off while one or more consumer devices
@@ -309,17 +323,22 @@ class PowerStateMachine:
             for reg in self.power_tree.nodes
         }
 
+        def _fed_rails(reg_name: str) -> List[str]:
+            rails = [reg_name]
+            for rail in rails:
+                rails.extend(c for c in sorted(child_map.get(rail, ())) if c not in rails)
+            return rails
+
         def _unsuspended_consumers(reg_name: str) -> List[str]:
             # A device with no recorded state (not in the probe order) never
             # ran a suspend callback → still counts as active.
             return [
-                dev for dev in consumers_map[reg_name]
+                dev for rail in _fed_rails(reg_name) for dev in consumers_map[rail]
                 if device_states.get(dev, DeviceState.ACTIVE)
                 != DeviceState.SUSPENDED
             ]
 
         def _disable(reg_name: str) -> None:
-            nonlocal current_time
             self.disable_log.append((reg_name, current_time, dict(device_states)))
             old_state = self.states[reg_name].value
             self.states[reg_name] = RegulatorState.SUSPENDED
@@ -331,7 +350,6 @@ class PowerStateMachine:
                 new_state=RegulatorState.SUSPENDED.value,
                 triggered_by="suspend",
             ))
-            current_time += 0.5
 
         def _sweep_eligible() -> None:
             """Disable every regulator whose consumers are all suspended and
@@ -385,8 +403,11 @@ class PowerStateMachine:
         for reg_name in self._rev_topo_order():
             if self.states[reg_name] != RegulatorState.ON:
                 continue
-            if reg_name in keep_on:
-                continue  # regulator-always-on rails stay up in suspend
+            if self.off_in_suspend is None:
+                if reg_name in keep_on:
+                    continue  # regulator-always-on rails stay up in suspend
+            elif reg_name not in self.off_in_suspend:
+                continue  # the driver of the active consumer keeps it on
 
             active_consumers = _unsuspended_consumers(reg_name)
             if active_consumers:
@@ -394,20 +415,17 @@ class PowerStateMachine:
                     code="PS-002",
                     severity="error",
                     message=(
-                        f"'{reg_name}' disabled at t={current_time:.1f}ms "
-                        f"but {len(active_consumers)} consumer(s) not yet suspended"
+                        f"'{reg_name}' is turned off in suspend while "
+                        f"{len(active_consumers)} consumer(s) are still active"
                     ),
                     time_ms=current_time,
                     scenario="suspend",
                     component=reg_name,
                     detail=f"Active consumers: {', '.join(active_consumers)}",
                     suggestion=(
-                        f"Ensure the following devices complete their suspend "
-                        f"callback before '{reg_name}' is powered down: "
-                        f"{', '.join(active_consumers)}. "
-                        f"Check the regulator-off-in-suspend property ordering, "
-                        f"or mark '{reg_name}' regulator-always-on if its "
-                        f"consumers must stay powered (e.g. wakeup sources)."
+                        f"If {', '.join(active_consumers)} must wake the system, "
+                        f"use regulator-on-in-suspend for '{reg_name}'; otherwise "
+                        f"remove wakeup-source."
                     ),
                 ))
 

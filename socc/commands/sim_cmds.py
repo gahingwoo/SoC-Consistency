@@ -323,13 +323,15 @@ def sim_scenario(
     Runs one or all scenario state machines and reports violations:
 
     \b
-      PS-001  Supply not stable before consumer probes (boot)
-      PS-002  Supply disabled before consumer suspends
-      PS-003  Child regulator enabled before parent stable (boot / resume)
-      CG-001  Clock gated while consumer device still active
-      CG-002  Parent clock disabled while child consumers active
-      RS-001  Reset deasserted before required provider (CRU) ready
-      RS-002  Device missing required 'resets' property
+      PS-001  Enable delay below the window in the SoC data file (none
+              shipped: mainline does not state such windows)
+      PS-002  Rail is off in suspend while a wakeup source needs it
+      PS-003  Regulator enabled although its parent never turns on
+      CG-001  Rail cut in suspend stops a clock of an active device
+      CG-002  Parent clock off while child clocks are in use (only for
+              clock trees that are written out in the DTS)
+      RS-001  Reset controller or other provider missing or disabled
+      RS-002  Device without the 'resets' it has in mainline (rk3588)
 
     \b
     Examples:
@@ -354,12 +356,8 @@ def sim_scenario(
                 err=True,
             )
             raise SystemExit(1)
-        soc_name = soc or auto_detect_soc(Path(dts_file).name)
-        try:
-            model = parse_dts_cached(dts_file, soc_name)
-        except Exception as exc:
-            click.echo(f"Error: {exc}", err=True)
-            raise SystemExit(1)
+        model = load_model(dts_file, soc)
+        soc_name = model.name
 
     # ── Load constraints ──────────────────────────────────────────────────────
     yaml_path = find_soc_yaml(soc_name)

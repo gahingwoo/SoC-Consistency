@@ -22,6 +22,13 @@ def _c(text: str, code: str, use_color: bool) -> str:
     return f"{code}{text}{_RESET}" if use_color else text
 
 
+NOTE = (
+    "Note: the simulation follows the order given by the device tree. Times are only the "
+    "delays stated there\n(regulator-enable-ramp-delay, startup-delay-us); clock, reset and "
+    "driver latencies are not modelled."
+)
+
+
 # ── Severity colour helper ────────────────────────────────────────────────────
 
 def _severity_color(severity: str, use_color: bool) -> str:
@@ -84,14 +91,15 @@ def render_text(
                 lines.append(f"    {_c('Fix:   ', _DIM, use_color)}  {v.suggestion}")
 
         # Summary line
-        safe_str = _c("SAFE", _GREEN, use_color) if result.is_safe else _c("UNSAFE", _RED, use_color)
+        safe_str = _c("OK", _GREEN, use_color) if result.is_safe else _c("ERRORS", _RED, use_color)
         lines.append(
             f"  [{safe_str}] "
             f"{result.error_count} error(s), {result.warning_count} warning(s)  "
-            f"duration={result.duration_ms:.1f}ms"
+            f"declared regulator delays: {result.duration_ms:.1f}ms"
         )
         lines.append("")
 
+    lines.append(NOTE)
     return "\n".join(lines)
 
 
