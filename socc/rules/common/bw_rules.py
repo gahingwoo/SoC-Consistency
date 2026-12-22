@@ -101,13 +101,29 @@ def _is_enabled(props: dict) -> bool:
 
 
 def _detect_ddr_limit(model: SoC) -> int:
-    """Guess DDR controller limit from the SoC's device tree."""
-    for _, node in model.devices.items():
+    """Return the DDR limit for the SoC this board is built on.
+
+    Only the root node names the SoC.  Device nodes list compatibles of older
+    SoCs as fallbacks (rk3576.dtsi: "rockchip,rk3576-pcie",
+    "rockchip,rk3568-pcie"), which must not select that SoC's limit.
+    """
+    root = model.nodes.get("/")
+    sources = [root] if root is not None else list(model.devices.values())
+    for node in sources:
         compat = _get_compatible_str(node.properties)
         for soc_key, limit in _DDR_LIMITS.items():
             if soc_key in compat:
                 return limit
     return _DDR_DEFAULT_LIMIT
+
+
+def _is_bus_master(compat: str) -> bool:
+    """False for nodes that move no data themselves.
+
+    rk3576.dtsi has "rockchip,rk3576-npu-grf", "syscon" register files and a
+    virtual "rockchip,display-subsystem", whose names contain "npu" and "isp".
+    """
+    return "syscon" not in compat and "display-subsystem" not in compat
 
 
 # ── BW-101 ────────────────────────────────────────────────────────────────────
@@ -148,7 +164,7 @@ class BW101DDRBandwidthSaturation(BaseRule):
                 # Match on compatible string only — never on node name, which
                 # would cause pinctrl subnodes (e.g. sdmmc-bus4, sdmmc-clk)
                 # to be counted as independent bandwidth consumers.
-                if kw in compat:
+                if kw in compat and _is_bus_master(compat):
                     total_bw += peak_mb
                     active_consumers.append((dev_name, label, peak_mb))
                     break  # only count once per device
