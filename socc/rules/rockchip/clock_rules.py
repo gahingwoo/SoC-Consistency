@@ -455,6 +455,7 @@ class CK107AssignedClockRatesMissing(BaseRule):
                 continue
             parent = dev_node.parent
             if parent is not None and (
+                    f"&{parent.name}" in model.missing_refs or
                     # panel@0 of a DSI host ("simple-panel-dsi")
                     parent.properties.get("#size-cells") in (0, [0])
                     # the "snps,dwc3" in a usbdrd node of Rockchip's kernel, which has the clocks

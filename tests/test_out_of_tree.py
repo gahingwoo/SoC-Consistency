@@ -213,6 +213,8 @@ def test_mainline_like_board_needs_pins():
     (bus("pwm@1000", "a,pwm", pins=True) + bus("pwm@2000", "a,pwm").replace(
         "pwm@2000 {", "p2: pwm@2000 { #pwm-cells = <0>;") +
      '/ { b { compatible = "pwm-backlight"; pwms = <&p2>; }; };', ["pwm@2000"]),
+    # mt7622-smartrg-sdg-841-t6.dts of OpenWrt: the child selects the pads
+    (bus("i2c@1000", "a,i2c", pins=True) + bus("i2c@2000", "a,i2c", more="bluetooth { pinctrl-0 = <&g>; };"), []),
 ])
 def test_other_trees_are_compared_with_themselves(body, expected):
     assert no_pins(vendor_blocks() + body, "rockchip,rk3568") == expected
@@ -223,6 +225,15 @@ def test_chip_on_a_missing_bus():
     # rk3528-radxa-e24c-spi.dts of Armbian on 6.18, where &sfc is a patch
     body = '&sfc { status = "okay"; flash@0 { compatible = "jedec,spi-nor"; reg = <0>; }; };'
     assert codes(check(body, "rockchip,rk3528", skip_missing=True)) == ["SE-002"]
+
+
+def test_pwm_whose_user_is_missing():
+    # sun50i-h6-orangepi-3-lts.dts of Armbian: ac200_pwm_clk selects the pad
+    body = ('/ { pwm@300a000 { compatible = "allwinner,sun50i-h6-pwm"; reg = <0x300a000 0x400>; '
+            '#pwm-cells = <3>; }; };')
+    assert "PIN-301" in codes(check(body, "allwinner,sun50i-h6"))
+    missing = '&ac200_pwm_clk { status = "okay"; };'
+    assert "PIN-301" not in codes(check(body + missing, "allwinner,sun50i-h6", skip_missing=True))
 
 
 def test_guest_of_a_hypervisor_has_no_pins_and_clocks():
@@ -349,6 +360,14 @@ def test_pins_that_linux_does_not_request():
     gpio-keys { compatible = "gpio-keys"; pinctrl-0 = <&g>; key-power { pinctrl-0 = <&g>; gpios = <&gpio0 5 1>; }; };
     rockchip-suspend { compatible = "rockchip,pm-rk3399"; rockchip,power-ctrl-gpios = <&gpio0 5 1>; }; };"""
     assert found(body, "rockchip,rk3399") == []
+
+
+def test_init_state_of_the_pin_controller_takes_no_pins():
+    body = """/ { pinctrl { compatible = "rockchip,rk3588-pinctrl"; pinctrl-names = "%s"; pinctrl-0 = <&g>;
+        g: g { rockchip,pins = <1 9 0 &n>; }; n: n { }; };
+      a { compatible = "a,a"; pinctrl-0 = <&g>; }; };"""
+    assert "PIN-203" not in found(body % "init", "rockchip,rk3588")
+    assert "PIN-203" in found(body % "default", "rockchip,rk3588")
 
 
 # ── BUS-401 and IRQ-501: one block, several nodes ────────────────────────────

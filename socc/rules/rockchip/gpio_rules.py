@@ -278,6 +278,12 @@ class PIN203PadConflict(BaseRule):
                       if p.startswith("pinctrl-") and p[8:].isdigit()]
             if not states:
                 continue
+            if (any(c.endswith("-pinctrl") for c in iter_compatibles(node))
+                    and "default" not in _flatten(node.properties.get("pinctrl-names", "default"))):
+                # pinctrl_claim_hogs() in drivers/pinctrl/core.c takes the pins of the
+                # controller itself in "default" only (rk3588-vehicle-evb-v23.dts of
+                # Rockchip's kernel has "init")
+                continue
             for _, group, _ in model.phandle_args(states, None):
                 if group is None:
                     continue

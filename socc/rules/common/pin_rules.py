@@ -153,8 +153,9 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
         return True
     if any(c == "rockchip,rk3399-sdhci-5.1" or c.startswith("i2c-mux-") for c in compatibles):
         return True
-    if "#pwm-cells" in node.properties and _pwm_consumer_selects_pad(model, node):
-        return True
+    if "#pwm-cells" in node.properties and (
+            _pwm_consumer_selects_pad(model, node) or model.missing_refs):
+        return True  # or the consumer may be missing: &ac200_pwm_clk in Armbian's sun50i-h6-orangepi-3-lts.dts
     if not model.is_built_on("rockchip"):
         return False
     if (any(_MMC_RE.search(c) for c in compatibles) and "non-removable" in node.properties
@@ -182,14 +183,20 @@ def _tree_routes_pads(model: SoC, node) -> bool:
     that nothing uses drives nothing (adma_pwm: pwm@5a190000 in imx8-ss-dma.dtsi is
     always enabled).  The I2C bus of an HDMI output has pads of its own (ddc = <&i2c2>
     in bcm2835-common.dtsi), and an "i2c-mux-pinctrl" selects those of its i2c-parent.
+    A user may select the pads as well: the bluetooth node on serial@11005000 in
+    mt7622-smartrg-sdg-841-t6.dts (OpenWrt) switches them at runtime.
     """
     alike = [other for other in model.nodes.values()
              if other is not node and iter_compatibles(other)[:1] == iter_compatibles(node)[:1]
              and model.is_enabled(other)]
     if not alike or not all("pinctrl-0" in other.properties for other in alike):
         return False
-    if "#pwm-cells" in node.properties and not any(
-            "pwm-regulator" not in iter_compatibles(user) for user in _users(model, node, "pwms")):
+    if "#pwm-cells" in node.properties:
+        users = [user for user in _users(model, node, "pwms")
+                 if "pwm-regulator" not in iter_compatibles(user)]
+        if not users or any("pinctrl-0" in user.properties for user in users):
+            return False
+    if any("pinctrl-0" in child.properties for child in node.children):
         return False
     if any(_users(model, node, r"ddc(-i2c-bus)?|i2c-parent")):
         return False
