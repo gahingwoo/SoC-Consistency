@@ -468,3 +468,10 @@ def test_cache_key_follows_sources():
         assert cache._code_fingerprint.__wrapped__() != before
     finally:
         probe.unlink()
+
+
+def test_string_list_written_by_dtc_1_7_0():
+    """dtc 1.7.0 (Ubuntu 24.04) decompiles string lists to one "a\\0b" string."""
+    new = dts_to_soc(parse_dts('/dts-v1/; / { compatible = "radxa,rock-5b", "rockchip,rk3588"; };'), "rk3588")
+    old = dts_to_soc(parse_dts('/dts-v1/; / { compatible = "radxa,rock-5b\\0rockchip,rk3588"; };'), "rk3588")
+    assert old.nodes["/"].properties["compatible"] == new.nodes["/"].properties["compatible"]

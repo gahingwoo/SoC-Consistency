@@ -633,7 +633,8 @@ class DTSParser:
                 if self._current().type == TokenType.NUMBER:
                     self._advance()
             elif self._current().type == TokenType.STRING:
-                values.append(self._current().value)
+                # dtc 1.7.0 decompiles a string list to "a\0b", not "a", "b"
+                values.extend(self._current().value.split("\0"))
                 self._advance()
             elif self._current().type == TokenType.BYTESTRING:
                 # raw byte array [00 11 ff] -> list of ints
