@@ -26,11 +26,19 @@ def takes_source(group: click.Group, *names: str) -> None:
         group.commands[name].params += options
 
 
-def load_model(dts_file: str, soc: Optional[str] = None):
-    """:func:`load_board` with the options that :func:`takes_source` added."""
+def source_options() -> dict:
+    """What the options that :func:`takes_source` added say, as arguments for
+    :func:`~socc.parser.parse_dts_file` and the like."""
     context = click.get_current_context(silent=True)
     given = context.meta.get(_META, {}) if context else {}
+    return {"preprocess": given.get("do_preprocess", False),
+            "include_dirs": list(given.get("include_paths", ()))}
+
+
+def load_model(dts_file: str, soc: Optional[str] = None):
+    """:func:`load_board` with the options that :func:`takes_source` added."""
+    options = source_options()
     return load_board(
-        dts_file, soc, given.get("do_preprocess", False), given.get("include_paths", ()),
+        dts_file, soc, options["preprocess"], options["include_dirs"],
         raw_source_hint=f"{dts_file} contains #include, #define or macros. Preprocess it first, "
                         f"or pass the .dtb.\n{HOW_TO_PREPROCESS}")

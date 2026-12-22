@@ -9,7 +9,7 @@ import click
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, build_sample_model, Checker, Path, Optional,
 )
-from socc.commands._load import load_model, takes_source
+from socc.commands._load import load_model, source_options, takes_source
 
 
 @click.group("sim")
@@ -243,7 +243,7 @@ def sim_trace(node_path: str, base_dts: str, overlays: tuple,
     from socc.trace import trace_node, render_trace_report
     soc_name = load_model(base_dts, soc).name  # also reports an unreadable base
     report = trace_node(node_path=node_path, base_dts=base_dts,
-                        overlays=list(overlays), soc_name=soc_name)
+                        overlays=list(overlays), soc_name=soc_name, **source_options())
     click.echo(render_trace_report(report, use_color=color))
     if report.problems or not report.traces:
         raise SystemExit(1)
@@ -394,4 +394,4 @@ def sim_scenario(
         raise SystemExit(1)
 
 
-takes_source(sim_group, "failure", "smoke", "shell", "live-probe", "migrate", "scenario")
+takes_source(sim_group, "failure", "smoke", "shell", "live-probe", "trace", "migrate", "scenario")

@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from socc.model import SoC
 from socc import dt
@@ -127,19 +127,23 @@ def _profile_from_soc(soc: SoC, dts_path: str) -> BoardProfile:
     )
 
 
-def scan_boards_dir(boards_dir: str, skipped: Optional[List[str]] = None) -> List[BoardProfile]:
+def scan_boards_dir(boards_dir: str, skipped: Optional[List[str]] = None,
+                    preprocess: bool = False, include_dirs: Sequence[str] = ()) -> List[BoardProfile]:
     """Parse every .dts file found recursively under boards_dir.
 
     Files that do not parse are appended to *skipped* with the reason.
     """
     from socc.commands._shared import detect_soc_from_model
+    from socc.preprocess import UnpreprocessedDTSError
     profiles: List[BoardProfile] = []
     for p in sorted(Path(boards_dir).rglob("*.dts")):
         try:
-            soc = parse_dts_file(str(p))
+            soc = parse_dts_file(str(p), preprocess=preprocess, include_dirs=list(include_dirs))
         except Exception as exc:
             if skipped is not None:
-                skipped.append(f"{p}: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}")
+                raw = isinstance(exc, UnpreprocessedDTSError) and not preprocess
+                skipped.append(f"{p}: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}"
+                               + (" Use --preprocess." if raw else ""))
             continue
         soc.name = detect_soc_from_model(soc)
         profiles.append(_profile_from_soc(soc, str(p)))
@@ -445,9 +449,11 @@ def simulate_change_impact(
 def run_matrix_audit(
     boards_dir: str,
     proposed_change: Optional[PropagatedChange] = None,
+    preprocess: bool = False,
+    include_dirs: Sequence[str] = (),
 ) -> VariantMatrix:
     skipped: List[str] = []
-    profiles = scan_boards_dir(boards_dir, skipped)
+    profiles = scan_boards_dir(boards_dir, skipped, preprocess, include_dirs)
 
     matrix = VariantMatrix(boards_dir=boards_dir, profiles=profiles, skipped=skipped)
 
@@ -516,7 +522,7 @@ def render_matrix_report(matrix: VariantMatrix, use_color: bool = True) -> str:
         lines.append(c("WARNING", f"  ▸ SKIPPED {problem}"))
 
     lines.append("")
-    if not matrix.issues:
+    if not matrix.issues and matrix.profiles:
         lines.append(c("INFO", "  [✓] No cross-SKU issues detected."))
     else:
         lines.append("  ISSUES:")

@@ -19,6 +19,8 @@ Releases follow [Semantic Versioning](https://semver.org/).
   - GEN-403: a `status` that Linux does not know, such as `"enabled"`.
   - THM-006: a CPU thermal zone without trips.
 - PIN-201 (one GPIO with two functions) runs for all vendors, not for Rockchip only.
+- `audit matrix`, `audit overlay` and `sim trace` have `--preprocess` and `--include`, like
+  the other commands that read a board.
 - `autofix` also corrects `status = "on"`, `"off"`, `"true"`, `"false"`, `"yes"` and `"no"`.
 
 ### Fixed

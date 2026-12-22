@@ -7,7 +7,7 @@ import click
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, Checker, Path, Optional,
 )
-from socc.commands._load import load_model, takes_source
+from socc.commands._load import load_model, source_options, takes_source
 
 
 @click.group("audit")
@@ -231,8 +231,9 @@ def audit_matrix(boards_dir: str, change_type: Optional[str], change_name: Optio
                  color: bool, output: Optional[str]):
     """Multi-SKU supply-chain variant matrix audit.
 
-    Compares the preprocessed .dts files of a directory, SoC by SoC. Exits with
-    1 if there is a fatal issue or a file cannot be read.
+    Compares the .dts files of a directory, SoC by SoC; with --preprocess they
+    may be kernel source. Exits with 1 if there is a fatal issue or a file
+    cannot be read.
 
     \b
     Example:
@@ -244,7 +245,7 @@ def audit_matrix(boards_dir: str, change_type: Optional[str], change_name: Optio
     if change_type and change_name and change_to:
         change = PropagatedChange(entity_type=change_type, entity_name=change_name,
                                   old_value=change_from or "?", new_value=change_to)
-    matrix = run_matrix_audit(boards_dir, proposed_change=change)
+    matrix = run_matrix_audit(boards_dir, proposed_change=change, **source_options())
     text = render_matrix_report(matrix, use_color=color and output is None)
     if output:
         Path(output).write_text(text)
@@ -304,8 +305,8 @@ def audit_overlay(base_dts: str, overlays: tuple, soc: str,
                   run_checks: bool, color: Optional[bool]):
     """Simulate merging Device Tree Overlays and detect conflicts.
 
-    Overlays may be .dtso source (preprocessed) or compiled .dtbo; a compiled
-    base needs labels (dtc -@). Changes to the base are normal; reported are
+    Overlays may be .dtso source or compiled .dtbo; a compiled base needs
+    labels (dtc -@). Changes to the base are normal; reported are
     missing targets, overlays that contradict each other, and pads or bus
     addresses with two users. Exits with 1 if there is an error.
 
@@ -317,7 +318,7 @@ def audit_overlay(base_dts: str, overlays: tuple, soc: str,
     use_color = color if color is not None else None
     soc_name = load_model(base_dts, soc).name  # also reports an unreadable base
 
-    merger = OverlayMerger(base_dts)
+    merger = OverlayMerger(base_dts, **source_options())
     for ov in overlays:
         merger.add_overlay(ov)
     conflicts = merger.detect_conflicts()
@@ -431,4 +432,5 @@ def audit_sku(dts_files: tuple, soc: Optional[str], output_format: str,
         raise SystemExit(1)
 
 
-takes_source(audit_group, "bindings", "bom", "kernel", "amp", "cross-check", "netlist", "sku")
+takes_source(audit_group, "bindings", "bom", "kernel", "amp", "matrix", "cross-check",
+             "overlay", "netlist", "sku")

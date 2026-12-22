@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from socc.model import SoC
 
@@ -103,6 +103,8 @@ def trace_node(
     base_dts: str,
     overlays: List[str],
     soc_name: str = "generic",
+    preprocess: bool = False,
+    include_dirs: Sequence[str] = (),
 ) -> TraceReport:
     """
     Load *base_dts* and apply each overlay in order.  At each layer, record
@@ -117,7 +119,7 @@ def trace_node(
     snapshots: List[Tuple[str, Dict[str, Any]]] = []
 
     from socc.overlay.merger import OverlayMerger
-    merger = OverlayMerger(base_dts)
+    merger = OverlayMerger(base_dts, preprocess, include_dirs)
     for layer_path in all_layers:
         if layer_path is not all_layers[0]:
             merger.add_overlay(layer_path)

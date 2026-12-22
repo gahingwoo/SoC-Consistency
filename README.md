@@ -278,8 +278,7 @@ socc analyze COMMAND [OPTIONS] DTS_FILE
 | `socc analyze gc` | `socc gc` | Lists disabled nodes that nothing in use refers to |
 
 All commands that read a board take a `.dtb` or preprocessed source.  For source with
-`#include` add `--preprocess` and `--include`, as for `socc check`; only `audit matrix`,
-`audit overlay` and `sim trace` do not have these options.
+`#include` add `--preprocess` and `--include`, as for `socc check`.
 
 #### socc analyze gc
 

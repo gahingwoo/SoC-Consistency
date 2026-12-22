@@ -42,7 +42,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from socc import dt
 from socc.model import SoC
@@ -77,16 +77,19 @@ class ConflictRecord:
 Tree = Dict[str, Any]  # node as returned by parse_dts()
 
 
-def _load(path: str) -> Tree:
+def _load(path: str, preprocess: bool = False, include_dirs: Sequence[str] = ()) -> Tree:
     """Parse a .dts, .dtso, .dtb or .dtbo file."""
     from socc.preprocess import UnpreprocessedDTSError, detect_unpreprocessed, is_dtb, preprocess_file
     if is_dtb(path):
         return parse_dts(preprocess_file(path))
-    text = decode_source(Path(path).read_bytes())
-    problem = detect_unpreprocessed(text, path)
-    if problem:
-        raise UnpreprocessedDTSError(problem)
-    return parse_dts(text, path=path)
+    if preprocess:
+        text = preprocess_file(path, include_dirs=list(include_dirs))
+    else:
+        text = decode_source(Path(path).read_bytes())
+        problem = detect_unpreprocessed(text, path)
+        if problem:
+            raise UnpreprocessedDTSError(problem)
+    return parse_dts(text, path=path, include_dirs=include_dirs)
 
 
 def _root(tree: Tree) -> Tree:
@@ -238,10 +241,11 @@ def _bus_users(model: SoC) -> Dict[Tuple[str, int], List[str]]:
 class OverlayMerger:
     """Merge base DTS + N overlays and detect conflicts."""
 
-    def __init__(self, base_dts: str):
+    def __init__(self, base_dts: str, preprocess: bool = False, include_dirs: Sequence[str] = ()):
+        self._source = (preprocess, include_dirs)
         self._base_path = base_dts
         self._overlay_paths: List[str] = []
-        self._tree = _load(base_dts)
+        self._tree = _load(base_dts, *self._source)
         _label_symbols(_root(self._tree))
         self._base = copy.deepcopy(self._tree)
         # (path, property) → (value, overlay that set it)
@@ -329,7 +333,7 @@ class OverlayMerger:
         """Parse *dts_path* and merge its blocks into the tree."""
         src_name = Path(dts_path).name
         try:
-            overlay = _load(dts_path)
+            overlay = _load(dts_path, *self._source)
         except Exception as e:
             self._fail(src_name, "PROPERTY_OVERRIDE", "/", f"Failed to parse '{src_name}': {e}")
             return
