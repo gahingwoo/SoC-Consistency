@@ -264,6 +264,7 @@ def _describe(soc: SoC, key: Tuple) -> str:
 # the mainline (v7.4) sources that need it.
 
 _LEVEL_HIGH, _LEVEL_LOW = 4, 8
+_SYSTEMATIC = "all instances of this device share their lines"
 
 
 def _off_soc(node: IRNode) -> bool:
@@ -341,7 +342,7 @@ class _Sharing:
             # dma-controller@591f0000 and @599f0000 (imx8-ss-audio.dtsi)
             return "a filler for unused channels"
         if self._is_systematic(x, y, key[0], claims):
-            return "all instances of this device share their lines"
+            return _SYSTEMATIC
         if self.suspect_in_dtsi(a, b, key) is False:
             return "the mainline .dtsi of the SoC puts both on this line"
         return None
@@ -475,27 +476,51 @@ class _Sharing:
         return cached
 
 
+def _block_pair(a: IRQClaim, b: IRQClaim) -> FrozenSet[FrozenSet[int]]:
+    return frozenset(frozenset(_blocks(claim.node)) for claim in (a, b))
+
+
 def shared_in_dtsi(soc: SoC) -> List[Dict[str, Any]]:
     """Lines that a SoC .dtsi gives to nodes which nothing else relates.
 
     For scripts/gen_soc_data.py.  Disabled nodes count: a board may enable them.
     ``suspect`` marks a pair of instances of one device whose other instances
     have a line of their own, like gpt5 and gpt6 in imx8mp.dtsi; the generator
-    clears it if a second .dtsi has the same.
+    clears it if a second .dtsi has the same.  The other protocols of the same blocks
+    are marked too: i2c@898000 and spi@b98000 next to i2c@898000 and i2c@b98000 in
+    hamoa.dtsi.  Pairs of a device whose instances all share are listed as well: if a board
+    gets the interrupt of i2c@2000000 in fsl-ls1088a.dtsi wrong, i2c@2020000 and
+    i2c@2030000 still share theirs.
     """
     sharing = _Sharing(soc)
     sharing.dtsi_is_known = True
     rows = []
     for key, claims in _collect(soc, list(soc.nodes.values()), enabled_only=False).items():
-        pairs = [(a, b) for i, a in enumerate(claims) for b in claims[i + 1:]
-                 if sharing.reason(a, b, key, claims) is None]
+        reasons = [(a, b, sharing.reason(a, b, key, claims))
+                   for i, a in enumerate(claims) for b in claims[i + 1:]]
+        pairs = [(a, b) for a, b, reason in reasons if reason in (None, _SYSTEMATIC)]
+        exceptions = {_block_pair(a, b) for a, b, reason in reasons
+                      if reason is None and sharing.is_exception(a.node, b.node)}
         for suspect in (False, True):
             nodes = [[a.node_path, b.node_path] for a, b in pairs
-                     if sharing.is_exception(a.node, b.node) == suspect]
+                     if (_block_pair(a, b) in exceptions) == suspect]
             if nodes:
                 rows.append({"line": _dtsi_line(key), "nodes": nodes,
                              **({"suspect": True} if suspect else {})})
     return rows
+
+
+def lines_of_twins(soc: SoC) -> Set[Tuple[str, str]]:
+    """(interrupt number, node name without address) for every line that at least two
+    nodes of that name have, e.g. ("36", "gpio") in fsl-ls1088a.dtsi.
+
+    For scripts/gen_soc_data.py, which looks there for the sharing of another SoC.
+    """
+    twins = set()
+    for key, claims in _collect(soc, list(soc.nodes.values()), enabled_only=False).items():
+        names = [claim.node_name.partition("@")[0] for claim in claims]
+        twins |= {(_dtsi_line(key).split()[-1], name) for name in names if names.count(name) > 1}
+    return twins
 
 
 # ── Main analysis ─────────────────────────────────────────────────────────────

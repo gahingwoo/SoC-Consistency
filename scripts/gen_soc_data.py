@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import re
 import sys
+import tempfile
 from collections import Counter
 from concurrent.futures import Executor, ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Set, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
@@ -28,7 +29,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import yaml  # noqa: E402
 
 from mainline_tree import MAINLINE_COMMIT, ensure_tree, preprocess  # noqa: E402
-from socc.irqcheck import shared_in_dtsi  # noqa: E402
+from socc.irqcheck import lines_of_twins, shared_in_dtsi  # noqa: E402
 from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
 from socc.rules.allwinner.gpio_rules import bank_supplies  # noqa: E402
@@ -66,6 +67,7 @@ class Soc(NamedTuple):
     clocks: Tuple[str, ...] = ()  # labels in the dtsi, for the vendors with rules of their own
     pins: Tuple[str, ...] = ()  # labels in the dtsi
     pads: Tuple[str, ...] = ()  # mainline files that list the pads, one per pin controller
+    post: str = ""  # second half of the dtsi, which every board includes after its own nodes
 
 
 SOCS: Dict[str, Soc] = {
@@ -187,8 +189,9 @@ CHECK_SOCS: Dict[str, Soc] = {
                       ("gpio2", "gpio3", "gpio4", "gpio5")),
     "nxp/ls1012a": Soc(FREESCALE, "fsl-ls1012a.dtsi", ("fsl-ls1012a-",)),
     "nxp/ls1028a": Soc(FREESCALE, "fsl-ls1028a.dtsi", ("fsl-ls1028a-",)),
-    "nxp/ls1043a": Soc(FREESCALE, "fsl-ls1043a.dtsi", ("fsl-ls1043a-",)),
-    "nxp/ls1046a": Soc(FREESCALE, "fsl-ls1046a.dtsi", ("fsl-ls1046a-",)),
+    # the FMan network blocks are in the second file
+    "nxp/ls1043a": Soc(FREESCALE, "fsl-ls1043a.dtsi", ("fsl-ls1043a-",), post="fsl-ls1043-post.dtsi"),
+    "nxp/ls1046a": Soc(FREESCALE, "fsl-ls1046a.dtsi", ("fsl-ls1046a-",), post="fsl-ls1046-post.dtsi"),
     "nxp/ls1088a": Soc(FREESCALE, "fsl-ls1088a.dtsi", ("fsl-ls1088a-",)),
     "nxp/ls2080a": Soc(FREESCALE, "fsl-ls2080a.dtsi", ("fsl-ls2080a-",)),
     # fsl-ls2081a-rdb.dts includes fsl-ls2088a.dtsi
@@ -425,30 +428,44 @@ def scmi_soc_sensors(model) -> List[int]:
 
 
 @lru_cache(maxsize=None)
-def interrupt_sharing(tree: Path, soc: str) -> List[Dict[str, Any]]:
-    """Result of shared_in_dtsi() for the dtsi of *soc*."""
-    return shared_in_dtsi(load(tree, tree / dtsi_name(soc), soc))
+def whole_dtsi(tree: Path, soc: str):
+    """Model of the dtsi of *soc*, with the part that the boards include at their end."""
+    entry = ALL_SOCS[soc]
+    if not entry.post:
+        return load(tree, tree / dtsi_name(soc), soc)
+    with tempfile.TemporaryDirectory() as tmp:
+        board = Path(tmp) / "board.dts"
+        board.write_text(f'#include "{tree / dtsi_name(soc)}"\n'
+                         f'#include "{tree / entry.directory / entry.post}"\n', encoding="utf-8")
+        return load(tree, board, soc)
 
 
-def _sharers(row: Dict[str, Any]) -> Tuple[str, str]:
-    """(interrupt number, kind of node), e.g. ("90", "sai")."""
-    return row["line"].split()[-1], row["nodes"][0][0].rsplit("/", 1)[1].partition("@")[0]
+@lru_cache(maxsize=None)
+def included_dtsi(source: Path) -> FrozenSet[Path]:
+    """*source* and every .dtsi it includes, itself or through another one."""
+    found = {source.resolve()}
+    for name in re.findall(r'^\s*#include\s+"([^"]+\.dtsi)"', source.read_text(encoding="utf-8"), re.M):
+        found |= included_dtsi((source.parent / name).resolve())
+    return frozenset(found)
 
 
 def shared_interrupts(tree: Path, soc: str) -> List[Dict[str, Any]]:
     """Interrupt lines that the dtsi gives to devices it does not relate otherwise.
 
     A pair that looks like a mistake is none if another dtsi of the vendor has it
-    too: SAI5 and SAI6 share SPI 90 on every i.MX 8M (I2S56_IRQn in NXP's headers).
-    Only imx8mp.dtsi has two GPTs on one line.
+    too: SAI5 and SAI6 share SPI 90 on every i.MX 8M (I2S56_IRQn in NXP's headers),
+    gpio@2300000 and gpio@2310000 share SPI 36 on LS1028A and LS1088A.  Only
+    imx8mp.dtsi has two GPTs on one line.  Two files with a common part are one
+    witness, not two: purwa.dtsi has SPI 461 twice because it includes hamoa.dtsi.
     """
-    dtsi, vendor = ALL_SOCS[soc].dtsi, soc.split("/")[0]
+    vendor, files = soc.split("/")[0], included_dtsi(tree / dtsi_name(soc))
     rows = []
-    for row in interrupt_sharing(tree, soc):
+    for row in shared_in_dtsi(whole_dtsi(tree, soc)):
+        sharers = row["line"].split()[-1], row["nodes"][0][0].rsplit("/", 1)[1].partition("@")[0]
         if row.get("suspect") and any(
-                _sharers(row) == _sharers(other) for name, entry in ALL_SOCS.items()
-                if name.startswith(f"{vendor}/") and entry.dtsi != dtsi
-                for other in interrupt_sharing(tree, name)):
+                sharers in lines_of_twins(whole_dtsi(tree, name)) for name in ALL_SOCS
+                if name.startswith(f"{vendor}/")
+                and not files & included_dtsi(tree / dtsi_name(name))):
             row = {key: value for key, value in row.items() if key != "suspect"}
         rows.append(row)
     return rows

@@ -37,10 +37,27 @@ security_blocks:
 # it does not relate otherwise. `suspect`: one device type, whose other instances
 # have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
 shared_interrupts:
+  - line: "/interrupt-controller@6000000 0 34"
+    nodes:
+      - ["/soc/i2c@2000000", "/soc/i2c@2010000"]
+  - line: "/interrupt-controller@6000000 0 35"
+    nodes:
+      - ["/soc/i2c@2020000", "/soc/i2c@2030000"]
+  - line: "/interrupt-controller@6000000 0 74"
+    nodes:
+      - ["/soc/i2c@2040000", "/soc/i2c@2050000"]
+  - line: "/interrupt-controller@6000000 0 75"
+    nodes:
+      - ["/soc/i2c@2060000", "/soc/i2c@2070000"]
   - line: "/interrupt-controller@6000000 0 26"
-    suspect: true
     nodes:
       - ["/soc/spi@2100000", "/soc/spi@2110000"]
+  - line: "/interrupt-controller@6000000 0 36"
+    nodes:
+      - ["/soc/gpio@2300000", "/soc/gpio@2310000"]
+  - line: "/interrupt-controller@6000000 0 37"
+    nodes:
+      - ["/soc/gpio@2320000", "/soc/gpio@2330000"]
 
 # Over the 11 mainline boards arch/arm64/boot/dts/freescale/fsl-lx2160a-*, fsl-lx2162a-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,

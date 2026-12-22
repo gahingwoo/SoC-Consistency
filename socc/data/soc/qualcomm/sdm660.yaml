@@ -55,6 +55,27 @@ security_blocks:
     - "qcom,prng-ee"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/soc@0/interrupt-controller@17a00000 0 229"
+    nodes:
+      - ["/soc@0/iommu@16c0000", "/soc@0/iommu@5040000"]
+      - ["/soc@0/iommu@16c0000", "/soc@0/iommu@5100000"]
+      - ["/soc@0/iommu@16c0000", "/soc@0/iommu@cd00000"]
+      - ["/soc@0/iommu@5040000", "/soc@0/iommu@5100000"]
+      - ["/soc@0/iommu@5040000", "/soc@0/iommu@cd00000"]
+      - ["/soc@0/iommu@5100000", "/soc@0/iommu@cd00000"]
+  - line: "/soc@0/interrupt-controller@17a00000 0 231"
+    nodes:
+      - ["/soc@0/iommu@16c0000", "/soc@0/iommu@5040000"]
+      - ["/soc@0/iommu@16c0000", "/soc@0/iommu@5100000"]
+      - ["/soc@0/iommu@16c0000", "/soc@0/iommu@cd00000"]
+      - ["/soc@0/iommu@5040000", "/soc@0/iommu@5100000"]
+      - ["/soc@0/iommu@5040000", "/soc@0/iommu@cd00000"]
+      - ["/soc@0/iommu@5100000", "/soc@0/iommu@cd00000"]
+
 # Over the 7 mainline boards arch/arm64/boot/dts/qcom/sdm630-*, sdm636-*, sdm660-*, sda660-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
