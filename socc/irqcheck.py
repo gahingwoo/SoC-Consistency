@@ -356,8 +356,10 @@ class _Sharing:
         """Children of a device, as opposed to devices on a bus.
 
         pwrkey and rtc of the syscon bbnsm@44440000 (imx91_93_common.dtsi),
-        jr@1000 and jr@2000 of crypto@292e0000 (imx8ulp.dtsi), the functions of
-        sl28cpld@4a on I2C (fsl-ls1028a-kontron-sl28.dts).
+        the functions of sl28cpld@4a on I2C (fsl-ls1028a-kontron-sl28.dts), the
+        contexts of iommu@1ef0000 (msm8916.dtsi).  Not the controllers inside a
+        wrapper such as geniqup@9c0000 (sm8450.dtsi): i2c@994000 and
+        serial@99c000 have a line each.
         """
         parent = a.parent
         if parent is None or parent is not b.parent or "reg" not in parent.properties:
@@ -367,7 +369,7 @@ class _Sharing:
             return False
         if "syscon" in compatibles or "simple-mfd" in compatibles or _off_soc(parent):
             return True
-        return "ranges" in parent.properties and _cell_count(parent, "#size-cells", 1) > 0
+        return "#iommu-cells" in parent.properties
 
     @staticmethod
     def _wired_or(a: IRQClaim, b: IRQClaim) -> Optional[str]:
