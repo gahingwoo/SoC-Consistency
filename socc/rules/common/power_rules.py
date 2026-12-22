@@ -275,6 +275,15 @@ class PD009PowerDomainNamesMismatch(BaseRule):
             # Normalise to lists for counting
             pd_list = pd_val if isinstance(pd_val, (list, tuple)) else [pd_val]
             pdn_list = pdn_val if isinstance(pdn_val, (list, tuple)) else [pdn_val]
+            if model.nodes:
+                # In a compiled DTB every reference is a number, so only
+                # #power-domain-cells separates it from its arguments:
+                # sc7180.dtsi, gmu@506a000 is <&gpucc CX_GDSC>, <&gpucc GX_GDSC>.
+                entries = list(model.phandle_args(pd_val, "#power-domain-cells"))
+                if any(target is None or "#power-domain-cells" not in target.properties
+                       for _, target, _ in entries):
+                    continue  # the length of such an entry is unknown
+                pd_list = [ref for ref, _, _ in entries]
             # Filter out numeric phandle cell arguments; count phandle entries
             pd_phandles = [v for v in pd_list if isinstance(v, str) and v.startswith("&")]
             # If the parser stores as flat list of mixed phandle+int, fall back
