@@ -7,7 +7,7 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=406258da13926163919baa5a7c4cde6f"
 # sha256 of the .tar.gz from https://pypi.org/project/soc-consistency/#files, or run
 # scripts/update_recipe.py.
 PYPI_PACKAGE = "soc_consistency"
-SRC_URI[sha256sum] = "808a22edd8002c2e51356850be4ca802981fb9ae539c79d998d0d48ffaafb228"
+SRC_URI[sha256sum] = "7848372a7c77eadb902bef17386add547efb39055d5ddfcccf09f70314cad9c9"
 
 inherit pypi python_setuptools_build_meta
 
