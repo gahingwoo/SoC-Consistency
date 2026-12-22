@@ -2,9 +2,8 @@
 
 PD-007  IO-before-Core Sequencing
     An IO supply (1.8–3.3 V) that feeds a core supply (<1.2 V) must be
-    enabled *before* the core supply in the power tree.  The DTS
-    regulator-enable-ramp-delay gives a minimum delay budget; a missing
-    parent dependency is flagged.
+    enabled *before* the core supply in the power tree, so it cannot itself be
+    fed by a core supply.  A core regulator that names no input is flagged.
 
 PD-008  PMIC Channel Current Over-Commitment
     When a PMIC YAML constraint file lists ``max_current_ma`` for a channel
@@ -41,19 +40,46 @@ def _is_core_supply(voltage_min: float, voltage_max: float) -> bool:
     return v_mid <= _CORE_VOLTAGE_MAX
 
 
-def _is_fed_by_pmic(model: SoC, reg) -> bool:
-    """True if the chip around *reg* declares the input supplies.
+def _input_is_expected(model: SoC, reg) -> bool:
+    """True if *reg* is a regulator of its own that names no input supply.
 
-    A PMIC lists its inputs on the PMIC node (rk3588-rock-5b-5bp-5t.dtsi,
-    pmic@0: ``vcc1-supply = <&vcc5v0_sys>;``), not as vin-supply per rail.
+    The input is not always called vin-supply: rk3399-rockpro64.dtsi, vdd_log, has
+    ``pwm-supply = <&vcc5v0_sys>;`` and rk3399-gru.dtsi, ppvar_bigcpu,
+    ``ctrl-supply = <&ppvar_bigcpu_pwm>;``.  An output of a PMIC names none; the
+    PMIC node may (rk3588-rock-5b-5bp-5t.dtsi, pmic@0: ``vcc1-supply``), and the
+    PMIC brings its outputs up by itself (imx8mp-verdin.dtsi, sc7180-trogdor.dtsi
+    list no inputs).
     """
     node = model.nodes.get(reg.path)
-    node = node.parent if node is not None else None
-    while node is not None:
-        if any(prop.endswith("-supply") for prop in node.properties):
-            return True
-        node = node.parent
-    return False
+    if node is None:
+        return True  # hand-built model
+    return "compatible" in node.properties and not any(
+        prop.endswith("-supply") for prop in node.properties)
+
+
+def _voltage(node, prop: str) -> Optional[int]:
+    value = node.properties.get(prop)
+    if isinstance(value, list):
+        value = value[0] if value else None
+    return value if type(value) is int else None
+
+
+def _io_rails_fed_by_core(model: SoC):
+    """Yield (IO regulator, its input) where the input is at core level.
+
+    A regulator cannot be up before its input, so the IO rail follows the core.
+    Boost converters start from a battery or a 3.3 V rail (pinenote, vbat_4g from
+    1.8 V, is the lowest), never from 1.25 V or less.
+    """
+    for node in model.nodes.values():
+        low = _voltage(node, "regulator-min-microvolt")
+        if low is None or low < _IO_VOLTAGE_MIN * 1e6:
+            continue
+        for prop in ("vin-supply", "pwm-supply"):
+            for _, source, _ in model.phandle_args(node.properties.get(prop, []), None):
+                high = None if source is None else _voltage(source, "regulator-max-microvolt")
+                if high is not None and high <= _CORE_VOLTAGE_MAX * 1e6:
+                    yield node, source
 
 
 def _bfs_power_depths(power_tree) -> Dict[str, int]:
@@ -97,8 +123,9 @@ class PD007IOBeforeCoreSequence(BaseRule):
     description = (
         "An IO-level supply (1.5–3.6 V) that is the direct parent of a core "
         "supply (≤1.25 V) must appear earlier in the startup sequence.  "
-        "A missing parent link means the sequencing constraint cannot be "
-        "verified and is treated as a violation."
+        "Reported are an IO supply that is itself fed by a core supply, and a "
+        "core regulator that names no input supply, so that its place in the "
+        "sequence is unknown."
     )
     severity = "warning"
 
@@ -108,6 +135,20 @@ class PD007IOBeforeCoreSequence(BaseRule):
         tree_has_edges = any(model.power_tree.edges.values())
         depths = _bfs_power_depths(model.power_tree)
 
+        for node, source in _io_rails_fed_by_core(model):
+            violations.append(self._create_violation(
+                message=(
+                    f"IO supply {node.name!r} "
+                    f"({_voltage(node, 'regulator-min-microvolt') / 1e6:.2f} V or more) is fed by "
+                    f"{source.name!r}, which delivers at most "
+                    f"{_voltage(source, 'regulator-max-microvolt') / 1e6:.2f} V."
+                ),
+                impact="The IO rail cannot come up before the core rail, nor reach its voltage.",
+                suggestion="Check the schematic for the input of the regulator and the two voltages.",
+                location=node.path,
+                affected_nodes=[node.name, source.name],
+            ))
+
         for reg_name, reg in nodes.items():
             if not _is_core_supply(reg.voltage_min, reg.voltage_max):
                 continue  # only check core supplies
@@ -115,22 +156,24 @@ class PD007IOBeforeCoreSequence(BaseRule):
             parents = model.power_tree.reverse_edges.get(reg_name, [])
             if not parents:
                 # Only meaningful when supply-tree data is present at all:
-                # if the mapper produced edges but this core rail has none,
-                # its parent declaration is genuinely missing.
-                if tree_has_edges and not _is_fed_by_pmic(model, reg):
+                # sun8i-h3-orangepi-pc.dts describes no inputs whatsoever.
+                if tree_has_edges and _input_is_expected(model, reg):
                     violations.append(
                         self._create_violation(
                             message=(
                                 f"Core supply {reg_name!r} ({reg.voltage_min:.2f}–"
-                                f"{reg.voltage_max:.2f} V) has no declared parent in the "
-                                f"power tree — IO-before-core sequencing cannot be verified."
+                                f"{reg.voltage_max:.2f} V) names no input supply, unlike other "
+                                f"regulators of this board."
                             ),
-                            impact="Potential core-first power-on; may corrupt IO logic state.",
+                            impact=(
+                                "Linux does not know which rail has to be up first, and may turn "
+                                "the input off as unused."
+                            ),
                             suggestion=(
-                                f"Add a vin-supply phandle to {reg_name!r} referencing the "
-                                f"upstream IO rail (typically 1.8 V or 3.3 V)."
+                                f"Add the input to {reg_name!r}: vin-supply, or pwm-supply for a "
+                                f"pwm-regulator."
                             ),
-                            location=f"/regulators/{reg_name}",
+                            location=reg.path or f"/regulators/{reg_name}",
                             affected_nodes=[reg_name],
                         )
                     )
