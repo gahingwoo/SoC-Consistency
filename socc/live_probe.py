@@ -4,8 +4,8 @@ Live JTAG/SVD Hardware Diff — "Silicon Lie Detector"
 Parses a CMSIS-SVD file to know the register map, then either:
   (a) connects to a running OpenOCD instance via its telnet interface
       to read *physical* register values from the chip, or
-  (b) runs in --simulate mode, which assumes boot-default (SVD reset)
-      values for all registers (modelling the "driver never ran" scenario).
+  (b) runs in --simulate mode, which lists the bits that are 0 at reset and
+      that drivers therefore have to set, without any hardware.
 
 The diff engine then compares what the DTS *expects* against what
 the silicon *actually holds*, identifying mismatches down to the bit-field
@@ -13,7 +13,7 @@ level (pinmux selector, clock-gate bit, enable flag, etc.).
 
 CLI entry:
   socc live-probe --svd rk3588.svd board.dts --simulate
-  socc live-probe --svd rk3588.svd --jtag openocd.cfg board.dts
+  socc live-probe --svd rk3588.svd board.dts --no-simulate
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from socc import dt
 from socc.model import SoC
 
 
@@ -211,10 +212,11 @@ class OpenOCDClient:
         """Read a single register value from target memory."""
         resp = self.cmd(f"mdw 0x{address:08x} 1")
         # OpenOCD responds: "0xfe2b0000: 0x00000001 \n> "
-        m = re.search(r"0x[0-9a-f]+:\s*(0x[0-9a-f]+)", resp, re.IGNORECASE)
+        # or, since 0.11, without the second 0x
+        m = re.search(r"0x[0-9a-f]+:\s*((?:0x)?[0-9a-f]+)", resp, re.IGNORECASE)
         if m:
             return int(m.group(1), 16)
-        return 0
+        raise RuntimeError(f"OpenOCD could not read 0x{address:08x}: {resp.strip()[:200]}")
 
     def __enter__(self):
         self.connect()
@@ -245,8 +247,8 @@ def read_registers_via_jtag(
 def simulate_register_read(peripheral: SVDPeripheral) -> Dict[str, int]:
     """
     Return {register_name: reset_value} — models the "driver never ran" state.
-    The DTS says the hardware should be configured, but boot left everything
-    at silicon defaults.  Any deviation = the driver failed to apply the DTS.
+    Nothing is read from hardware, so the result only shows which bits a
+    driver has to set.
     """
     return {name: reg.reset_value for name, reg in peripheral.registers.items()}
 
@@ -270,52 +272,17 @@ class ProbeResult:
     suggestion: str = ""
 
 
-def _match_peripheral(node_base: int, peripherals: Dict[str, SVDPeripheral]
-                       ) -> Optional[SVDPeripheral]:
-    """Find the SVD peripheral whose base_address matches the DTS reg."""
-    for peri in peripherals.values():
-        if peri.base_address == node_base:
-            return peri
-    # Fuzzy: within 64 KB
-    for peri in peripherals.values():
-        if abs(peri.base_address - node_base) < 0x10000:
-            return peri
-    return None
-
-
-def _dts_node_base(node) -> Optional[int]:
-    """Extract base address from an IRNode's 'reg' property."""
-    reg = node.properties.get("reg")
-    if not reg:
-        return None
-    if isinstance(reg, list) and reg:
-        v = reg[0]
-        if isinstance(v, int):
-            return v
-        if isinstance(v, str):
-            try:
-                return int(v, 0)
-            except ValueError:
-                return None
-    if isinstance(reg, int):
-        return reg
-    return None
-
-
-def _node_is_enabled(node) -> bool:
-    status = node.properties.get("status", "okay")
-    return status in ("okay", "ok")
-
-
-_PINMUX_KEYWORDS = ("pinctrl", "pinmux", "iomux", "gpio", "mux")
-_CLOCK_KEYWORDS  = ("clk", "clock", "pll", "cru", "cmu")
-_POWER_KEYWORDS  = ("supply", "power", "vcc", "vdd", "ldo", "pmic", "regulator")
+def _match_peripheral(node, peripherals: Dict[str, SVDPeripheral]) -> Optional[SVDPeripheral]:
+    """Find the SVD peripheral at a register region of the DTS node."""
+    bases = [base for base, _ in dt.regions(node)]
+    return next((p for p in peripherals.values() if p.base_address in bases), None)
 
 
 def diff_dts_vs_hardware(
     soc: SoC,
     peripherals: Dict[str, SVDPeripheral],
     register_snapshot: Dict[str, Dict[str, int]],
+    live: bool = True,
 ) -> List[ProbeResult]:
     """
     Cross-reference each enabled DTS node against the SVD register snapshot.
@@ -324,15 +291,8 @@ def diff_dts_vs_hardware(
     """
     results: List[ProbeResult] = []
 
-    for dev_name, node in soc.devices.items():
-        if not _node_is_enabled(node):
-            continue
-
-        base = _dts_node_base(node)
-        if base is None:
-            continue
-
-        peri = _match_peripheral(base, peripherals)
+    for dev_name, node in dt.devices(soc):
+        peri = _match_peripheral(node, peripherals)
         if peri is None:
             continue
 
@@ -349,7 +309,7 @@ def diff_dts_vs_hardware(
                 if re.search(r"\benable\b|\bpe\b|\ben\b", field_name, re.I):
                     if actual_val == 0:
                         results.append(ProbeResult(
-                            severity="SILICON MISMATCH",
+                            severity="SILICON MISMATCH" if live else "INFO",
                             node_path=node.path,
                             node_name=dev_name,
                             peripheral_name=peri.name,
@@ -357,10 +317,13 @@ def diff_dts_vs_hardware(
                             field_name=field_name,
                             expected_desc="DTS has status='okay' → peripheral should be enabled",
                             expected_value="0x1 (enabled)",
-                            actual_value=f"0x{actual_val:x} (disabled / reset default)",
+                            actual_value=f"0x{actual_val:x} ({'read' if live else 'reset value'})",
                             verdict=(
-                                "DTS is correct, but the enable bit was never written. "
-                                "Driver initialization likely failed or was not called."
+                                "The bit is not set. Either the driver did not enable the device, "
+                                "or runtime PM has turned it off."
+                                if live else
+                                "0 is the reset value. The driver has to set this bit; "
+                                "no hardware was read."
                             ),
                             suggestion=(
                                 f"Check that the driver for {dev_name} probed successfully "
@@ -382,7 +345,7 @@ def diff_dts_vs_hardware(
                     actual_val = f.extract(raw)
                     if actual_val == 0 and f.reset_value == 0:
                         results.append(ProbeResult(
-                            severity="WARNING",
+                            severity="WARNING" if live else "INFO",
                             node_path=node.path,
                             node_name=dev_name,
                             peripheral_name=peri.name,
@@ -393,10 +356,11 @@ def diff_dts_vs_hardware(
                                 f"IOMUX selector should be non-zero"
                             ),
                             expected_value="non-zero (peripheral function selected)",
-                            actual_value=f"0x{actual_val:x} (GPIO / reset default)",
+                            actual_value=f"0x{actual_val:x} ({'read' if live else 'reset value'})",
                             verdict=(
-                                "Pin is still in GPIO mode. "
-                                "pinctrl driver may not have applied the DTS overlay."
+                                "The selector is 0, which is often GPIO mode."
+                                if live else
+                                "0 is the reset value; no hardware was read."
                             ),
                             suggestion=(
                                 "Verify pinctrl subsystem initialised before this driver. "
@@ -418,6 +382,7 @@ class ProbeReport:
     svd_path: str
     mode: str               # "simulate" | "live"
     results: List[ProbeResult] = field(default_factory=list)
+    matched: int = 0        # enabled nodes that the SVD describes
 
     @property
     def mismatch_count(self) -> int:
@@ -450,23 +415,27 @@ def run_live_probe(
             register_snapshot[peri_name] = simulate_register_read(peri)
         mode = "simulate"
     else:
-        for peri_name, peri in peripherals.items():
-            try:
-                register_snapshot[peri_name] = read_registers_via_jtag(
-                    openocd_host, openocd_port, peri
-                )
-            except Exception as exc:
-                # partial data — continue
-                register_snapshot[peri_name] = simulate_register_read(peri)
+        # Only what the enabled nodes need.  A failed read is an error: reset
+        # values would look like a result.
+        for _, node in dt.devices(soc):
+            peri = _match_peripheral(node, peripherals)
+            if peri is not None and peri.name not in register_snapshot:
+                try:
+                    register_snapshot[peri.name] = read_registers_via_jtag(
+                        openocd_host, openocd_port, peri)
+                except OSError as exc:
+                    raise RuntimeError(f"OpenOCD at {openocd_host}:{openocd_port}: {exc}") from exc
         mode = "live"
 
-    results = diff_dts_vs_hardware(soc, peripherals, register_snapshot)
+    results = diff_dts_vs_hardware(soc, peripherals, register_snapshot, live=not simulate)
+    matched = sum(_match_peripheral(n, peripherals) is not None for _, n in dt.devices(soc))
 
     return ProbeReport(
         dts_path=dts_path,
         svd_path=svd_path,
         mode=mode,
         results=results,
+        matched=matched,
     )
 
 
@@ -497,18 +466,13 @@ def render_probe_report(report: ProbeReport, use_color: bool = True) -> str:
     )
 
     lines.append("=" * 70)
-    lines.append(f"  SOCC SILICON LIE DETECTOR  |  {mode_label}")
+    lines.append(f"  SOCC LIVE PROBE  |  {mode_label}")
     lines.append(f"  DTS : {report.dts_path}")
     lines.append(f"  SVD : {report.svd_path}")
     lines.append("=" * 70)
 
     if not report.results:
-        lines.append(c("INFO", "[✓] No register/DTS mismatches detected."))
-        lines.append(
-            "    Note: In simulate mode this means no enabled DTS nodes have\n"
-            "    registers that are still at boot-reset values.  Run with\n"
-            "    --jtag to confirm against live silicon."
-        )
+        lines.append(c("INFO", "No enable or pin-select field with the value 0 found."))
     else:
         for r in report.results:
             lines.append("")
@@ -526,11 +490,12 @@ def render_probe_report(report: ProbeReport, use_color: bool = True) -> str:
     lines.append("")
     lines.append(
         f"Summary: {report.mismatch_count} silicon mismatch(es), "
-        f"{report.warning_count} warning(s)."
+        f"{report.warning_count} warning(s), "
+        f"{report.matched} enabled node(s) described by the SVD file."
     )
     if report.mode == "simulate":
         lines.append(
-            "  [i] Simulation assumes all registers at SVD reset values.\n"
-            "      Connect OpenOCD and re-run without --simulate for live truth."
+            "  No hardware was read: the values are the reset values of the SVD file. The list\n"
+            "  shows what drivers have to set. Use --no-simulate with OpenOCD to read a board."
         )
     return "\n".join(lines)

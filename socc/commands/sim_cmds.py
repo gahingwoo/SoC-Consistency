@@ -197,18 +197,23 @@ def sim_live_check(target: str, soc: str, output_format: str,
 @click.option("-o", "--output", default=None)
 def sim_live_probe(dts_file: str, svd: str, simulate: bool, jtag_host: str,
                    jtag_port: int, color: bool, output: Optional[str]):
-    """Silicon Lie Detector: compare DTS expectations vs physical register state.
+    """Compare enabled DTS devices with register values described by an SVD file.
 
-    In --simulate mode (default) uses SVD reset values — no hardware needed.
-    Without --simulate connects to a running OpenOCD instance.
+    --no-simulate reads the registers through a running OpenOCD and exits with 1
+    if an enable bit is 0. --simulate (default) reads no hardware: it lists the
+    enable and pin-select bits that are 0 at reset, which drivers have to set.
     """
     from socc.live_probe import run_live_probe, render_probe_report
-    soc = parse_dts_file(dts_file)
-    report = run_live_probe(soc, svd_path=svd, dts_path=dts_file, simulate=simulate,
-                            openocd_host=jtag_host, openocd_port=jtag_port)
+    soc = load_model(dts_file)
+    try:
+        report = run_live_probe(soc, svd_path=svd, dts_path=dts_file, simulate=simulate,
+                                openocd_host=jtag_host, openocd_port=jtag_port)
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1)
     text = render_probe_report(report, use_color=color and output is None)
     if output:
-        Path(output).write_text(text)
+        Path(output).write_text(text, encoding="utf-8")
         click.echo(f"[INFO] Report written to {output}")
     else:
         click.echo(text)
