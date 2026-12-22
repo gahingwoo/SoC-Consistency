@@ -14,6 +14,7 @@ from socc.commands.core import (
     check, rules, version, fix, autofix, diff, smart_diff, explain,
     init_cmd, self_update, bootstrap, install_hook, decompile,
 )
+from socc.commands.board_cmds import board
 
 # ── command groups ────────────────────────────────────────────────────────────
 from socc.commands.audit_cmds    import audit_group
@@ -63,6 +64,7 @@ cli.add_command(self_update)
 cli.add_command(bootstrap)
 cli.add_command(install_hook, name="install-hook")
 cli.add_command(decompile)
+cli.add_command(board)
 
 # ── register command groups ───────────────────────────────────────────────────
 

@@ -15,6 +15,7 @@ Usage model
     ``preprocess_file(path)`` dispatches to the correct external tool:
     - DTB binary  →  ``dtc -I dtb -O dts``
     - DTS/DTSI    →  ``cpp -x assembler-with-cpp -P``
+    Where the tool is not installed, ``socc.fdt`` or ``socc.cpp`` does its job.
 """
 
 from __future__ import annotations
@@ -180,22 +181,6 @@ def _find_dtc() -> Optional[str]:
     return shutil.which("dtc")
 
 
-_INSTALL_HINTS: dict[str, str] = {
-    "cpp": (
-        "Install a C preprocessor:\n"
-        "  macOS:   xcode-select --install   (or)   brew install llvm\n"
-        "  Debian:  sudo apt install cpp\n"
-        "  Fedora:  sudo dnf install gcc"
-    ),
-    "dtc": (
-        "Install dtc (Device Tree Compiler):\n"
-        "  macOS:   brew install dtc\n"
-        "  Debian:  sudo apt install device-tree-compiler\n"
-        "  Fedora:  sudo dnf install dtc"
-    ),
-}
-
-
 # ── Preprocess dispatcher ────────────────────────────────────────────────────
 
 def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:
@@ -210,8 +195,8 @@ def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:
       relative ``#include`` references resolve correctly.  Any paths in
       *include_dirs* are prepended to the search list as well.
 
-    Raises :class:`UnpreprocessedDTSError` if the required external tool is
-    not installed or exits non-zero.
+    Raises :class:`UnpreprocessedDTSError` if the file cannot be read or
+    preprocessed.
     """
     if is_dtb(path) or path.lower().endswith(".dtb"):
         return _dtb_to_dts(path)
@@ -221,10 +206,11 @@ def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:
 def _dtb_to_dts(path: str) -> str:
     dtc_exe = _find_dtc()
     if not dtc_exe:
-        raise UnpreprocessedDTSError(
-            f"Cannot decompile DTB — dtc not found on PATH.\n"
-            f"{_INSTALL_HINTS['dtc']}"
-        )
+        from socc.fdt import FdtError, dtb_to_dts
+        try:
+            return dtb_to_dts(Path(path).read_bytes())
+        except FdtError as exc:
+            raise UnpreprocessedDTSError(f"Cannot decompile {path!r}: {exc}") from None
     result = subprocess.run(
         [dtc_exe, "-I", "dtb", "-O", "dts", "-o", "-", path],
         capture_output=True,
@@ -241,10 +227,7 @@ def _dtb_to_dts(path: str) -> str:
 def _cpp_preprocess(path: str, include_dirs: Optional[list] = None) -> str:
     cpp_exe = _find_cpp()
     if not cpp_exe:
-        raise UnpreprocessedDTSError(
-            f"Cannot preprocess DTS — no C preprocessor (cpp/clang/gcc) found on PATH.\n"
-            f"{_INSTALL_HINTS['cpp']}"
-        )
+        return _python_preprocess(path, include_dirs or [])
     # Include the source file's directory so relative #include paths work.
     # Then add any user-supplied include directories (e.g. kernel dt-bindings).
     src_dir = str(Path(path).parent)
@@ -262,3 +245,22 @@ def _cpp_preprocess(path: str, include_dirs: Optional[list] = None) -> str:
             f"cpp preprocessing failed for {path!r}:\n{result.stderr.strip()}"
         )
     return result.stdout
+
+
+def _python_preprocess(path: str, include_dirs: list) -> str:
+    from socc.cpp import Preprocessor, PreprocessError
+
+    dirs = [Path(path).parent, *map(Path, include_dirs)]
+
+    def include(name: str, current: str, kind: str):
+        for directory in ([Path(current).parent] if kind == '"' else []) + dirs:
+            candidate = directory / name
+            if candidate.is_file():
+                return str(candidate), candidate.read_text(encoding="utf-8", errors="replace")
+        return None
+
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        return Preprocessor(include).run(path, text).text
+    except PreprocessError as exc:
+        raise UnpreprocessedDTSError(f"preprocessing failed: {exc}") from None

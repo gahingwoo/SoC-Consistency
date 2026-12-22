@@ -185,6 +185,18 @@ socc check board.dts --soc rk3588 \
 
 ---
 
+### socc board — what mainline Linux describes
+
+```bash
+socc board --update            # download the list of all arm64 boards (about 0.5 MB)
+socc board radxa,rock-5b       # its features, and since which release each is described
+socc board my-board.dtb        # the same, and how its bus chips differ from mainline's tree
+```
+
+The data is from [SBC Mainline](https://sbc-mainline.gahingwoo.com/). Only `--update`
+uses the network, and it fetches the whole list: neither your device tree nor the
+name of your board is sent.
+
 ### socc audit — compatibility & BOM
 
 ```
