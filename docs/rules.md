@@ -597,9 +597,16 @@ cycle, resulting in a resume panic.
 
 **Severity**: error | **Applies to**: all Amlogic SoCs
 
-Devices in the AO domain must reference `ao_clkc`.  Referencing the main
-`clkc` causes those devices to lose their clock on suspend, making resume
-impossible.
+The UARTs on the bus of the AO clock controller must reference `ao_clkc`.
+Referencing the main `clkc` makes them lose their clock on suspend.  I2C and PWM
+controllers on that bus run from the main `clkc` in mainline and are not checked.
+
+#### ML-203 — AO device with pins of the other controller
+
+**Severity**: error | **Applies to**: GXBB, GXL, GXM, AXG, G12A, G12B, SM1
+
+A device on the AO bus, other than CEC, takes its `pinctrl-0` group from
+`periphs-pinctrl`.  On all mainline boards these devices use `aobus-pinctrl`.
 
 ---
 

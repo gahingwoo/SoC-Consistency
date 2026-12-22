@@ -8,12 +8,14 @@ AO-domain devices must reference the AO clock controller; all others use the
 main CLKC.  Mixing the two is a hard error and causes incorrect suspend behavior.
 """
 
+import re
 from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
 from .._peripherals import unclocked_controllers
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
+from ._ao import ao_devices
 
 
 def _iter_clock_rates(value) -> Iterator[int]:
@@ -115,7 +117,13 @@ class ML102InvalidClockFrequency(BaseRule):
 
 
 class ML103AOClockCrossing(BaseRule):
-    """ML-103: AO-domain device references main CLKC instead of AO CLKC."""
+    """ML-103: AO-domain device references main CLKC instead of AO CLKC.
+
+    In a device tree only the UARTs of the AO bus are checked: serial@3000 has
+    ``clocks = <&xtal>, <&clkc_AO CLKID_AO_UART>, <&xtal>`` (meson-g12-common.dtsi)
+    and so has every other one.  i2c@5000 and pwm@2000 next to it run from the main
+    CLKC in the same file.
+    """
 
     code = "ML-103"
     name = "AO Domain Clock Crossing"
@@ -139,23 +147,26 @@ class ML103AOClockCrossing(BaseRule):
             for clock in clocks:
                 provider = str(clock).split(":", 1)[0]
                 if provider and "ao" not in provider.lower():
-                    violations.append(
-                        self._create_violation(
-                            message=(
-                                f"AO-domain device {device_name!r} uses clock provider "
-                                f"{provider!r} instead of ao_clkc."
-                            ),
-                            impact=(
-                                "Main CLKC is gated during suspend; "
-                                f"{device_name!r} will lose its clock and may panic the kernel."
-                            ),
-                            suggestion=(
-                                f"Change the 'clocks' phandle for {device_name!r} to "
-                                "reference the ao_clkc node."
-                            ),
-                            location=f"/{device_name}",
-                            affected_nodes=[device_name],
-                        )
-                    )
+                    violations.append(self._crossing(device_name, provider, f"/{device_name}"))
 
+        for node in ao_devices(model):
+            if not node.name.startswith("serial@"):
+                continue
+            for ref, target, _ in model.phandle_args(node.properties.get("clocks", []), "#clock-cells"):
+                if target is not None and any(
+                        re.fullmatch(r"amlogic,(?!.*aoclkc).*clkc", c) for c in iter_compatibles(target)):
+                    violations.append(
+                        self._crossing(node.name, model.ref_name(ref, target), node.path))
         return violations
+
+    def _crossing(self, device: str, provider: str, location: str) -> Violation:
+        return self._create_violation(
+            message=(
+                f"AO-domain device {device!r} uses clock provider "
+                f"{provider!r} instead of ao_clkc."
+            ),
+            impact=f"Main CLKC is gated during suspend; {device!r} loses its clock.",
+            suggestion=f"Change the 'clocks' phandle for {device!r} to reference the ao_clkc node.",
+            location=location,
+            affected_nodes=[device],
+        )

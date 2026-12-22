@@ -206,3 +206,27 @@ def test_suggested_critical_trip_is_accepted():
     proposed = re.search(r"temperature = <(\d+)>", finding.suggestion).group(1)
     assert not {"THM-001", "THM-002"} & {
         code for code, _ in codes(body % (proposed, "critical"), "qcom,sm8250", "sm8250")}
+
+
+# ── rules that only looked at names ──────────────────────────────────────────
+
+def test_ao_uart_with_the_clock_and_pins_of_the_main_domain():
+    """uart_AO is the label of serial@3000; ML-103 and ML-203 looked for it as a node name."""
+    body = """xtal: xtal-clk { compatible = "fixed-clock"; #clock-cells = <0>; };
+        clkc: clkc { compatible = "amlogic,g12b-clkc"; #clock-cells = <1>; };
+        periphs { compatible = "amlogic,meson-g12a-periphs-pinctrl"; ee: uart-a { }; };
+        bus@ff800000 { compatible = "simple-bus"; reg = <0xff800000 0x100000>; ranges;
+            #address-cells = <1>; #size-cells = <1>;
+            sys-ctrl@0 { compatible = "simple-mfd"; reg = <0 0x100>;
+                clkc_AO: clock-controller { compatible = "amlogic,meson-g12a-aoclkc"; #clock-cells = <1>; };
+                pinctrl { compatible = "amlogic,meson-g12a-aobus-pinctrl"; ao: uart-ao-a { }; }; };
+            serial@3000 { compatible = "amlogic,meson-gx-uart"; reg = <0x3000 0x18>;
+                clocks = <&xtal>, <&%s 4>, <&xtal>; pinctrl-0 = <&%s>; };
+            i2c@5000 { compatible = "amlogic,meson-axg-i2c"; reg = <0x5000 0x20>;
+                clocks = <&clkc 1>; pinctrl-0 = <&ao>; };
+            cec@100 { compatible = "amlogic,meson-gx-ao-cec"; reg = <0x100 0x14>; pinctrl-0 = <&ee>; };
+        };"""
+    uart = "/bus@ff800000/serial@3000"
+    assert codes(body % ("clkc", "ao"), "amlogic,g12b", "meson-g12b") == [("ML-103", uart)]
+    assert codes(body % ("clkc_AO", "ee"), "amlogic,g12b", "meson-g12b") == [("ML-203", uart)]
+    assert not codes(body % ("clkc_AO", "ao"), "amlogic,g12b", "meson-g12b")

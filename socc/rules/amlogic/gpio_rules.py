@@ -15,6 +15,7 @@ from socc.model import SoC, Violation
 from .._mainline import mainline_data
 from .._peripherals import pad_supplies_above
 from ..base import BaseRule, CheckContext, iter_compatibles
+from ._ao import ao_devices
 
 
 def _iter_phandle_names(value) -> Iterator[str]:
@@ -121,7 +122,13 @@ class ML202GPIOBankVoltageMismatch(BaseRule):
 
 
 class ML203AOPinctrlCrossing(BaseRule):
-    """ML-203: GPIOAO pin referenced via periphs-pinctrl instead of aobus-pinctrl."""
+    """ML-203: GPIOAO pin referenced via periphs-pinctrl instead of aobus-pinctrl.
+
+    In a device tree: a device on the AO bus that takes its pins from
+    periphs-pinctrl.  Its UARTs, IR receiver, I2C and PWM have pins of
+    aobus-pinctrl on all mainline boards; cec@100 has cec_ao_a_h_pins of the other
+    one (meson-g12-common.dtsi) and is left out.
+    """
 
     code = "ML-203"
     name = "AO GPIO Pinctrl Crossing"
@@ -162,4 +169,23 @@ class ML203AOPinctrlCrossing(BaseRule):
                     )
                 )
 
+        for node in ao_devices(model):
+            if node.name.startswith("cec@"):
+                continue
+            for ref, group, _ in model.phandle_args(node.properties.get("pinctrl-0", []), None):
+                owner = group.parent if group is not None else None
+                if owner is None or not any(
+                        c.endswith("-periphs-pinctrl") for c in iter_compatibles(owner)):
+                    continue
+                violations.append(self._create_violation(
+                    message=(
+                        f"AO-domain device {node.name!r} takes its pins "
+                        f"({model.ref_name(ref, group)}) from periphs-pinctrl, not from "
+                        f"aobus-pinctrl."
+                    ),
+                    impact="The signals of this device do not reach the pads of that group.",
+                    suggestion="Use a pin group of the aobus-pinctrl node.",
+                    location=node.path,
+                    affected_nodes=[node.name],
+                ))
         return violations
