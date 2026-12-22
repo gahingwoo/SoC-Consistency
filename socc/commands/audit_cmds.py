@@ -5,8 +5,7 @@ from __future__ import annotations
 import click
 
 from socc.commands._shared import (
-    ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
-    parse_dts_file, parse_dts_cached, Checker, Path, Optional,
+    ALL_SOC_CHOICES, FuzzySoCType, build_registry, Checker, Path, Optional,
 )
 from socc.commands._load import load_model
 
@@ -405,7 +404,6 @@ def audit_sku(dts_files: tuple, soc: Optional[str], output_format: str,
         socc audit sku rock5b.dts rock5b-plus.dts
         socc audit sku sku-a.dts sku-b.dts sku-c.dts --format json
     """
-    import json as _json
 
     if len(dts_files) < 2:
         click.echo("Error: provide at least two DTS files to compare.", err=True)

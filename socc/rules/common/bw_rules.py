@@ -16,7 +16,7 @@ over-provisioned designs; the finding says that it is an estimate.
 from __future__ import annotations
 
 import re
-from typing import Dict, FrozenSet, List, Optional, Tuple
+from typing import Dict, FrozenSet, List, Tuple
 
 from socc.model import SoC, Violation
 from socc.rules.base import BaseRule, CheckContext

@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterator, List, Tuple
 from socc.model import SoC, ThermalTrip, ThermalZone, Violation
 from socc.rules._mainline import mainline_data
 from socc.rules._scmi import SENSOR, is_scmi_protocol
-from socc.rules.base import BaseRule, CheckContext, iter_compatibles
+from socc.rules.base import BaseRule, CheckContext
 
 
 # ── Known Tj_MAX database (millicelsius) ──────────────────────────────────────

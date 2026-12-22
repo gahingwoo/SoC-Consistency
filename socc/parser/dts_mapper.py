@@ -413,8 +413,7 @@ class DTSMapper:
         """Extract a clock provider from a DTS node."""
         node_name = node.get("name", "clock")
         label = node.get("label") or node_name
-        props = node.get("properties", {})
-        
+
         # infer provider type from node name
         name_lower = node_name.lower()
         if "pll" in name_lower:

@@ -51,10 +51,6 @@ _DEBUG_COMPAT: FrozenSet[str] = frozenset({
     "jtag",
 })
 
-_SECURE_MEM_PROPS: FrozenSet[str] = frozenset({
-    "no-map", "reusable",
-})
-
 
 def _get_compatible_str(props: dict) -> str:
     compat = props.get("compatible", "")
@@ -82,12 +78,6 @@ def _get_reg_range(props: dict) -> Optional[Tuple[int, int]]:
         except (TypeError, ValueError):
             pass
     return None
-
-
-def _ranges_overlap(a_start: int, a_size: int, b_start: int, b_size: int) -> bool:
-    a_end = a_start + a_size
-    b_end = b_start + b_size
-    return a_start < b_end and b_start < a_end
 
 
 # ── SEC-201 ───────────────────────────────────────────────────────────────────

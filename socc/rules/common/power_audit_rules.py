@@ -17,7 +17,7 @@ PWR-102 — ``wakeup-source`` lets the interrupt of a PMIC wake the board.  It i
 from __future__ import annotations
 
 import re
-from typing import Dict, FrozenSet, List, Set
+from typing import Dict, FrozenSet, List
 
 from socc.model import SoC, Violation
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles

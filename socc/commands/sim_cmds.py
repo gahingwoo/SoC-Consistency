@@ -7,8 +7,7 @@ from types import SimpleNamespace
 import click
 
 from socc.commands._shared import (
-    ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
-    build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
+    ALL_SOC_CHOICES, FuzzySoCType, build_registry, build_sample_model, Checker, Path, Optional,
 )
 from socc.commands._load import load_model
 
@@ -342,7 +341,7 @@ def sim_scenario(
         socc sim scenario --demo --scenario all --timeline
         socc sim scenario board.dts --format json --scenario boot
     """
-    from socc.simulation.runner import ScenarioRunner, SCENARIOS
+    from socc.simulation.runner import ScenarioRunner
     from socc.simulation._constraints import load_sim_constraints, find_soc_yaml
     from socc.simulation._renderer import render_text, render_json
 

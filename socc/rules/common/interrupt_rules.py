@@ -4,7 +4,7 @@ Constraint-metadata driven and SoC-agnostic; fires only when the caller
 supplies ``interrupt_allocation`` / ``interrupt_priority`` keys.
 """
 
-from typing import List, Dict, Optional, Set
+from typing import List, Dict, Optional
 from socc.model import SoC, IRNode
 from socc.model.soc import _flatten
 from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles

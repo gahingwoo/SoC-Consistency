@@ -5,7 +5,7 @@ when the caller supplies the relevant ``bus_slaves`` / ``bus_frequency`` /
 ``slave_latency`` keys, so they are registered once for every target.
 """
 
-from typing import List, Dict, Set
+from typing import List
 from socc.model import SoC
 from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
 from socc.rules.common.reg_rules import reg_regions

@@ -5,7 +5,7 @@ stored in ``SoC.pinmux_config`` and returns a list of mismatches.
 """
 
 from dataclasses import dataclass
-from typing import Dict, List
+from typing import List
 
 from socc.model import SoC
 

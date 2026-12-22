@@ -36,7 +36,6 @@ unknown  → white     (#ecf0f1)
 from __future__ import annotations
 
 import html
-import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple

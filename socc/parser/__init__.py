@@ -1,7 +1,7 @@
 """Parser module."""
 
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Optional
 from socc.model import SoC, Regulator, Clock, ClockProvider, IRNode
 from socc.model.base import IRNode as IRNodeClass
 from socc.parser.dts_parser import DTSSyntaxError, decode_source, parse_dts

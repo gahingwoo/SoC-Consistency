@@ -32,7 +32,7 @@ When a rail is turned ON:
 from __future__ import annotations
 
 import shlex
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Set
 
 from socc import dt
 
@@ -82,7 +82,6 @@ class PowerSimulator:
     """Interactive power/clock state machine for a SoC model."""
 
     def __init__(self, model, soc_name: str = "unknown"):
-        from socc.model import SoC
         self.model = model
         self.soc_name = soc_name
 

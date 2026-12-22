@@ -5,7 +5,7 @@ supplies ``memory`` / ``memory_timing`` / ``memory_capacity`` keys.
 """
 
 from itertools import takewhile
-from typing import List, Dict, Set
+from typing import List
 from socc.model import SoC
 from socc.rules.base import BaseRule, Violation, CheckContext
 from socc.rules.common.reg_rules import reg_regions
@@ -153,7 +153,6 @@ class MEM302TimingConstraint(BaseRule):
             # validate timing parameters
             tCAS = timing.get("tCAS", 0)
             tRP = timing.get("tRP", 0)
-            tRCD = timing.get("tRCD", 0)
             
             # check CAS latency (typically 15-25)
             if tCAS < 10 or tCAS > 30:

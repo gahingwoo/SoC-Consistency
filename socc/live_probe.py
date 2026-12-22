@@ -21,11 +21,9 @@ from __future__ import annotations
 import re
 import socket
 import textwrap
-import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from socc import dt
 from socc.model import SoC
@@ -301,7 +299,6 @@ def diff_dts_vs_hardware(
         # ── Check 1: enable / status bit ──────────────────────────────────
         for reg_name, reg in peri.registers.items():
             for field_name, f in reg.fields.items():
-                key_low = (reg_name + "_" + field_name).lower()
                 raw = snap.get(reg_name, reg.reset_value)
                 actual_val = f.extract(raw)
 

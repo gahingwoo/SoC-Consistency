@@ -41,10 +41,9 @@ CLI:
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 try:
     import yaml
@@ -160,10 +159,7 @@ def _minimal_yaml_parse(text: str) -> Dict[str, Any]:
     Supports: string values, integers, simple lists (- item).
     """
     result: Dict[str, Any] = {}
-    current_key: Optional[str] = None
     current_list: Optional[List] = None
-    current_dict: Optional[Dict] = None
-    indent_stack: List[int] = []
 
     for raw_line in text.splitlines():
         line = raw_line.rstrip()
@@ -190,7 +186,6 @@ def _minimal_yaml_parse(text: str) -> Dict[str, Any]:
                 else:
                     result[key] = []
                     current_list = result[key]
-                    current_key = key
             # Nested dicts not supported in minimal parser
     return result
 

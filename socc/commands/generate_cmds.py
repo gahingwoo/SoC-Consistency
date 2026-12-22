@@ -5,8 +5,7 @@ from __future__ import annotations
 import click
 
 from socc.commands._shared import (
-    ALL_SOC_CHOICES, FuzzySoCType, auto_detect_soc,
-    parse_dts_file, parse_dts_cached, Path, Optional,
+    ALL_SOC_CHOICES, FuzzySoCType, Path, Optional,
 )
 from socc.commands._load import load_model
 

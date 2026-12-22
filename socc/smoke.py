@@ -18,7 +18,7 @@ none of this proves that a board is electrically correct.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from socc import dt
 from socc.model import SoC

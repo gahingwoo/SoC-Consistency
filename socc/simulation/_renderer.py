@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Dict, List, Optional
 
-from socc.simulation.types import ScenarioResult, SimViolation
+from socc.simulation.types import ScenarioResult
 
 
 # ANSI colour codes (used when use_color=True)
@@ -27,15 +27,6 @@ NOTE = (
     "delays stated there\n(regulator-enable-ramp-delay, startup-delay-us); clock, reset and "
     "driver latencies are not modelled."
 )
-
-
-# ── Severity colour helper ────────────────────────────────────────────────────
-
-def _severity_color(severity: str, use_color: bool) -> str:
-    if not use_color:
-        return severity
-    colors = {"error": _RED, "warning": _YELLOW, "info": _CYAN}
-    return _c(severity, colors.get(severity, ""), use_color)
 
 
 # ── Public renderers ──────────────────────────────────────────────────────────

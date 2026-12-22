@@ -27,7 +27,7 @@ from __future__ import annotations
 import fnmatch
 import re
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import List, Optional
 
 # ── inline comment patterns ───────────────────────────────────────────────────
 # Matches:  /* socc-ignore: BND-001 */
@@ -291,8 +291,6 @@ def _stale_expect_violations(
                 and (line_no - 1, code) not in satisfied
                 and (line_no + 1, code) not in satisfied
             ):
-                # Try to get surrounding context
-                ctx_line = lines[origin - 1] if 0 < origin <= len(lines) else ""
                 stale.append(Violation(
                     code="SE-001",
                     severity="info",

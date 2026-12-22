@@ -16,7 +16,7 @@ commit history.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List
 
 from socc.model import SoC, Violation
 from socc.rules.base import BaseRule, CheckContext
