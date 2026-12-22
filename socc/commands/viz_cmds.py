@@ -218,6 +218,7 @@ def _export_pin_table(
         writer = csv.DictWriter(buf, fieldnames=_PIN_HEADERS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
         Path(out_path).write_text(buf.getvalue())
         click.echo(f"Pin assignment CSV written to: {out_path}")
         return
@@ -279,5 +280,6 @@ def _export_pin_table(
     # ── freeze header row ─────────────────────────────────────────────────────
     ws.freeze_panes = "A2"
 
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)
     click.echo(click.style(f"Pin assignment Excel written to: {out_path}", fg="green"))
