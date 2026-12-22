@@ -76,6 +76,7 @@ class GEN401OrphanedNode(BaseRule):
                 continue
 
             has_supplies = device_name in model.device_supplies
+            has_power_domains = device_name in model.device_power_domains
             has_clocks = device_name in model.device_clocks
             # check power-tree membership and clock consumers
             in_power_tree = device_name in model.power_tree.nodes
@@ -84,7 +85,7 @@ class GEN401OrphanedNode(BaseRule):
                 for clock in model.clock_tree.clocks.values()
             )
 
-            if not (has_supplies or has_clocks or in_power_tree or in_clock_consumers):
+            if not (has_supplies or has_power_domains or has_clocks or in_power_tree or in_clock_consumers):
                 violations.append(
                     self._create_violation(
                         message=f"Device {device_name!r} is not referenced by any other node.",

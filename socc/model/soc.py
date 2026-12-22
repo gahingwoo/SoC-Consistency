@@ -25,6 +25,7 @@ class SoC:
     clock_tree: ClockTree = field(default_factory=ClockTree)
     devices: Dict[str, IRNode] = field(default_factory=dict)  # device name -> IRNode
     device_supplies: Dict[str, List[str]] = field(default_factory=dict)  # device -> supply list
+    device_power_domains: Dict[str, List[str]] = field(default_factory=dict)  # device -> "controller:domain" list
     device_clocks: Dict[str, List[str]] = field(default_factory=dict)  # device -> clock list
     pinmux_config: Dict[str, str] = field(default_factory=dict)  # pin_name -> function (from DTS pinctrl)
     thermal_zones: Dict[str, ThermalZone] = field(default_factory=dict)  # zone name -> ThermalZone

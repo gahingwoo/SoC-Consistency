@@ -37,6 +37,7 @@ class DTSMapper:
         self.clock_tree = ClockTree()
         self.devices: Dict[str, IRNode] = {}
         self.device_supplies: Dict[str, List[str]] = {}
+        self.device_power_domains: Dict[str, List[str]] = {}
         self.device_clocks: Dict[str, List[str]] = {}
     
     def map(self) -> SoC:
@@ -44,7 +45,7 @@ class DTSMapper:
         # pass 1: collect all nodes and build phandle map
         self._collect_phandles(self.dts_tree)
         
-        # pass 2: extract power domains and regulators
+        # pass 2: extract regulators
         self._extract_power_nodes()
         
         # pass 3: extract clock providers and clocks
@@ -74,6 +75,7 @@ class DTSMapper:
             clock_tree=self.clock_tree,
             devices=self.devices,
             device_supplies=self.device_supplies,
+            device_power_domains=self.device_power_domains,
             device_clocks=self.device_clocks,
             pinmux_config=pinmux_config,
             thermal_zones=thermal_zones,
@@ -210,7 +212,11 @@ class DTSMapper:
             self._collect_phandles(child, path)
     
     def _extract_power_nodes(self) -> None:
-        """Extract power domain and regulator nodes from the DTS tree."""
+        """Extract regulator nodes from the DTS tree.
+
+        Power domain controllers are not regulators; devices reference them
+        through ``power-domains``, kept in ``device_power_domains``.
+        """
         self._regulator_nodes: List[tuple] = []  # (reg_name, dts_node)
 
         def traverse(node: Dict[str, Any]) -> None:
@@ -237,23 +243,6 @@ class DTSMapper:
             
             if is_regulator and node_type == "node":  # skip root
                 self._extract_regulator(node)
-            
-            # Detect power-domain controller by #power-domain-cells property only.
-            # Sub-nodes named power-domain@N are domains OF the controller, not
-            # controllers themselves — they lack #power-domain-cells.
-            # Leaf power-domain@N nodes have #power-domain-cells = <0x00>; only
-            # nodes with #power-domain-cells >= 1 are genuine providers (they use
-            # a specifier cell to select a sub-domain and must be modelled).
-            pd_cells_val = props.get("#power-domain-cells")
-            if pd_cells_val is not None:
-                if isinstance(pd_cells_val, list):
-                    pd_cells_val = pd_cells_val[0] if pd_cells_val else 0
-                try:
-                    pd_cells_int = int(pd_cells_val)
-                except (TypeError, ValueError):
-                    pd_cells_int = 0
-                if pd_cells_int >= 1:
-                    self._extract_power_domain(node)
             
             # recurse
             for child in node.get("children", []):
@@ -336,23 +325,6 @@ class DTSMapper:
             self._regulator_nodes.append((actual_name, node))
         except ValueError:
             # already exists, skip
-            pass
-    
-    def _extract_power_domain(self, node: Dict[str, Any]) -> None:
-        """Extract a power domain (modelled as a virtual regulator)."""
-        node_name = node.get("name", "pd")
-        
-        # model power domain as a virtual regulator
-        pd = Regulator(
-            name=node_name,
-            type="power_domain",
-            voltage_min=1.0,
-            voltage_max=3.3,
-        )
-        
-        try:
-            self.power_tree.add_regulator(pd)
-        except ValueError:
             pass
     
     def _extract_clock_nodes(self) -> None:
@@ -451,8 +423,9 @@ class DTSMapper:
         3. Returns ``"provider_name:spec"`` strings that CK-102 / PD-001 can
            validate against registered providers.
 
-        Unresolvable phandles are silently skipped so they do not generate
-        false-positive violations.
+        Unresolvable numeric phandles are skipped.  An unresolvable label is
+        returned under its own name so rules can report it, except in a
+        ``/plugin/`` overlay, where labels may belong to the base tree.
         """
         if not isinstance(cells_raw, list):
             cells_raw = [cells_raw]
@@ -532,6 +505,8 @@ class DTSMapper:
                     refs.append(
                         f"{provider_name}:{spec_str}" if spec_str else provider_name
                     )
+                elif not self.dts_tree.get("plugin"):
+                    refs.append(cell[1:])
                 i += 1 + n_cells
             else:
                 i += 1
@@ -618,13 +593,13 @@ class DTSMapper:
                 self.devices[key] = ir_node
                 child_parent_ir = ir_node
 
-                # extract power-domain supply (phandle+specifier pair)
+                # extract power-domain references (phandle+specifier pair)
                 if "power-domains" in props:
                     pd_refs = self._parse_phandle_cell_refs(
                         props["power-domains"], "#power-domain-cells", 1
                     )
                     if pd_refs:
-                        self.device_supplies[key] = pd_refs
+                        self.device_power_domains[key] = pd_refs
 
                 # extract *-supply regulator references (single phandle, no specifier)
                 for prop_name, prop_val in props.items():

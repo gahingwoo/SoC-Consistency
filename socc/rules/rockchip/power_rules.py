@@ -1,49 +1,112 @@
 """Rockchip power rules."""
 
-from typing import List
+from typing import List, Set
 
 from socc.model import SoC, Violation
 
 from ..base import BaseRule, CheckContext
 
 
-class PD001PowerDomainNotFound(BaseRule):
-    """PD-001: Power Domain Not Found"""
+class PD001SupplyNotFound(BaseRule):
+    """PD-001: Power Supply Not Found
+
+    Covers ``*-supply`` only; ``power-domains`` is checked by PD-010.
+    Basis: rk3588-rock-5b-5bp-5t.dtsi, e.g. ``vin-supply = <&vcc5v0_sys>;``
+    names the label of a regulator node.
+    """
 
     code = "PD-001"
-    name = "Power Domain Not Found"
-    description = "The pd-supply property of each device must reference a valid power domain."
+    name = "Power Supply Not Found"
+    description = "Every *-supply property must reference a regulator defined in the device tree."
     severity = "error"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        """
-        Check that every device power reference is valid.
-        """
+        """Check that every referenced supply exists and is a regulator."""
         violations: List[Violation] = []
 
-        # iterate devices and their required supplies
         for device_name, supplies in model.device_supplies.items():
             for supply in supplies:
-                # Support "controller:spec" format from pre-compiled DTS phandle
-                # resolution (e.g. "power-controller:12").  Check that the named
-                # controller node is registered in the power tree.
-                if ":" in supply:
-                    controller_name = supply.split(":", 1)[0]
-                    exists = controller_name in model.power_tree.nodes
-                else:
-                    exists = supply in model.power_tree.nodes
-                if not exists:
-                    violations.append(
-                        self._create_violation(
-                            message=f"Device {device_name} requires power supply {supply!r} which is not defined.",
-                            impact=f"Device {device_name} cannot obtain power; driver load will fail.",
-                            suggestion=f"Define power node {supply!r} in the device tree or fix the phandle reference.",
-                            location=f"/{device_name}",
-                            affected_nodes=[device_name, supply],
-                        )
-                    )
+                if supply.split(":", 1)[0] not in model.power_tree.nodes:
+                    violations.append(self._missing(device_name, supply, f"/{device_name}"))
 
+        # Regulators, PMICs and power domains are not in device_supplies.
+        paths = {node.path for node in model.devices.values()}
+        for node in model.nodes.values():
+            if node.path in paths or model.is_overlay:
+                continue
+            for prop, value in node.properties.items():
+                if not prop.endswith("-supply"):
+                    continue
+                for ref, target, _ in model.phandle_args(value, None):
+                    if target is None:
+                        violations.append(
+                            self._missing(node.name, str(ref).lstrip("&"), node.path))
         return violations
+
+    def _missing(self, device: str, supply: str, location: str) -> Violation:
+        return self._create_violation(
+            message=f"Device {device} requires power supply {supply!r} which is not defined.",
+            impact=f"Device {device} cannot obtain this supply; its driver may fail to probe.",
+            suggestion=f"Define regulator {supply!r} in the device tree or fix the phandle reference.",
+            location=location,
+            affected_nodes=[device, supply],
+        )
+
+
+class PD010PowerDomainNotFound(BaseRule):
+    """PD-010: Power Domain Not Found
+
+    Basis: rk3588-base.dtsi and rk3576.dtsi.  ``power: power-controller`` has
+    ``#power-domain-cells = <1>`` and one ``power-domain@N`` descendant with
+    ``reg = <N>`` per domain; devices use ``power-domains = <&power N>``.
+    """
+
+    code = "PD-010"
+    name = "Power Domain Not Found"
+    description = "power-domains must reference an existing domain of a power domain controller."
+    severity = "error"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        """Check the controller and the domain index of every reference."""
+        violations: List[Violation] = []
+        for node in model.nodes.values():
+            if "power-domains" not in node.properties:
+                continue
+            for ref, target, args in model.phandle_args(
+                node.properties["power-domains"], "#power-domain-cells"
+            ):
+                if target is None:
+                    if model.is_overlay:
+                        continue  # defined in the base tree
+                    problem = f"{ref}, which is not defined"
+                elif "#power-domain-cells" not in target.properties:
+                    problem = f"{ref} ({target.path}), which is not a power domain controller"
+                else:
+                    domains = _domain_ids(target)
+                    if not domains or not args or args[0] in domains:
+                        continue
+                    problem = f"domain {args[0]} of {ref}, which {target.path} does not define"
+                violations.append(self._create_violation(
+                    message=f"Device {node.name} references power domain {problem}.",
+                    impact=f"Device {node.name} cannot attach to its power domain; probe fails.",
+                    suggestion="Use a domain index defined under the SoC power controller.",
+                    location=node.path,
+                    affected_nodes=[node.name, str(ref)],
+                ))
+        return violations
+
+
+def _domain_ids(controller) -> Set[int]:
+    """Indices of all ``power-domain@N`` nodes below *controller* (they nest)."""
+    ids: Set[int] = set()
+    stack = list(controller.children)
+    while stack:
+        node = stack.pop()
+        if node.name.startswith("power-domain@"):
+            reg = node.properties.get("reg")
+            ids.update(c for c in (reg if isinstance(reg, list) else [reg]) if isinstance(c, int))
+            stack.extend(node.children)
+    return ids
 
 
 class PD003RegulatorCircularDependency(BaseRule):
@@ -250,9 +313,10 @@ class PD005LoadImbalance(BaseRule):
 
 def register_rockchip_power_rules(registry, soc_name: str) -> None:
     """Register Rockchip power rules."""
-    registry.register(PD001PowerDomainNotFound(), soc_name)
+    registry.register(PD001SupplyNotFound(), soc_name)
     registry.register(PD002RegulatorNotDefined(), soc_name)
     registry.register(PD003RegulatorCircularDependency(), soc_name)
     registry.register(PD004VoltageOutOfRange(), soc_name)
     registry.register(PD005LoadImbalance(), soc_name)
     registry.register(PD006OrphanedRegulator(), soc_name)
+    registry.register(PD010PowerDomainNotFound(), soc_name)
