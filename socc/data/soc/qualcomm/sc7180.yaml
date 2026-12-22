@@ -67,13 +67,13 @@ security_blocks:
     - "qcom,sc7180-qfprom"
   disabled: []
 
-# Over the 50 mainline boards arch/arm64/boot/dts/qcom/sc7180-*.dts.
+# Over the 52 mainline boards arch/arm64/boot/dts/qcom/sc7180-*, sm7125-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
 # Highest trip of a thermal zone whose sensor is on the SoC (THM-001)
-max_trip: {millicelsius: 110000, boards: 50}
+max_trip: {millicelsius: 110000, boards: 52}
 # Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
-max_vqmmc_supply: {microvolt: 2952000, boards: 50}
+max_vqmmc_supply: {microvolt: 3304000, boards: 52}
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to

@@ -29,6 +29,7 @@ SPARSE_PATHS = (
     "/arch/arm64/boot/dts/freescale/",
     "/arch/arm64/boot/dts/qcom/",
     "/arch/arm64/boot/dts/rockchip/",
+    "/arch/riscv/boot/dts/allwinner/",  # D1; sun8i-t113s boards include its dtsi
     "/drivers/pinctrl/sunxi/",  # pads per bank; the dtsi does not have them
     "/drivers/regulator/axp20x-regulator.c",  # output ranges of the AXP PMICs
     "/include/dt-bindings/",
