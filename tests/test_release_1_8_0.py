@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -162,6 +163,19 @@ def test_many_undefined_labels_take_no_quadratic_time():
     start = time.time()
     assert check_source(text.encode())["summary"]["warning"] == 12000
     assert time.time() - start < 12  # 1 s; more than 2 s for this rule alone before
+
+
+def test_amp_audit_gives_the_same_report_each_time(tmp_path):
+    board = tmp_path / "board.dts"
+    board.write_text(HEAD + "/ { pd: pd { #power-domain-cells = <1>; }; " + "".join(
+        f'd{i} {{ compatible = "x,y"; power-domains = <&pd {i}>{extra}; }}; ' for i, extra in
+        [(i, "") for i in range(8)] + [(8, "".join(f", <&pd {i}>" for i in range(8)))]) + "};\n")
+    reports = set()
+    for seed in range(4):
+        reports.add(subprocess.run(
+            [sys.executable, "-m", "socc", "audit", "amp", str(board), str(board)], cwd=str(ROOT),
+            env={**os.environ, "PYTHONHASHSEED": str(seed)}, stdout=subprocess.PIPE).stdout)
+    assert len(reports) == 1 and b"AMP-003" in reports.pop()
 
 
 def test_data_files_are_part_of_the_cache_key(monkeypatch, tmp_path):

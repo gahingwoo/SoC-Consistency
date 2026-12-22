@@ -208,10 +208,10 @@ def _find_power_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
     """Find power domains Linux may gate that RTOS assumes are always on."""
     conflicts: List[AMPConflict] = []
 
-    def domains(model: SoC, node: IRNode) -> Set[Tuple[str, Tuple[int, ...]]]:
-        return {(target.path, tuple(args)) for _, target, args in model.phandle_args(
+    def domains(model: SoC, node: IRNode) -> List[Tuple[str, Tuple[int, ...]]]:
+        return [(target.path, tuple(args)) for _, target, args in model.phandle_args(
             node.properties.get("power-domains", []), "#power-domain-cells")
-            if target is not None}
+            if target is not None]
 
     users: Dict[Tuple[str, Tuple[int, ...]], str] = {}
     gated: Dict[str, str] = {}  # path → Linux device with a power domain
