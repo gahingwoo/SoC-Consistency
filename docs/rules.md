@@ -91,8 +91,8 @@ descriptions.
 | QC-203     | I   | Qualcomm    | Debug UART node missing                                   |
 | IMX-001    | E   | NXP i.MX   | ARM PLL frequency exceeds 1800 MHz on i.MX8M Plus         |
 | IMX-002    | E   | NXP i.MX   | DRAM supply enabled before SoC core supply                |
-| IMX-102    | W   | NXP i.MX   | No enabled 24 MHz fixed clock                             |
-| IMX-201    | W   | NXP i.MX   | Neither a PMIC nor an adjustable `cpu-supply`             |
+| IMX-102    | W   | NXP i.MX   | Reference oscillator of the clock controller missing      |
+| IMX-201    | W   | NXP i.MX   | No PMIC, adjustable `cpu-supply` or SCMI power control    |
 | DMA-001    | W   | IOMMU      | Device not attached to the IOMMU, unlike on mainline      |
 | THM-005    | W   | Thermal    | On-die zone has a passive trip but no cooling device      |
 
@@ -428,7 +428,9 @@ sensor of the zone has none.
 **Severity**: warning | **Applies to**: all SoCs
 
 Not reported: zones of a PMIC or a board thermistor, where the trip only notifies,
-and CPU zones that the Qualcomm LMh throttles in hardware.
+and trips that the SoC dtsi itself leaves without a cooling device
+(`zones_without_cooling` in the data file), such as those of H616 and QCS9100.  A trip
+added by the board, or a zone that lost the `cooling-maps` of the dtsi, is reported.
 
 ---
 
@@ -622,6 +624,22 @@ boards (`max_vqmmc_supply`), the only pad voltage they state.  It is no datashee
 There is no enabled CCM / IOMUXC node, and no enabled SCMI clock protocol
 (`protocol@14` with `#clock-cells`) / pin control protocol (`protocol@19`) that
 offers the same through firmware, as on i.MX95.
+
+#### IMX-102 — Reference oscillator missing
+
+**Severity**: warning | **Applies to**: all i.MX SoCs
+
+An oscillator that `clock-names` of the CCM lists (`osc_24m`; `osc_25m` and `osc_27m` on
+i.MX 8MQ) is not an enabled `fixed-clock` of that frequency.  Without such names
+(i.MX 8ULP, i.MX 95) any enabled 24 MHz `fixed-clock` is accepted.
+
+#### IMX-201 — Nothing controls the core voltages
+
+**Severity**: warning | **Applies to**: all i.MX SoCs
+
+There is no enabled PMIC of any make (a chip with a `regulators` node), no
+`cpu-supply` with an adjustable regulator, and no firmware that controls power or
+performance through SCMI (i.MX 95, i.MX 8ULP).
 
 #### IMX-202 — Core rail missing
 

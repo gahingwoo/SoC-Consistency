@@ -36,25 +36,38 @@ EXPECTED_VENDORS = {
     # core regulators without vin-supply on boards whose other regulators have one
     ("PD-007", "bridge-1p2-regulator"): 1,
     ("PD-007", "vdd-cpux-regulator"): 2,
+    # OPP table, but no cpu-supply that names the fan53555 on the board:
+    # imx8mm-prt8mm.dts and imx8mq-nitrogen.dts
+    ("IMX-201", "soc"): 2,
     # GPIO-switched rails of one peripheral that are regulator-always-on
-    ("PWR-101", "regulator-ab2-ana-pwr"): 1,
-    ("PWR-101", "regulator-hdmi-5v"): 13,
+    ("PWR-101", "reg-usdhc2-vmmc"): 1,
+    # A comment in imx8mm-tx8m-1610-moduline-mini-111.dts gives the reason: the rail
+    # also feeds a modem that has no node.
+    ("PWR-101", "regulator-3v3-communication"): 1,
+    ("PWR-101", "regulator-ab2-ana-pwr"): 2,
+    ("PWR-101", "regulator-audio-1v8"): 3,
+    ("PWR-101", "regulator-audio-pwr"): 3,
+    ("PWR-101", "regulator-camera"): 1,
+    ("PWR-101", "regulator-ethphy"): 13,
+    ("PWR-101", "regulator-fec-phy"): 1,
+    ("PWR-101", "regulator-hdmi-5v"): 22,
+    ("PWR-101", "regulator-sd-3v3"): 1,
     ("PWR-101", "regulator-tflash-vdd"): 7,
     ("PWR-101", "regulator-usbhub-pwr-1v8"): 1,
     ("PWR-101", "regulator-vcc-5v"): 7,
     ("PWR-101", "regulator-wifi-1v8"): 1,
     ("PWR-101", "regulator-wifi-bt"): 1,
-    # PMIC outputs named avdd-csi, vcc-wifi-1, vcc-phy and vcc-eth-mmc.  A comment in
+    ("PWR-101", "regulator-wifi-en"): 1,
+    # PMIC outputs named avdd-csi, vcc-wifi-1, vcc-phy, vcc-eth-mmc and vbat-wifi-a.  A comment in
     # sun50i-a64-bananapi-m64.dts says that vcc-phy (dc1sw) also feeds pads.
     ("PWR-101", "aldo1"): 1,
     ("PWR-101", "cldo2"): 1,
     ("PWR-101", "dc1sw"): 1,
     ("PWR-101", "dcdce"): 2,
+    ("PWR-101", "dldo1"): 2,
     # rk817 and rk818 of meson-g12b-odroid-go-ultra.dts, without wakeup-source
     ("PWR-102", "pmic@1c"): 1,
     ("PWR-102", "pmic@20"): 1,
-    # sun50i-h616.dtsi: two passive trips and no cooling-maps
-    ("THM-005", "cpu-thermal"): 15,
 }
 EXPECTED_ROCKCHIP = {
     ("PD-007", "regulator-vdd-arm"): 1,
@@ -66,8 +79,7 @@ EXPECTED_ROCKCHIP = {
     ("PWR-101", "GPIO-switched rail"): 89,
     ("PWR-102", "pmic@1b"): 3,  # rk808 of three rk3368 boards
 }
-# Before the review these boards had 2,959 and 297 warnings
-assert sum(EXPECTED_VENDORS.values()) == 57 and sum(EXPECTED_ROCKCHIP.values()) == 99
+assert sum(EXPECTED_VENDORS.values()) == 81 and sum(EXPECTED_ROCKCHIP.values()) == 99
 
 
 def findings(path, *options):
@@ -116,7 +128,7 @@ def results():
 
 def test_board_count():
     vendors, rockchip = boards()
-    assert (len(vendors), len(rockchip)) == (294, 226)  # without rk3399pro-rock-pi-n10.dts
+    assert (len(vendors), len(rockchip)) == (540, 226)  # without rk3399pro-rock-pi-n10.dts
 
 
 @pytest.mark.parametrize("form", [0, 1], ids=["source", "dtb"])
@@ -164,7 +176,14 @@ IMX = "imx8mp-evk.dts"
 SC7180 = "sc7180-idp.dts"
 SDM845 = "sdm845-db845c.dts"
 SM8250 = "sm8250-hdk.dts"
-QCS6490 = "qcs6490-rb3gen2.dts"
+SM8450 = "sm8450-hdk.dts"
+MSM8996 = "msm8996-mtp.dts"
+QCS9100 = "qcs9100-ride.dts"
+MQ = "imx8mq-evk.dts"
+ULP = "imx8ulp-evk.dts"
+IMX93 = "imx93-11x11-evk.dts"
+IMX95 = "imx95-19x19-evk.dts"
+H5 = "sun50i-h5-orangepi-pc2.dts"
 RK3399 = "rk3399-rockpro64.dts"
 RK3588 = "rk3588-rock-5b.dts"
 
@@ -181,6 +200,9 @@ TRIPS = '/ { thermal-zones { t-thermal { %s thermal-sensors = <&%s>; trips { t0 
         'hysteresis = <0>; }; }; %s }; }; };'
 COOLING = "cooling-maps { m { trip = <&{/thermal-zones/t-thermal/trips/t0}>; cooling-device = <&%s 0 1>; }; };"
 NO_IRQ = '/ { tt: tt { compatible = "a,b"; #thermal-sensor-cells = <0>; %s }; };'
+
+NO_COOLING = "/ { thermal-zones { %s { /delete-node/ cooling-maps; }; }; };"
+NEW_TRIP = '/ { thermal-zones { %s { trips { new { type = "passive"; temperature = <75000>; hysteresis = <0>; }; }; }; }; };'
 
 INJECTED = [
     # board, DTS, codes, words of the messages
@@ -208,6 +230,28 @@ INJECTED = [
      ["'t-thermal'", "its sensor has no interrupt"]),
     (A64, TRIPS % ("polling-delay-passive = <250>;", "ths 0", ""), ["THM-005"], ["'t-thermal'"]),
     (SM8250, TRIPS % ("polling-delay-passive = <0>;", "tsens0 0", ""), ["THM-005"], ["'t-thermal'"]),
+
+    # zones that are cooled in the SoC dtsi
+    (SM8450, NO_COOLING % "gpu-top-thermal", ["THM-005"], ["'gpu-top-thermal'"]),
+    (SM8250, NO_COOLING % "cpu0-thermal", ["THM-005"], ["'cpu0-thermal'"]),
+    (MSM8996, NO_COOLING % "gpu-top-thermal", ["THM-005"], ["'gpu-top-thermal'"]),
+    (IMX93, NO_COOLING % "cpu-thermal", ["THM-005"], ["'cpu-thermal'"]),
+    (IMX95, NO_COOLING % "a55-thermal", ["THM-005"], ["'a55-thermal'"]),
+    # a trip of the board in a zone that the dtsi does not cool
+    (H616, NEW_TRIP % "cpu-thermal", ["THM-005"], ["'cpu-thermal'"]),
+    (QCS9100, NEW_TRIP % "cpu-0-0-0-thermal", ["THM-005"], ["'cpu-0-0-0-thermal'"]),
+
+    (MQ, "&osc_25m { clock-frequency = <24000000>; };", ["IMX-102"], ["25 MHz", "osc_25m"]),
+    (MQ, '&osc_27m { status = "disabled"; };', ["IMX-102"], ["27 MHz"]),
+    (IMX93, "&osc_24m { /delete-property/ clock-frequency; };", ["IMX-102"], ["24 MHz"]),
+    (IMX95, '&osc_24m { status = "disabled"; };', ["IMX-102"], ["24 MHz"]),
+    (IMX93, '&{/soc@0/bus@44000000/i2c@44350000/pmic@25} { status = "disabled"; };', ["IMX-201"], ["No enabled PMIC"]),
+    (IMX95, '&scmi_perf { status = "disabled"; }; &scmi_devpd { status = "disabled"; };', ["IMX-201"], ["No enabled PMIC"]),
+    (ULP, '&scmi_devpd { status = "disabled"; };', ["IMX-201"], ["No enabled PMIC"]),
+    (MQ, '&crypto { jr@1000 { status = "okay"; }; };', ["SEC-202"], ["'jr@1000'"]),
+    (SM8450, DROP % ("usb_1", "iommus"), ["DMA-001"], ["'usb@a600000'"]),
+    (IMX95, DROP % ("usb3_dwc3", "iommus"), ["DMA-001"], ["'usb@4c100000'"]),
+    (H5, VOLTS % ("reg_vdd_cpux", 1000000, 1800000), ["AW-002"], ["1.80 V", "mainline sun50i-h5"]),
 
     (IMX, DROP % ("{/clock-osc-24m}", "clock-frequency"), ["IMX-102"], ["24 MHz"]),
     (IMX, '&{/clock-osc-24m} { status = "disabled"; };', ["IMX-102"], ["24 MHz"]),
@@ -256,6 +300,8 @@ VALID = [
     (A64, TRIPS % ("polling-delay-passive = <250>;", "tt", COOLING % "cpu0") + NO_IRQ % ""),
     # another PMIC that drives cpu-supply
     (IMX, '&{/soc@0/bus@30800000/i2c@30a20000/pmic@25} { compatible = "mps,mp5416"; };'),
+    (MQ, '&{/soc@0/bus@30800000/i2c@30a20000/pmic@8} { compatible = "a,pmic"; };'),
+    (IMX93, NEW_TRIP % "cpu-thermal"),  # the zone has a cooling device
     # boost from 1.8 V, as vbat_4g in rk3566-pinenote.dtsi
     (RK3399, FIXED % ("t", LIMITS % (3800000, 3800000) + " vin-supply = <&vcc_1v8>;", "")),
     (RK3399, "&vdd_log { /delete-property/ pwm-supply; vin-supply = <&vcc5v0_sys>; };"),
