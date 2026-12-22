@@ -78,7 +78,10 @@ Tree = Dict[str, Any]  # node as returned by parse_dts()
 
 
 def _load(path: str, preprocess: bool = False, include_dirs: Sequence[str] = ()) -> Tree:
-    """Parse a .dts, .dtso, .dtb or .dtbo file."""
+    """Parse a .dts, .dtso, .dtb or .dtbo file.
+
+    ``/omit-if-no-ref/`` nodes stay, as ``dtc -@`` keeps them for overlays to refer to.
+    """
     from socc.preprocess import UnpreprocessedDTSError, detect_unpreprocessed, is_dtb, preprocess_file
     if is_dtb(path):
         return parse_dts(preprocess_file(path))
@@ -89,7 +92,7 @@ def _load(path: str, preprocess: bool = False, include_dirs: Sequence[str] = ())
         problem = detect_unpreprocessed(text, path)
         if problem:
             raise UnpreprocessedDTSError(problem)
-    return parse_dts(text, path=path, include_dirs=include_dirs)
+    return parse_dts(text, path=path, include_dirs=include_dirs, keep_unreferenced=True)
 
 
 def _root(tree: Tree) -> Tree:

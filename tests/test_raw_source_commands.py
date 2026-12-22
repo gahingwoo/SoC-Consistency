@@ -40,6 +40,18 @@ def test_overlay_and_trace(tmp_path):
     assert code == 0 and re.search(r"2\. adc\.dtso +: .*first set", output)
 
 
+def test_overlay_selects_a_pin_group_the_base_does_not_use(tmp_path):
+    """The SoC .dtsi marks pin groups /omit-if-no-ref/; dtc -@ keeps them for overlays."""
+    board = ensure_tree() / DTS_DIR / "rk3588-rock-5b.dts"
+    overlay = tmp_path / "two.dtso"
+    overlay.write_text('/dts-v1/;\n/plugin/;\n'
+                       # both on GPIO2_B4 and B5, rk3588-extra-pinctrl.dtsi; neither is the default
+                       '&uart7 { pinctrl-0 = <&uart7m0_xfer>; status = "okay"; };\n'
+                       '&i2c4 { pinctrl-0 = <&i2c4m1_xfer>; status = "okay"; };\n')
+    code, output = run("audit", "overlay", board, overlay, "--preprocess", "--no-color")
+    assert code == 1 and "Pin 'GPIO2_B4' gets more than one function" in output
+
+
 def test_matrix(tmp_path):
     source = ensure_tree() / DTS_DIR
     for name in ("rk3588-rock-5b.dts", "rk3588-rock-5b-plus.dts"):

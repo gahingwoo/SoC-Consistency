@@ -25,6 +25,8 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `audit overlay` saw no pad conflict if an overlay selects a pin group that the board itself
+  does not use.
 - PIN-201 no longer reports `wireless-wlan` next to `sdio-pwrseq` in Rockchip's kernel.
 
 ---
