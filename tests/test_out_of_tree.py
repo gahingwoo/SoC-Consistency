@@ -473,3 +473,13 @@ def test_no_rule_calls_a_description_dead_code():
         for words in ("dead code", "maintenance burden", "short-circuit", "remove the unused",
                       "remove the orphaned", "signal quality"):
             assert words not in text, (path.name, words)
+
+
+def test_result_names_a_vendor_tree(tmp_path):
+    result = check(vendor_blocks())
+    assert result["vendor_tree"] and len(result["vendor_blocks"]) == 6
+    assert result["vendor_blocks"][0] == "rockchip,vendor-block-0"
+    assert not check()["vendor_tree"] and check()["vendor_blocks"] == []
+    board = tmp_path / "board.dts"
+    board.write_text(HEAD % ("rockchip,rk3588", "") + vendor_blocks())
+    assert "written for a vendor kernel" in run(board).stderr

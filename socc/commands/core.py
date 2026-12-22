@@ -343,6 +343,13 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     soc_name = model.name = detect_soc(model, Path(dts_file).name)
                 echo(f"Loaded device tree (SoC: {soc_name})", color=use_color)
                 from socc.api import TESTED_SOCS
+                from socc.rules._vendor_tree import is_vendor_tree, unknown_blocks
+                if is_vendor_tree(model) and soc_name in TESTED_SOCS:
+                    click.echo(
+                        "Note: this device tree is written for a vendor kernel (mainline does not "
+                        f"know {len(unknown_blocks(model))} of its compatible strings, such as "
+                        f"{unknown_blocks(model)[0]}); rules that compare with mainline boards "
+                        "do not apply.", err=True)
                 if soc_name not in TESTED_SOCS:
                     # e.g. THM-001 then uses built-in, unverified limits
                     click.echo(

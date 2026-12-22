@@ -21,6 +21,7 @@ from socc.missing import Missing, included_files, parse_incomplete
 from socc.model import IRNode, SoC, Violation
 from socc.parser import dts_to_soc, parse_dts
 from socc.rules._mainline import _DATA_FILE
+from socc.rules._vendor_tree import is_vendor_tree, unknown_blocks
 from socc.rules.base import iter_compatibles
 from socc.suppress import SuppressFilter
 
@@ -123,6 +124,10 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
         "tested": soc in TESTED_SOCS,
         "compatible": iter_compatibles(model.nodes["/"]),
         "overlay": model.is_overlay,
+        # written for a vendor kernel, or for a SoC without data: rules that compare with
+        # mainline boards did not apply.  The strings are the SoC blocks unknown to mainline.
+        "vendor_tree": is_vendor_tree(model),
+        "vendor_blocks": list(unknown_blocks(model)) if is_vendor_tree(model) else [],
         "incomplete": bool(missing),
         "note": missing.note(),
         "missing_labels": missing.labels,

@@ -34,6 +34,8 @@ def unknown_blocks(model: SoC) -> Tuple[str, ...]:
     if model.unknown_blocks is None:
         found = {}
         for node in model.nodes.values():
+            if node.parent is None:
+                continue  # the name of the board
             compatibles = iter_compatibles(node)
             if (any(_SOC_VENDORS.match(c) for c in compatibles)
                     and not any(c in _bindings() for c in compatibles)):
