@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import click
 
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
     build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
 )
+from socc.commands._load import load_model
 
 
 @click.group("sim")
@@ -51,30 +54,26 @@ def sim_failure(node_name: str, dts_file: str, soc: Optional[str], color: Option
 @click.option("--color/--no-color", default=None)
 @click.option("-o", "--output", default=None, metavar="FILE")
 def sim_smoke(dts_file: str, soc: Optional[str], color: Optional[bool], output: Optional[str]):
-    """Simulate physical hardware damage from DTS configuration errors.
+    """Find supply errors that can put a wrong voltage on hardware.
 
-    Analyses voltage-domain mismatches, clock overspeeds, and missing
-    power-sequencing that could destroy real hardware.
+    Checks CPU/GPU/NPU voltages against the mainline boards of the SoC,
+    1.8 V eMMC modes against their I/O supply, and references to disabled or
+    missing supplies. Exits with 1 if there is an error.
 
     \b
     Examples:
         socc sim smoke board.dts
-        socc sim smoke board.dts --no-color -o casualty_report.txt
+        socc sim smoke board.dts -o supply_report.txt
     """
     from socc.smoke import simulate_smoke as _sim_smoke, render_smoke_report
     # Never write ANSI colour codes into an -o FILE.
     use_color = (color if color is not None else True) and output is None
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     sim = _sim_smoke(model, dts_path=dts_file)
     text = render_smoke_report(sim, use_color=use_color)
     if output:
         Path(output).write_text(text, encoding="utf-8")
-        click.echo(f"Casualty report written to: {output}")
+        click.echo(f"Supply report written to: {output}")
     else:
         click.echo(text)
     if not sim.is_safe:
