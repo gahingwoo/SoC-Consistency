@@ -69,23 +69,21 @@ def generate_qemu(dts_file: str, soc: Optional[str], fmt: str,
 def generate_tests(dts_file: str, soc: Optional[str], output: Optional[str]):
     """Generate a bash bring-up test script from a DTS file.
 
+    The script runs on the board, reads sysfs, and checks that the enabled
+    devices exist and have a driver and that the regulators are registered.
+
     \b
     Examples:
         socc generate tests board.dts
         socc generate tests board.dts -o rock5b_bringup.sh
     """
     from socc.codegen.bringup import generate_tests as _gen_tests
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     script = _gen_tests(model, dts_name=Path(dts_file).name)
     out_path = output or "bring_up.sh"
     Path(out_path).write_text(script, encoding="utf-8")
     click.echo(f"Bring-up test script written to: {out_path}")
-    click.echo(f"Run on target:  chmod +x {out_path} && sudo ./{out_path}")
+    click.echo(f"Run on target:  bash {Path(out_path).name}")
 
 
 # ── generate saleae ───────────────────────────────────────────────────────────
