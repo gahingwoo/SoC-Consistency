@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Generate socc/data/kernel_configs.yaml, used by ``socc audit kernel``.
 
-    python scripts/gen_kernel_db.py /path/to/linux
+    python scripts/gen_kernel_db.py [/path/to/linux]
 
-The tree must be at mainline_tree.MAINLINE_COMMIT and contain drivers/ and
-sound/soc/.  For each compatible that the mainline boards of the supported SoCs
+Without an argument the drivers of mainline_tree.MAINLINE_COMMIT are fetched; a given
+tree must be at that commit and contain drivers/ and sound/soc/.  For each compatible that the mainline boards of the supported SoCs
 use, the driver is the file with it in a match table (``.compatible = "..."``)
 or an ``*_DECLARE()`` macro, and the CONFIG symbol is the one that builds the
 file in its Makefile.
@@ -26,12 +26,13 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import yaml  # noqa: E402
 
 import gen_soc_data  # noqa: E402
-from mainline_tree import DTS_DIR, MAINLINE_COMMIT, ensure_tree, preprocess  # noqa: E402
+from mainline_tree import DTS_DIR, MAINLINE_COMMIT, ensure_tree, preprocess, tree_with  # noqa: E402
 from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
 from socc.rules.base import iter_compatibles  # noqa: E402
 
 OUTPUT = ROOT / "socc" / "data" / "kernel_configs.yaml"
+DRIVERS = tuple(f"/{top}/**/{name}" for top in ("drivers", "sound/soc") for name in ("*.c", "Makefile"))
 MATCH = re.compile(r'\.compatible\s*=\s*"([^"]+)"|\b(?!OF_EARLYCON)\w+_DECLARE\w*\s*\(\s*\w+\s*,\s*"([^"]+)"')
 RULE = re.compile(r"^\s*([\w-]+?)-(?:\$\((CONFIG_\w+)\)|y|m|objs)\s*[:+]?=\s*(.*)")
 
@@ -69,7 +70,7 @@ def symbols(directory: Path, target: str, depth: int = 0) -> Set[str]:
 
 
 def main() -> int:
-    linux = Path(sys.argv[1])
+    linux = Path(sys.argv[1]) if len(sys.argv) > 1 else tree_with(*DRIVERS)
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=linux, check=True,
                           stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
     if head != MAINLINE_COMMIT:

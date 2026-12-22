@@ -95,6 +95,19 @@ def ensure_tree() -> Path:
     return tree
 
 
+def tree_with(*paths: str) -> Path:
+    """Another checkout of the same commit with *paths* only."""
+    global SPARSE_PATHS
+    saved, override = SPARSE_PATHS, os.environ.pop("SOCC_LINUX_TREE", None)
+    SPARSE_PATHS = paths
+    try:
+        return ensure_tree()
+    finally:
+        SPARSE_PATHS = saved
+        if override is not None:
+            os.environ["SOCC_LINUX_TREE"] = override
+
+
 def board_files(tree: Path) -> List[Path]:
     """All RK3588 / RK3588S / RK3576 board files."""
     d = tree / DTS_DIR

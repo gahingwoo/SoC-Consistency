@@ -32,16 +32,6 @@ DTS_FILES = (
 )
 
 
-def bindings_tree() -> Path:
-    """A second sparse checkout; the one of the tests does not have the bindings."""
-    saved = mainline_tree.SPARSE_PATHS
-    mainline_tree.SPARSE_PATHS = (f"/{BINDINGS}/",)
-    try:
-        return mainline_tree.ensure_tree()
-    finally:
-        mainline_tree.SPARSE_PATHS = saved
-
-
 def used_compatibles(tree: Path) -> Set[str]:
     files = [f for d in DTS_DIRS for f in (tree / d).glob("*.dts*")]
     files += [f for pattern in DTS_FILES for f in tree.glob(pattern)]
@@ -78,7 +68,7 @@ def child_compatibles(schema: Any) -> Iterator[str]:
 
 def main() -> int:
     used = used_compatibles(mainline_tree.ensure_tree())
-    tree = bindings_tree()
+    tree = mainline_tree.tree_with(f"/{BINDINGS}/")
     titles: Dict[str, str] = {}
     top: Dict[str, Set[str]] = {}  # compatible string -> bindings of such a device
     child: Dict[str, Set[str]] = {}  # ... -> bindings that describe it as a child node
