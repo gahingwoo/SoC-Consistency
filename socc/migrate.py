@@ -3,16 +3,17 @@
 Usage:
     socc migrate --from rk3399_board.dts --to rk3588.dtsi [--soc rk3588]
 
-Reads an old board DTS, extracts the peripheral devices defined there
-(I2C sensors, SPI flash, regulators, etc.), and attempts to map each one
-onto the new target SoC DTS.
+Reads an old board DTS, extracts the enabled devices on its I2C and SPI buses,
+and looks for each one in the DTS of the new SoC.
 
 The output is a ``migration_report`` detailing:
 
-  - ✅ AUTO-MAPPED   : peripheral found on a compatible bus/address in new SoC
-  - ⚠  NEEDS REVIEW : peripheral exists in new DTS but bus/address differs
-  - ❌ UNMAPPABLE    : no suitable bus or pin available in the new SoC
-  - ℹ  INFO         : informational notes (driver rename, compatible update)
+  - ✅ AUTO-MAPPED   : the new tree has the device at the same bus and address
+  - ⚠  NEEDS REVIEW : the device has to be added, or is on another bus
+  - ❌ UNMAPPABLE    : the new tree has no controller for this kind of bus
+
+Only devices on I2C and SPI buses are looked at: the blocks inside the SoC come
+with the .dtsi of the new SoC.
 
 The tool also emits a partial DTS snippet for each migrated device so the
 engineer can copy it directly into the new board file.
@@ -21,9 +22,10 @@ engineer can copy it directly into the new board file.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import List, NamedTuple, Optional, Tuple
 
-from socc.model import SoC
+from socc import dt
+from socc.model import SoC, IRNode
 
 
 # ── Data structures ───────────────────────────────────────────────────────────
@@ -67,256 +69,120 @@ class MigrationReport:
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _get_compat(node) -> str:
-    c = node.properties.get("compatible", "")
-    if isinstance(c, (list, tuple)):
-        return ", ".join(str(x) for x in c)
-    return str(c)
+class _Device(NamedTuple):
+    node: IRNode
+    bus: str              # "i2c" or "spi"
+    label: str            # "I2C-7" by alias, else the name of the controller
+    address: Optional[int]
+    compatibles: List[str]
 
 
-def _is_enabled(node) -> bool:
-    return node.properties.get("status", "okay") in ("okay", "ok", "")
+def _bus_label(model: SoC, controller: IRNode, bus: str) -> str:
+    index = dt.alias_index(model, controller, bus)
+    if index is not None:
+        return f"{bus.upper()}-{index}"
+    return (dt.labels_of(model, controller) or [controller.name])[0]
 
 
-def _get_reg_addr(node) -> Optional[int]:
-    reg = node.properties.get("reg")
-    if isinstance(reg, (int, float)):
-        return int(reg)
-    if isinstance(reg, (list, tuple)) and reg:
-        try:
-            return int(reg[0])
-        except (TypeError, ValueError):
-            pass
-    return None
+def _bus_devices(model: SoC, enabled: bool = True) -> List[_Device]:
+    found = []
+    for node in model.nodes.values():
+        bus = dt.bus_of(node)
+        if (bus in ("i2c", "spi") and node.parent is not None and dt.compatibles(node)
+                and (model.is_enabled(node) or not enabled)):
+            found.append(_Device(node, bus, _bus_label(model, node.parent, bus),
+                                 dt.bus_address(node), dt.compatibles(node)))
+    return found
 
 
-def _parent_bus_label(node) -> str:
-    """Walk up parent chain and return 'I2C-N' / 'SPI-N' / 'unknown'."""
-    import re
-    current = node.parent
-    depth = 0
-    while current is not None and depth < 5:
-        n = current.name.lower()
-        if "i2c" in n:
-            m = re.search(r"(\d+)", current.name)
-            return f"I2C-{m.group(1) if m else '?'}"
-        if "spi" in n:
-            m = re.search(r"(\d+)", current.name)
-            return f"SPI-{m.group(1) if m else '?'}"
-        current = current.parent
-        depth += 1
-    return "unknown"
+def _controllers(model: SoC, bus: str) -> List[Tuple[str, set]]:
+    """(label, used addresses) of each I2C / SPI controller, disabled ones too."""
+    return [
+        (_bus_label(model, node, bus),
+         {dt.bus_address(c) for c in node.children if model.is_enabled(c)})
+        for node in model.nodes.values()
+        if node.name.split("@")[0] == bus and dt.regions(node) and dt.compatibles(node)
+    ]
 
 
-def _compatible_changed(old_compat: str) -> Optional[str]:
-    """Return a suggested updated compatible string if the old one is deprecated."""
-    RENAMES = {
-        "rockchip,rk3399-i2c": "rockchip,rk3588-i2c",
-        "rockchip,rk3399-spi": "rockchip,rk3588-spi",
-        "rockchip,rk3399-uart": "rockchip,rk3588-uart",
-        "rockchip,rk3399-gmac": "rockchip,rk3588-gmac",
-        "rockchip,rk3399-pcie": "rockchip,rk3588-pcie3x4",
-        "rockchip,rk3399-usb3": "rockchip,rk3588-dwc3",
-        "rockchip,rk3399-saradc": "rockchip,rk3588-saradc",
-        "rockchip,rk808": "rockchip,rk817",   # common PMIC upgrade
-    }
-    for old, new in RENAMES.items():
-        if old in old_compat.lower():
-            return new
-    return None
-
-
-def _build_dts_snippet(dev_name: str, addr: Optional[int], props: Dict[str, Any], new_bus_path: str) -> str:
-    """Generate a minimal DTS snippet for the device under its new bus."""
-    addr_str = f"@{addr:x}" if addr is not None else ""
-    lines = [f"\t/* Auto-migrated: {dev_name} */"]
-    lines.append(f"\t{dev_name.split('@')[0]}{addr_str} {{")
-
-    for key in ("compatible", "reg", "status", "#address-cells", "#size-cells"):
-        val = props.get(key)
-        if val is None:
-            continue
-        if isinstance(val, (list, tuple)):
-            val_str = ", ".join(f"<{v}>" if isinstance(v, int) else f'"{v}"' for v in val)
-        elif isinstance(val, int):
-            val_str = f"<{val}>"
-        else:
-            val_str = f'"{val}"'
-        lines.append(f"\t\t{key} = {val_str};")
-
-    lines.append("\t};")
+def _build_dts_snippet(device: _Device) -> str:
+    """DTS text for the part of the node that does not depend on the board."""
+    lines = [f"{device.node.name} {{",
+             "\tcompatible = " + ", ".join(f'"{c}"' for c in device.compatibles) + ";"]
+    if device.address is not None:
+        lines.append(f"\treg = <0x{device.address:x}>;")
+    for prop, value in device.node.properties.items():
+        cells = dt.flatten(value)
+        if prop.startswith("spi-") or prop in ("wakeup-source", "system-power-controller"):
+            if value is True:
+                lines.append(f"\t{prop};")
+            elif cells and all(type(c) is int for c in cells):
+                lines.append(f"\t{prop} = <{' '.join(map(str, cells))}>;")
+    board = sorted(p for p in device.node.properties
+                   if p.endswith(("-supply", "-gpios", "-gpio")) or p in (
+                       "interrupts", "interrupt-parent", "interrupts-extended", "clocks"))
+    if board:
+        lines.append(f"\t/* set for the new board: {', '.join(board)} */")
+    lines.append("};")
     return "\n".join(lines)
-
-
-# ── Bus discovery in the new SoC ──────────────────────────────────────────────
-
-
-def _find_i2c_buses(model: SoC) -> Dict[str, str]:
-    """Return {dev_name: bus_label} for all enabled I2C controllers."""
-    import re
-    buses = {}
-    for name, node in model.devices.items():
-        c = _get_compat(node).lower()
-        n = name.lower()
-        if ("i2c" in c or "i2c" in n) and _is_enabled(node):
-            m = re.search(r"(\d+)", name)
-            label = f"I2C-{m.group(1) if m else '?'}"
-            buses[name] = label
-    return buses
-
-
-def _find_spi_buses(model: SoC) -> Dict[str, str]:
-    """Return {dev_name: bus_label} for all enabled SPI controllers."""
-    import re
-    buses = {}
-    for name, node in model.devices.items():
-        c = _get_compat(node).lower()
-        n = name.lower()
-        if ("spi" in c or "spi" in n) and _is_enabled(node) and "gpio" not in n:
-            m = re.search(r"(\d+)", name)
-            label = f"SPI-{m.group(1) if m else '?'}"
-            buses[name] = label
-    return buses
-
-
-def _new_i2c_bus_for_addr(new_model: SoC, addr: int) -> Optional[str]:
-    """Find an I2C bus in *new_model* that has no device at *addr* yet."""
-    buses = _find_i2c_buses(new_model)
-    occupied: Dict[str, set] = {b: set() for b in buses}
-
-    for name, node in new_model.devices.items():
-        bus_label = _parent_bus_label(node)
-        a = _get_reg_addr(node)
-        if a is not None:
-            for bus_name, label in buses.items():
-                if label == bus_label:
-                    occupied[bus_name].add(a)
-
-    # First bus with a free slot
-    for bus_name, label in buses.items():
-        if addr not in occupied.get(bus_name, set()):
-            return label
-    # All buses have addr occupied — return first bus with a warning
-    if buses:
-        return list(buses.values())[0]
-    return None
 
 
 # ── Core migration logic ──────────────────────────────────────────────────────
 
 
-def migrate_dts(old_model: SoC, new_model: SoC, old_dts: str = "", new_base: str = "") -> MigrationReport:
-    """Compare *old_model* against *new_model* and produce migration guidance."""
+def migrate_dts(old_model: SoC, new_model: Optional[SoC], old_dts: str = "",
+                new_base: str = "") -> MigrationReport:
+    """Compare *old_model* against *new_model* and produce migration guidance.
+
+    Without *new_model* nothing is known about the buses of the target, so
+    every device needs review.
+    """
     report = MigrationReport(old_dts=old_dts, new_base=new_base)
+    present = _bus_devices(new_model, enabled=False) if new_model is not None else []
 
-    new_i2c_buses = _find_i2c_buses(new_model)
-    new_spi_buses = _find_spi_buses(new_model)
-
-    for dev_name, old_node in old_model.devices.items():
-        if not _is_enabled(old_node):
-            continue
-
-        compat   = _get_compat(old_node)
-        addr     = _get_reg_addr(old_node)
-        old_bus  = _parent_bus_label(old_node)
-
-        # Skip bus controllers themselves — only migrate leaf devices
-        compat_lower = compat.lower()
-        if any(k in compat_lower for k in ("simple-bus", "syscon", "pinctrl", "clock-controller", "interrupt-controller")):
-            continue
-
-        # Check: does the new SoC have the same device at the same address?
-        same_in_new = None
-        for new_name, new_node in new_model.devices.items():
-            new_addr = _get_reg_addr(new_node)
-            new_compat = _get_compat(new_node).lower()
-            compat_overlap = any(
-                old_c.strip().lower() in new_compat
-                for old_c in compat.split(",")
-            )
-            if compat_overlap and new_addr == addr:
-                same_in_new = (new_name, new_node)
-                break
-
-        updated_compat = _compatible_changed(compat)
-        snippet = _build_dts_snippet(dev_name, addr, old_node.properties, "")
-
-        if same_in_new:
-            new_name, new_node = same_in_new
-            new_bus = _parent_bus_label(new_node)
-            status = "AUTO_MAPPED" if new_bus == old_bus else "NEEDS_REVIEW"
-            report.entries.append(MigrationEntry(
-                status=status,
-                severity="ok" if status == "AUTO_MAPPED" else "warning",
-                dev_name=dev_name,
-                compatible=compat,
-                old_bus=old_bus,
-                old_address=addr,
-                new_bus=new_bus,
-                new_address=_get_reg_addr(new_node),
-                message=(
-                    f"{dev_name!r} ({compat}) found in new SoC DTS as {new_name!r}."
-                    + (f" Bus changed from {old_bus} to {new_bus}." if new_bus != old_bus else "")
-                ),
-                suggestion=(
-                    (f"Update compatible to {updated_compat!r}. " if updated_compat else "")
-                    + ("No structural changes needed." if status == "AUTO_MAPPED" else
-                       f"Update pinctrl and bus reference from {old_bus} to {new_bus}.")
-                ),
-                dts_snippet=snippet,
-            ))
+    for device in _bus_devices(old_model):
+        same = [d for d in present if set(d.compatibles) & set(device.compatibles)]
+        match = next((d for d in same if (d.label, d.address) == (device.label, device.address)),
+                     same[0] if same else None)
+        what = f"{device.node.name} ({', '.join(device.compatibles)}) on {device.label}"
+        new_bus = match.label if match else ""
+        if new_model is None:
+            status = "NEEDS_REVIEW"
+            message = f"{what}: pass the tree of the new SoC with --to to look for a bus."
+            suggestion = "Add the node to the bus that the new schematic uses."
+        elif match and (match.label, match.address) == (device.label, device.address):
+            status = "AUTO_MAPPED"
+            message = f"{what}: the new tree has it at the same place."
+            suggestion = "Compare supplies, GPIOs and interrupts with the new schematic."
+        elif match:
+            status = "NEEDS_REVIEW"
+            message = f"{what}: the new tree has it as {match.node.path} on {match.label}."
+            suggestion = "Check which bus and address the new schematic uses."
         else:
-            # Try to find a suitable bus
-            bus_by_type = "unknown"
-            if old_bus.startswith("I2C") and new_i2c_buses:
-                bus_by_type = _new_i2c_bus_for_addr(new_model, addr or 0) or "I2C-?"
+            buses = _controllers(new_model, device.bus)
+            free = [label for label, used in buses if device.address not in used]
+            if buses:
                 status = "NEEDS_REVIEW"
-            elif old_bus.startswith("SPI") and new_spi_buses:
-                bus_by_type = list(new_spi_buses.values())[0]
-                status = "NEEDS_REVIEW"
+                message = f"{what}: not in the new tree."
+                suggestion = (f"Add the node to the bus that the new schematic uses. 0x{device.address or 0:x} "
+                              f"is free on: {', '.join(free) or 'none'}.")
             else:
                 status = "UNMAPPABLE"
-
-            report.entries.append(MigrationEntry(
-                status=status,
-                severity="warning" if status == "NEEDS_REVIEW" else "error",
-                dev_name=dev_name,
-                compatible=compat,
-                old_bus=old_bus,
-                old_address=addr,
-                new_bus=bus_by_type,
-                new_address=addr,
-                message=(
-                    f"{dev_name!r} ({compat}) from {old_bus} "
-                    + ("not directly found in new SoC DTS." if status == "NEEDS_REVIEW"
-                       else "cannot be automatically mapped to the new SoC.")
-                ),
-                suggestion=(
-                    (f"Add to {bus_by_type} in the new board DTS. " if bus_by_type != "unknown" else "")
-                    + (f"Update compatible to {updated_compat!r}. " if updated_compat else "")
-                    + ("Verify pin availability and I2C/SPI bus assignment." if status == "NEEDS_REVIEW"
-                       else "Check if this peripheral is supported on the new SoC; "
-                            "consider a hardware redesign or replacement component.")
-                ),
-                dts_snippet=snippet,
-            ))
-
-        # Emit INFO note for compatible rename even for auto-mapped devices
-        if updated_compat:
-            report.entries.append(MigrationEntry(
-                status="INFO",
-                severity="info",
-                dev_name=dev_name,
-                compatible=compat,
-                old_bus=old_bus,
-                old_address=addr,
-                new_bus="",
-                new_address=None,
-                message=f"Compatible string should be updated: {compat!r} → {updated_compat!r}",
-                suggestion=f"Replace {compat!r} with {updated_compat!r} in the new board DTS.",
-                dts_snippet="",
-            ))
-
+                message = f"{what}: the new tree has no {device.bus.upper()} controller."
+                suggestion = "Check that --to is a tree with the .dtsi of the new SoC included."
+        report.entries.append(MigrationEntry(
+            status=status,
+            severity={"AUTO_MAPPED": "ok", "NEEDS_REVIEW": "warning"}.get(status, "error"),
+            dev_name=device.node.name,
+            compatible=", ".join(device.compatibles),
+            old_bus=device.label,
+            old_address=device.address,
+            new_bus=new_bus,
+            new_address=match.address if match else None,
+            message=message,
+            suggestion=suggestion,
+            dts_snippet=_build_dts_snippet(device),
+        ))
     return report
 
 
@@ -329,7 +195,7 @@ def render_migration_report(report: MigrationReport, use_color: bool = True) -> 
     hdr = (
         f"Migration Report  ·  "
         f"From: {Path(report.old_dts).name}  ·  "
-        f"To: {Path(report.new_base).name}"
+        f"To: {Path(report.new_base).name or '(no target tree)'}"
     )
     lines.append(click.style(hdr, fg="cyan", bold=True) if use_color else hdr)
     lines.append("")
@@ -364,6 +230,8 @@ def render_migration_report(report: MigrationReport, use_color: bool = True) -> 
     auto   = len(report.auto_mapped)
     review = len(report.needs_review)
     unmap  = len(report.unmappable)
+    if not report.entries:
+        lines.append("No enabled device on an I2C or SPI bus found in the source tree.")
     summary = f"Summary: {auto} auto-mapped · {review} need review · {unmap} unmappable"
     color = "green" if not unmap and not review else ("red" if unmap else "yellow")
     lines.append(click.style(summary, fg=color, bold=True) if use_color else summary)

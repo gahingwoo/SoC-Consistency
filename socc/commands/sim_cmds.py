@@ -265,27 +265,20 @@ def sim_migrate(from_dts: str, to_dts: Optional[str], soc: Optional[str],
                 output: Optional[str], color: Optional[bool]):
     """Assist in migrating a board DTS to a new target SoC.
 
+    Looks for the enabled I2C and SPI devices of the old board in a tree of the
+    new SoC and prints a node for each one. Exits with 1 if the new tree has no
+    controller for a device.
+
     \b
     Examples:
-        socc sim migrate --from rk3399_board.dts --to rk3588.dtsi
+        socc sim migrate --from rk3399_board.dts --to rk3588_board.dts
         socc sim migrate --from old_board.dts --soc rk3588
     """
     from socc.migrate import migrate_dts, render_migration_report
-    old_soc_name = auto_detect_soc(Path(from_dts).name)
-    new_soc_name = soc or (auto_detect_soc(Path(to_dts).name) if to_dts else "unknown")
-    try:
-        old_model = parse_dts_file(from_dts, old_soc_name)
-    except Exception as exc:
-        click.echo(f"Error parsing source DTS: {exc}", err=True)
-        raise SystemExit(1)
-    if to_dts:
-        try:
-            new_model = parse_dts_file(to_dts, new_soc_name)
-        except Exception as exc:
-            click.echo(f"Error parsing target DTS: {exc}", err=True)
-            raise SystemExit(1)
-    else:
-        new_model = build_sample_model(new_soc_name)
+    if not to_dts and not soc:
+        raise click.UsageError("Give the tree of the new SoC with --to, or at least its name with --soc.")
+    old_model = load_model(from_dts)
+    new_model = load_model(to_dts, soc) if to_dts else None
     report = migrate_dts(old_model, new_model, old_dts=from_dts, new_base=to_dts or "")
     text = render_migration_report(report, use_color=color)
     if output:
