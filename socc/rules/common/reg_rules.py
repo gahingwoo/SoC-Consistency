@@ -168,7 +168,8 @@ class RegNameMismatchRule(BaseRule):
                 continue
             last = unit.split(",")[-1]
             wanted = int(last, 16)
-            decimal = node.name.startswith("power-domain@") or node.parent.name.startswith("mdio")
+            decimal = (node.name.startswith("power-domain@") or node.parent.name.startswith("mdio")
+                       or _numbers_its_children(node.parent))
             if decimal and last.isdigit() and any(start == int(last) for start, _ in regions):
                 # `power-domain@RK3588_PD_GPU` in rk3588-base.dtsi expands to a
                 # decimal unit address; MDIO addresses are decimal by habit
@@ -198,6 +199,16 @@ class RegNameMismatchRule(BaseRule):
                 affected_nodes=[node.name],
             ))
         return violations
+
+
+def _numbers_its_children(node) -> bool:
+    """Bindings that number their children in decimal.
+
+    kodiak.dtsi, compute-cb@11 with ``reg = <11>`` below "qcom,fastrpc", and
+    sdm845-db845c.dts, dai@22 with ``reg = <QUATERNARY_MI2S_RX>`` (22) below
+    "qcom,q6afe-dais".
+    """
+    return any(c in ("qcom,fastrpc", "qcom,q6afe-dais") for c in iter_compatibles(node))
 
 
 def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
