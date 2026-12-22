@@ -13,7 +13,7 @@ import click
 from socc import __version__
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
-    detect_soc_from_model,
+    detect_soc,
     severity_tag, echo, load_config, filter_by_severity, SAMPLE_CONFIG,
     build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
     input_options, load_board,
@@ -320,8 +320,8 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     model = _parse(True)
                     preprocessed = True
 
-                if soc_name == "unknown":
-                    soc_name = model.name = detect_soc_from_model(model)
+                if resolved_soc == "auto":
+                    soc_name = model.name = detect_soc(model, Path(dts_file).name)
                 echo(f"Loaded device tree (SoC: {soc_name})", color=use_color)
                 from socc.api import TESTED_SOCS
                 if soc_name not in TESTED_SOCS:
@@ -1248,13 +1248,14 @@ def decompile(dtb_file: str, soc: Optional[str], output: Optional[str],
         _decompile_emit(raw_dts, output)
         return
 
-    soc_name = soc if soc and soc != "auto" else auto_detect_soc(p.name)
-    if soc_name == "unknown":
+    if soc and soc != "auto":
+        soc_name = soc
+    else:
         from socc.parser import dts_to_soc, parse_dts
         try:
-            soc_name = detect_soc_from_model(dts_to_soc(parse_dts(raw_dts)))
+            soc_name = detect_soc(dts_to_soc(parse_dts(raw_dts)), p.name)
         except SyntaxError:
-            pass  # still worth printing
+            soc_name = auto_detect_soc(p.name)  # still worth printing
     addr_db = _peripheral_addresses(soc_name)
     if not addr_db:
         click.echo(f"Warning: no peripheral address data for SoC {soc_name!r}; "

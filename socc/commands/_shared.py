@@ -33,7 +33,7 @@ ALL_SOC_CHOICES = ROCKCHIP_SOCS + ALLWINNER_SOCS + AMLOGIC_SOCS + QUALCOMM_SOCS 
 # Convenience re-exports used in command modules
 __all__ = [
     "ROCKCHIP_SOCS", "ALLWINNER_SOCS", "AMLOGIC_SOCS", "QUALCOMM_SOCS", "NXP_SOCS",
-    "ALL_SOC_CHOICES", "FuzzySoCType", "build_registry", "auto_detect_soc", "detect_soc_from_model",
+    "ALL_SOC_CHOICES", "FuzzySoCType", "build_registry", "auto_detect_soc", "detect_soc", "detect_soc_from_model",
     "severity_tag", "echo", "load_config", "filter_by_severity", "SAMPLE_CONFIG",
     "build_sample_model", "parse_dts_file", "parse_dts_cached",
     "input_options", "load_board",
@@ -273,6 +273,29 @@ def detect_soc_from_model(model) -> str:
     return "unknown"
 
 
+# Vendor of the root compatible -> how the names of its SoCs start in socc
+_SOC_PREFIXES = {
+    "rockchip": ("rk", "px30"), "allwinner": ("sun",), "amlogic": ("meson", "amlogic"),
+    "fsl": ("imx",), "qcom": ("qc", "sc", "sdm", "sm", "msm"),
+}
+
+
+def detect_soc(model, filename: str) -> str:
+    """The SoC by the root ``compatible``; the file name is only a second choice.
+
+    A file may have any name (a ROCK 5B in nas-h6-v2.dts is no Allwinner H6), so
+    the SoC must be one of the vendor that the root compatible names.
+    """
+    by_name = auto_detect_soc(filename)
+    for soc in (detect_soc_from_model(model), by_name):
+        if any(model.is_built_on(vendor) and soc.startswith(prefixes)
+               for vendor, prefixes in _SOC_PREFIXES.items()):
+            return soc
+    # an overlay or a fragment often names no SoC
+    root = model.nodes.get("/")
+    return "unknown" if root is not None and "compatible" in root.properties else by_name
+
+
 def severity_tag(severity: str, color: Optional[bool]) -> str:
     """Return a colored severity tag for terminal output."""
     tags = {
@@ -327,16 +350,15 @@ def load_board(dts_file: str, soc: Optional[str] = None,
                raw_source_hint: Optional[str] = None):
     """Parse a .dts or .dtb for a command; exit 1 with a message if that fails.
 
-    Without *soc* the SoC is taken from the file name, else from the root
-    ``compatible``.  *raw_source_hint* replaces the message about source that
+    Without *soc* it is detected, see :func:`detect_soc`.  *raw_source_hint* replaces the message about source that
     still needs cpp, which names ``--preprocess``.
     """
     from socc.preprocess import UnpreprocessedDTSError, is_dtb
-    soc_name = soc if soc and soc != "auto" else auto_detect_soc(Path(dts_file).name)
+    given = soc if soc and soc != "auto" else None
     binary = is_dtb(dts_file) or dts_file.lower().endswith(".dtb")
     try:
         model = parse_dts_file(
-            dts_file, soc_name, include_dirs=list(include_paths),
+            dts_file, given or "unknown", include_dirs=list(include_paths),
             preprocess=do_preprocess or binary)
     except Exception as exc:
         message = f"failed to parse {dts_file}: {exc}"
@@ -344,8 +366,8 @@ def load_board(dts_file: str, soc: Optional[str] = None,
             message = raw_source_hint
         click.echo(f"Error: {message}", err=True)
         raise SystemExit(1)
-    if soc_name == "unknown":
-        model.name = detect_soc_from_model(model)
+    if given is None:
+        model.name = detect_soc(model, Path(dts_file).name)
     return model
 
 

@@ -340,3 +340,13 @@ def test_check_says_when_the_soc_is_not_covered(tmp_path, compatible, words):
     result = subprocess.run([sys.executable, "-m", "socc", "check", str(dts), "--format", "json"],
                             capture_output=True, universal_newlines=True, cwd=str(ROOT))
     assert words in result.stderr and "violations" in json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("command", [["check", "--format", "json"], ["analyze", "bounds"]])
+def test_the_soc_comes_from_the_compatible_not_from_the_file_name(tmp_path, command):
+    dts = tmp_path / "nas-h6-v2.dts"
+    dts.write_text('/dts-v1/; / { compatible = "radxa,rock-5b", "rockchip,rk3588"; '
+                   'g: gpio@fd8a0000 { compatible = "rockchip,gpio-bank"; gpio-controller; #gpio-cells = <2>; };'
+                   ' led { gpios = <&g 40 0>; }; };')
+    result = CliRunner().invoke(cli, [*command, str(dts)])
+    assert "BND-001" in result.output and "AW-" not in result.output

@@ -13,7 +13,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from socc import __version__
-from socc.commands._shared import auto_detect_soc, build_registry, detect_soc_from_model
+from socc.commands._shared import build_registry, detect_soc
 from socc.cpp import IncludeFunc, Preprocessor, PreprocessError, Result
 from socc.engine import Checker
 from socc.fdt import FdtError, dtb_to_dts
@@ -29,12 +29,6 @@ from socc.suppress import SuppressFilter
 TESTED_SOCS = frozenset(_DATA_FILE) | {
     "px30", "rk3308", "rk3326", "rk3328", "rk3368", "rk3399", "rk3528", "rk3562", "rk3566",
     "rk3568", "rk3576", "rk3588"}
-# Vendor of the root compatible -> how the names of its SoCs start in socc
-_VENDORS = {
-    "rockchip": ("rk", "px30"), "allwinner": ("sun",), "amlogic": ("meson", "amlogic"),
-    "fsl": ("imx",), "qcom": ("qc", "sc", "sdm", "sm", "msm"),
-}
-
 _DTB_MAGIC = b"\xd0\x0d\xfe\xed"
 _LINE_NUMBER = re.compile(r"\bline (\d+)")
 # The parser speaks to users of the command line here
@@ -76,7 +70,7 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
         raise SourceError(f"{filename}: there is no device tree in this file")
 
     if soc == "auto":
-        soc = _detect(model, filename)
+        soc = detect_soc(model, filename)
     model.name = soc
 
     registry = _registry()
@@ -106,20 +100,6 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
                     for s in ("error", "warning", "info")},
         "findings": findings,
     }
-
-
-def _detect(model: SoC, filename: str) -> str:
-    """The SoC by the root compatible; the file name is only a second choice.
-
-    A name can mislead (k3-am642-tqma64xxl.dts is no Allwinner A64), so the SoC
-    must also be one of the vendor that the root compatible names.
-    """
-    for soc in (detect_soc_from_model(model), auto_detect_soc(filename)):
-        if any(model.is_built_on(vendor) and soc.startswith(names)
-               for vendor, names in _VENDORS.items()):
-            return soc
-    # an overlay often names no SoC
-    return "unknown" if iter_compatibles(model.nodes["/"]) else auto_detect_soc(filename)
 
 
 def _read(data: bytes, filename: str, include: Optional[IncludeFunc]) -> Tuple[str, Result]:

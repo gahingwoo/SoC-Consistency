@@ -8,7 +8,7 @@
 
 **socc** is a static-analysis and behavioural-simulation tool that catches
 hardware-level bugs in Linux Device Tree Source (DTS) files — the kind that
-pass `dtc` and `dt-schema` validation but still break your board at runtime.
+pass `dtc` and `dt-schema` validation but still destroy your board at runtime.
 
 If you have ever spent a week chasing a suspend-resume panic caused by a
 wrong power-supply phandle, or a silent DMA hang caused by a copy-pasted
