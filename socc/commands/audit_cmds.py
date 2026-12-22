@@ -141,15 +141,16 @@ def audit_kernel(dts_file: str, config: str, compat_db: Optional[str],
                  color: bool, output: Optional[str]):
     """Cross-check DTS-enabled devices against a Linux kernel .config.
 
-    Finds devices that are powered on in the DTS but whose kernel driver is
-    NOT compiled in.
+    Finds devices that are enabled in the DTS but whose kernel driver is not
+    built. The drivers are those of the mainline version named in
+    socc/data/kernel_configs.yaml. Exits with 1 if a driver is missing.
 
     \b
     Example:
       socc audit kernel board.dts --config /path/to/linux/.config
     """
     from socc.kernel_audit import run_kernel_audit, render_kernel_audit
-    soc_model = parse_dts_file(dts_file)
+    soc_model = load_model(dts_file)
     report = run_kernel_audit(soc_model, config_path=config, dts_path=dts_file,
                               extra_db_path=compat_db)
     text = render_kernel_audit(report, use_color=color and output is None)

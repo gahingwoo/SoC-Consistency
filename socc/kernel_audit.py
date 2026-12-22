@@ -6,7 +6,8 @@ DTS nodes that have status="okay".  Any device whose `compatible` string
 maps to a kernel driver that is NOT compiled in (or NOT a module) is
 flagged — the hardware is powered on but the kernel can never talk to it.
 
-Built-in compatible → CONFIG mapping database covers ~80 common drivers.
+The compatible → CONFIG mapping covers the compatibles of the mainline boards
+of all supported SoCs and is generated from the kernel sources.
 Users can extend it by passing --compat-db my_mappings.yaml.
 
 CLI entry:
@@ -21,105 +22,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
+from socc import dt
 from socc.model import SoC
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Built-in compatible → CONFIG mapping
+# compatible → CONFIG mapping
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Format: "compatible-string": ("CONFIG_XXX", "human description")
-_COMPAT_DB: Dict[str, Tuple[str, str]] = {
-    # I2C
-    "snps,dw-apb-i2c":                   ("CONFIG_I2C_DESIGNWARE_PLATFORM", "Synopsys DesignWare APB I2C"),
-    "rockchip,rk3399-i2c":               ("CONFIG_I2C_DESIGNWARE_PLATFORM", "Rockchip RK3399 I2C"),
-
-    # SPI
-    "rockchip,rk3588-spi":               ("CONFIG_SPI_ROCKCHIP", "Rockchip SPI controller"),
-    "arm,pl022":                          ("CONFIG_SPI_PL022", "ARM PL022 SSP"),
-    "snps,dw-apb-ssp":                   ("CONFIG_SPI_DW", "Synopsys DesignWare SPI"),
-
-    # UART / Serial
-    "snps,dw-apb-uart":                  ("CONFIG_SERIAL_8250_DW", "Synopsys DesignWare UART"),
-    "arm,pl011":                          ("CONFIG_SERIAL_AMBA_PL011", "ARM PrimeCell UART PL011"),
-    "ns16550":                            ("CONFIG_SERIAL_8250", "National Semiconductor 16550A UART"),
-
-    # GPIO
-    "rockchip,gpio-bank":                ("CONFIG_PINCTRL_ROCKCHIP", "Rockchip GPIO/pinctrl"),
-    "gpio-keys":                         ("CONFIG_KEYBOARD_GPIO", "GPIO-connected keyboard/buttons"),
-
-    # Ethernet
-    "rockchip,rk3588-gmac":             ("CONFIG_ROCKCHIP_GMAC", "Rockchip GMAC Ethernet"),
-    "snps,dwmac-5.20":                   ("CONFIG_STMMAC_ETH", "Synopsys STMMAC Ethernet"),
-    "realtek,rtl8111":                   ("CONFIG_R8169", "Realtek RTL8111 NIC"),
-
-    # PCIe
-    "rockchip,rk3588-pcie3":            ("CONFIG_PCIE_ROCKCHIP_DW_HOST", "Rockchip RK3588 PCIe3"),
-    "snps,dw-pcie":                      ("CONFIG_PCIE_DW", "Synopsys DesignWare PCIe"),
-
-    # USB
-    "rockchip,rk3588-dwc3":             ("CONFIG_USB_DWC3", "Synopsys DWC3 USB"),
-    "snps,dwc3":                         ("CONFIG_USB_DWC3", "Synopsys DWC3 USB3.0"),
-    "generic-ohci":                      ("CONFIG_USB_OHCI_HCD", "Generic OHCI USB host"),
-    "generic-ehci":                      ("CONFIG_USB_EHCI_HCD", "Generic EHCI USB host"),
-
-    # MMC / Storage
-    "rockchip,rk3588-dw-mshc":         ("CONFIG_MMC_DW_ROCKCHIP", "Rockchip SD/MMC host"),
-    "arasan,sdhci-8.9a":                 ("CONFIG_MMC_SDHCI_ARASAN", "Arasan SDHCI"),
-    "mmc-spi-slot":                      ("CONFIG_MMC_SPI", "MMC over SPI"),
-
-    # Display / GPU
-    "rockchip,rk3588-vop":              ("CONFIG_DRM_ROCKCHIP", "Rockchip VOP display"),
-    "rockchip,rk3588-mali":             ("CONFIG_DRM_PANFROST", "Mali Valhall GPU (Panfrost)"),
-    "arm,mali-valhall":                 ("CONFIG_DRM_PANFROST", "Mali Valhall GPU"),
-    "rockchip,rk3399-mali":             ("CONFIG_DRM_PANFROST", "Mali T860/G72 GPU"),
-    "panel-simple":                     ("CONFIG_DRM_PANEL_SIMPLE", "Simple DRM panel"),
-
-    # Interrupt controller
-    "arm,gic-v3":                        ("CONFIG_ARM_GIC_V3", "ARM GICv3 interrupt controller"),
-    "arm,gic-v2":                        ("CONFIG_ARM_GIC", "ARM GICv2 interrupt controller"),
-    "arm,cortex-a76":                    ("CONFIG_ARM64", "ARM Cortex-A76 CPU"),
-
-    # Clock
-    "rockchip,rk3588-cru":              ("CONFIG_CLK_RK3588", "Rockchip RK3588 clock driver"),
-    "rockchip,rk3588s-cru":             ("CONFIG_CLK_RK3588", "Rockchip RK3588S clock driver"),
-
-    # PMIC / Regulators
-    "rockchip,rk806":                    ("CONFIG_MFD_RK8XX", "Rockchip RK806 PMIC"),
-    "rockchip,rk817":                    ("CONFIG_MFD_RK8XX", "Rockchip RK817 PMIC"),
-    "rockchip,rk818":                    ("CONFIG_MFD_RK8XX", "Rockchip RK818 PMIC"),
-    "ti,tps65132":                       ("CONFIG_REGULATOR_TPS65132", "TI TPS65132 regulator"),
-
-    # Thermal
-    "rockchip,thermal":                  ("CONFIG_ROCKCHIP_THERMAL", "Rockchip thermal sensor"),
-    "arm,scmi-thermal":                  ("CONFIG_ARM_SCMI_THERMAL_DRIVER", "SCMI thermal"),
-
-    # Watchdog
-    "snps,dw-wdt":                       ("CONFIG_DW_WATCHDOG", "Synopsys DesignWare WDT"),
-    "arm,sbsa-gwdt":                     ("CONFIG_ARM_SBSA_WATCHDOG", "SBSA generic watchdog"),
-
-    # RTC
-    "rockchip,rk817-rtc":               ("CONFIG_RTC_DRV_RK808", "Rockchip RK817 RTC"),
-    "haoyu,hym8563":                     ("CONFIG_RTC_DRV_HYM8563", "HYM8563 RTC"),
-    "nxp,pcf85263":                      ("CONFIG_RTC_DRV_PCF85363", "NXP PCF85263 RTC"),
-
-    # NPU / ML
-    "rockchip,rk3588-rknn":             ("CONFIG_ROCKCHIP_RKNPU", "Rockchip RKNN NPU"),
-
-    # CAN bus
-    "bosch,m_can":                       ("CONFIG_CAN_M_CAN", "Bosch M_CAN CAN controller"),
-    "nxp,flexcan":                       ("CONFIG_CAN_FLEXCAN", "NXP FlexCAN"),
-    "microchip,mcp2515":                 ("CONFIG_CAN_MCP251X", "Microchip MCP2515 CAN"),
-
-    # NXP i.MX
-    "fsl,imx8mp-i2c":                   ("CONFIG_I2C_IMX", "NXP i.MX I2C"),
-    "fsl,imx8mp-uart":                   ("CONFIG_SERIAL_IMX", "NXP i.MX UART"),
-    "fsl,imx8mp-usdhc":                  ("CONFIG_MMC_SDHCI_ESDHC_IMX", "NXP i.MX uSDHC"),
-
-    # Qualcomm
-    "qcom,geni-i2c":                     ("CONFIG_I2C_QCOM_GENI", "Qualcomm GENI I2C"),
-    "qcom,msm-serial":                   ("CONFIG_SERIAL_MSM", "Qualcomm MSM UART"),
-}
+def _compat_db() -> Dict[str, List[str]]:
+    """compatible → CONFIG symbols, generated by scripts/gen_kernel_db.py."""
+    import yaml
+    path = Path(__file__).resolve().parent / "data" / "kernel_configs.yaml"
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -198,81 +113,78 @@ def audit_kernel_config(
     Cross-reference DTS nodes against kernel .config.
     Returns a list of KernelAuditResult for every mismatch found.
     """
-    db = dict(_COMPAT_DB)
-    if extra_db:
-        db.update(extra_db)
+    return _audit(soc, kconfig, extra_db)[0]
+
+
+def _audit(
+    soc: SoC,
+    kconfig: Dict[str, str],
+    extra_db: Optional[Dict[str, Tuple[str, str]]] = None,
+) -> Tuple[List[KernelAuditResult], int, List[str]]:
+    """Return (results, number of checked nodes, compatibles without an entry)."""
+    db = _compat_db()
+    for compat, (symbol, _) in (extra_db or {}).items():
+        db[compat] = [symbol] if symbol else []
 
     results: List[KernelAuditResult] = []
-    reported: Set[str] = set()  # deduplicate by (config, node)
+    checked = 0
+    unknown: Set[str] = set()
 
-    for dev_name, node in soc.devices.items():
-        # Only check enabled nodes
-        status = node.properties.get("status", "okay")
-        if status not in ("okay", "ok"):
+    for node in list(soc.nodes.values()) or list(soc.devices.values()):
+        compatibles = dt.compatibles(node)
+        if not compatibles or node.path == "/" or not soc.is_enabled(node):
             continue
+        # A driver for any of the compatibles, from specific to generic, is enough
+        known = [c for c in compatibles if db.get(c)]
+        if not known:
+            unknown.add(compatibles[0])
+            continue
+        checked += 1
+        symbols = [symbol for c in known for symbol in db[c]]
+        # A PMIC driver has one front end per bus: rk8xx-i2c.c, rk8xx-spi.c
+        bus = dt.bus_of(node)
+        own = [symbol for symbol in symbols if bus and symbol.endswith(f"_{bus.upper()}")]
+        symbols = own or symbols
+        states = {symbol: kconfig.get(symbol, "missing") for symbol in dict.fromkeys(symbols)}
+        if any(state in ("y", "1") for state in states.values()):
+            continue
+        symbol = next((s for s, state in states.items() if state == "m"), None)
+        wanted = " or ".join(states)
+        if symbol is not None:
+            results.append(KernelAuditResult(
+                severity="WARNING",
+                node_path=node.path,
+                node_name=node.name,
+                compatible=", ".join(known),
+                required_config=symbol,
+                config_state="m",
+                description=(
+                    f"The driver ({symbol}=m) is a loadable module. "
+                    "If the module is not in the initramfs or rootfs, "
+                    "the device does not probe."
+                ),
+                fix=(
+                    f"Set {symbol}=y, or make sure that the module is installed "
+                    "(in the initramfs if the device is needed to mount the rootfs)."
+                ),
+            ))
+        else:
+            results.append(KernelAuditResult(
+                severity="ERROR",
+                node_path=node.path,
+                node_name=node.name,
+                compatible=", ".join(known),
+                required_config=wanted,
+                config_state=", ".join(sorted(set(states.values()))),
+                description=(
+                    "The node is enabled in the DTS, but no driver for it is built. "
+                    "'missing' means that the file does not mention the symbol: another "
+                    "option it depends on is off, or the kernel has no such driver."
+                ),
+                fix=f"Enable {wanted} in the kernel configuration.",
+            ))
 
-        compat_list = node.properties.get("compatible") or []
-        if isinstance(compat_list, str):
-            compat_list = [compat_list]
-
-        for compat in compat_list:
-            if compat not in db:
-                continue
-            cfg_name, desc = db[compat]
-            if not cfg_name:
-                continue
-            key = f"{cfg_name}::{dev_name}"
-            if key in reported:
-                continue
-            reported.add(key)
-
-            state = kconfig.get(cfg_name, "missing")
-
-            if state in ("y", "1"):
-                continue  # built-in — all good
-            elif state == "m":
-                results.append(KernelAuditResult(
-                    severity="WARNING",
-                    node_path=node.path,
-                    node_name=dev_name,
-                    compatible=compat,
-                    required_config=cfg_name,
-                    config_state="m",
-                    description=(
-                        f"Driver '{desc}' ({cfg_name}=m) is a loadable module. "
-                        "If the module is not included in the initrd/rootfs, "
-                        "the device will not probe at boot."
-                    ),
-                    fix=(
-                        f"Either change {cfg_name}=y in .config (built-in), "
-                        "or ensure the module is loaded early in initramfs."
-                    ),
-                ))
-            else:
-                # "n" or "missing" — driver not compiled
-                action = (
-                    "Run `make menuconfig` and enable" if state == "n"
-                    else "Add"
-                )
-                results.append(KernelAuditResult(
-                    severity="ERROR",
-                    node_path=node.path,
-                    node_name=dev_name,
-                    compatible=compat,
-                    required_config=cfg_name,
-                    config_state=state,
-                    description=(
-                        f"Hardware node '{dev_name}' (compatible=\"{compat}\") "
-                        f"is enabled in DTS, but the kernel driver {cfg_name} "
-                        f"is NOT compiled in (state: {state})."
-                    ),
-                    fix=(
-                        f"{action} {cfg_name} in your kernel .config. "
-                        f"This enables the '{desc}' driver."
-                    ),
-                ))
-
-    return results
+    return results, checked, sorted(unknown)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -284,6 +196,9 @@ class KernelAuditReport:
     dts_path: str
     config_path: str
     results: List[KernelAuditResult] = field(default_factory=list)
+    is_defconfig: bool = False
+    checked: int = 0                                    # nodes with a known driver
+    unknown: List[str] = field(default_factory=list)    # compatibles without an entry
 
     @property
     def error_count(self) -> int:
@@ -306,8 +221,11 @@ def run_kernel_audit(
 ) -> KernelAuditReport:
     kconfig = parse_kconfig(config_path)
     extra = load_compat_db_extension(extra_db_path) if extra_db_path else None
-    results = audit_kernel_config(soc, kconfig, extra)
-    return KernelAuditReport(dts_path=dts_path, config_path=config_path, results=results)
+    results, checked, unknown = _audit(soc, kconfig, extra)
+    return KernelAuditReport(dts_path=dts_path, config_path=config_path, results=results,
+                             checked=checked, unknown=unknown,
+                             # every arm64 .config has CONFIG_OF=y
+                             is_defconfig="CONFIG_OF" not in kconfig)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -334,8 +252,12 @@ def render_kernel_audit(report: KernelAuditReport, use_color: bool = True) -> st
     lines.append(f"  Config : {report.config_path}")
     lines.append("=" * 70)
 
+    if report.is_defconfig:
+        lines.append(c("WARNING", (
+            "\nThis is not a complete .config (CONFIG_OF is not mentioned). Options reported as\n"
+            "'missing' may be on by default. Run 'make olddefconfig' and use the result.")))
     if not report.results:
-        lines.append(c("INFO", "\n[✓] All DTS-enabled devices have matching kernel drivers compiled in."))
+        lines.append(c("INFO", f"\n[✓] The {report.checked} checked nodes have a driver built in."))
     else:
         for r in report.results:
             lines.append("")
@@ -348,6 +270,9 @@ def render_kernel_audit(report: KernelAuditReport, use_color: bool = True) -> st
 
     lines.append("")
     lines.append(
-        f"Summary: {report.error_count} error(s), {report.warning_count} warning(s)."
+        f"Summary: {report.error_count} error(s), {report.warning_count} warning(s), "
+        f"{report.checked} node(s) checked."
     )
+    if report.unknown:
+        lines.append(f"Not checked, no optional driver known to socc: {', '.join(report.unknown)}")
     return "\n".join(lines)
