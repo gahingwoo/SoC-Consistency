@@ -371,8 +371,13 @@ class DTSMapper:
             type=reg_type,
             voltage_min=volts("regulator-min-microvolt"),
             voltage_max=volts("regulator-max-microvolt"),
-            startup_delay_us=_get_int_prop(props, "regulator-enable-ramp-delay", 0),
-            ramp_delay_us=_get_int_prop(props, "regulator-ramp-delay", 0),
+            # regulator.yaml and fixed-regulator.yaml; the generic property wins, as
+            # in _regulator_get_enable_time() of drivers/regulator/core.c.
+            # regulator-ramp-delay is no time but a rate in uV/us, used by Linux when
+            # a running regulator changes its voltage.
+            startup_delay_us=_get_int_prop(
+                props, "regulator-enable-ramp-delay",
+                _get_int_prop(props, "startup-delay-us", 0)),
             always_on=bool(props.get("regulator-always-on", False)),
             boot_on=bool(props.get("regulator-boot-on", False)),
         )

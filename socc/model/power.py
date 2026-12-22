@@ -16,8 +16,8 @@ class Regulator:
     parent: Optional[str] = None  # parent regulator name
     always_on: bool = False  # regulator-always-on from DTS
     boot_on: bool = False  # regulator-boot-on from DTS
-    startup_delay_us: int = 0  # regulator-enable-ramp-delay from DTS (µs)
-    ramp_delay_us: int = 0  # regulator-ramp-delay from DTS (µs)
+    startup_delay_us: int = 0  # time from enabling to the target voltage (µs)
+    ramp_delay_us: int = 0  # extra ramp time (µs); not from DTS, see the mapper
     max_current_ma: int = 0  # max output current from YAML spec (mA); 0 = unspecified
     sequence_order: int = 999  # lower = powered on earlier (derived from tree depth)
     path: str = ""  # device tree path; empty for hand-built models
