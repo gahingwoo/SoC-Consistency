@@ -164,6 +164,7 @@ mainline boards and overlays with the compiled binary.  Known differences:
 
 - A file without `/dts-v1/` is read as a fragment that may refer to nodes it
   does not contain.
+- A macro that was not expanded stays in `<...>` as text.
 - A reference to a missing label in a property value is left to the rules.
 - A property or node defined and then deleted in the same body is gone.
 - Escaped bytes that are not valid UTF-8 (`"\xff"`) become Latin-1 characters.

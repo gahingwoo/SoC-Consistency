@@ -2,10 +2,12 @@
 
 dtc is the reference: what it accepts must give the same tree here, and what it
 rejects as a syntax error is an error here.  tests/test_parser_dtc.py compares
-the two.  Three things differ on purpose:
+the two.  Four things differ on purpose:
 
 * A file without ``/dts-v1/`` is a fragment (a .dtsi, a snippet).  References
   that it leaves open are kept instead of rejected.
+* A macro that the preprocessor did not expand is kept in ``<...>`` as text,
+  ``"FOO"`` or ``"( FOO + 1 )"``, so that it does not hide other errors.
 * A property or node that is defined and deleted in the same body is gone; dtc
   keeps the property and rejects the node.
 * References to missing labels in property values are kept as ``"&label"``, so
@@ -748,9 +750,15 @@ class DTSParser:
         while True:
             token = tokens[self.pos]
             kind = token.type
-            if kind is TokenType.NUMBER or kind is TokenType.LPAREN:
-                # Like dtc, keep the low bits only: (-1) is 0xffffffff.
+            if kind is TokenType.NUMBER:
                 array.append(self._parse_integer() & mask)
+            elif kind is TokenType.LPAREN:
+                # Like dtc, keep the low bits only: (-1) is 0xffffffff.
+                macro = self._parse_macro_expression()
+                array.append(self._parse_integer() & mask if macro is None else macro)
+            elif kind is TokenType.NODE_NAME:
+                array.append(token.value)
+                self.pos += 1
             elif kind is TokenType.PHANDLE:
                 if bits != 32:
                     raise DTSSyntaxError(f"{token.value} needs an array with 32-bit"
@@ -764,6 +772,31 @@ class DTSParser:
                 return array
             else:
                 raise self._unexpected("a number, a reference or '>'")
+
+    def _parse_macro_expression(self) -> Optional[str]:
+        """Consume ``( ... )`` and return its text if it contains a macro.
+
+        Otherwise return None and consume nothing.
+        """
+        depth, macro, end = 0, False, self.pos
+        while True:
+            token = self.tokens[end]
+            if token.type is TokenType.LPAREN:
+                depth += 1
+            elif token.type is TokenType.RPAREN:
+                depth -= 1
+            elif token.type is TokenType.NODE_NAME:
+                macro = True
+            elif token.type in (TokenType.SEMICOLON, TokenType.EOF):
+                return None  # unbalanced, reported by _parse_integer()
+            end += 1
+            if depth == 0:
+                break
+        if not macro:
+            return None
+        text = " ".join(token.value for token in self.tokens[self.pos:end])
+        self.pos = end
+        return text
 
     def _parse_incbin(self) -> Cells:
         """Parse ``/incbin/("file"[, offset, size])``."""

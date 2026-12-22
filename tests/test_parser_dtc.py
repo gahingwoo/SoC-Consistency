@@ -342,9 +342,6 @@ BAD_CELLS = """
 12ab
 1u
 18446744073709551616
-FOO
-(FOO + 1)
-FOO(1)
 [00]
 <1>
 1 2; };
@@ -435,6 +432,15 @@ def test_fragment_without_version():
         parse_dts("/ { a = <1; };")
 
 
+def test_unexpanded_macros_are_kept_in_cells():
+    """They must not hide other errors; dtc stops at the first one."""
+    tree = parse_dts("/dts-v1/; / { a = <1 FOO (FOO << 1) (2 + 1)>; };")
+    assert tree["children"][0]["properties"]["a"] == [1, "FOO", "( FOO << 1 )", 3]
+    for broken in ("<(FOO + 1>", "<FOO", "FOO"):
+        with pytest.raises(DTSSyntaxError):
+            parse_dts("/dts-v1/; / { a = %s; };" % broken)
+
+
 def test_byte_order_mark_and_other_encodings(tmp_path):
     dts = tmp_path / "board.dts"
     dts.write_bytes(b'\xef\xbb\xbf/dts-v1/; / { model = "\xc3\xa9"; };')
@@ -463,7 +469,7 @@ def test_numbers_that_dtc_decompiles_as_text(tmp_path):
 
 BROKEN = {
     "truncated.dts": b"/dts-v1/; / { a = <1 2; };",
-    "macro.dts": b"/dts-v1/; / { a = <SOME_MACRO>; };",
+    "word.dts": b"/dts-v1/; / { status = okay; };",
     "empty.dts": b"",
     "random.dts": bytes(range(256)) * 8,
     "nodes.dts": b"/dts-v1/; / " + b"{ a " * 5000,
