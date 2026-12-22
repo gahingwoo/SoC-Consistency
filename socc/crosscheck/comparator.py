@@ -256,7 +256,9 @@ def _compare_power(bl: SoC, kn: SoC) -> List[StageDiff]:
                 # Voltage change is an error; sequencing change is a warning
                 bl_v = dt.voltage_range(bl, name)
                 kn_v = dt.voltage_range(kn, name)
-                sev = "error" if bl_v != kn_v else "warning"
+                # a limit that one stage does not declare is no contradiction
+                sev = "error" if any(b != k for b, k in zip(bl_v, kn_v)
+                                     if None not in (b, k)) else "warning"
                 diffs.append(StageDiff(
                     category="power",
                     item=name,

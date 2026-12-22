@@ -30,14 +30,12 @@ _CORE_VOLTAGE_MAX = 1.25  # anything ≤ this is considered a core supply
 _SEQ_UNSET = 999
 
 
-def _is_io_supply(voltage_min: float, voltage_max: float) -> bool:
-    v_mid = (voltage_min + voltage_max) / 2
-    return _IO_VOLTAGE_MIN <= v_mid <= _IO_VOLTAGE_MAX
+def _is_io_supply(reg) -> bool:
+    return reg.voltage_mid is not None and _IO_VOLTAGE_MIN <= reg.voltage_mid <= _IO_VOLTAGE_MAX
 
 
-def _is_core_supply(voltage_min: float, voltage_max: float) -> bool:
-    v_mid = (voltage_min + voltage_max) / 2
-    return v_mid <= _CORE_VOLTAGE_MAX
+def _is_core_supply(reg) -> bool:
+    return reg.voltage_mid is not None and reg.voltage_mid <= _CORE_VOLTAGE_MAX
 
 
 def _input_is_expected(model: SoC, reg) -> bool:
@@ -150,7 +148,7 @@ class PD007IOBeforeCoreSequence(BaseRule):
             ))
 
         for reg_name, reg in nodes.items():
-            if not _is_core_supply(reg.voltage_min, reg.voltage_max):
+            if not _is_core_supply(reg):
                 continue  # only check core supplies
 
             parents = model.power_tree.reverse_edges.get(reg_name, [])
@@ -184,7 +182,7 @@ class PD007IOBeforeCoreSequence(BaseRule):
                 if parent is None:
                     continue
                 # IO parent → core child: check that IO comes first
-                if _is_io_supply(parent.voltage_min, parent.voltage_max):
+                if _is_io_supply(parent):
                     parent_order = _effective_order(parent, depths)
                     child_order = _effective_order(reg, depths)
                     if parent_order is None or child_order is None:
@@ -254,8 +252,8 @@ class PD008CurrentOvercommit(BaseRule):
                 total = sum(explicit_draws.get(c, 0) for c in reg.consumers)
             else:
                 # Fall back to heuristic based on regulator type and consumer count
-                reg_type_key = "core" if _is_core_supply(reg.voltage_min, reg.voltage_max) \
-                    else ("io" if _is_io_supply(reg.voltage_min, reg.voltage_max) else "ldo")
+                reg_type_key = "core" if _is_core_supply(reg) \
+                    else ("io" if _is_io_supply(reg) else "ldo")
                 per_consumer = self._CONSUMER_DRAW_MA.get(
                     reg.type.lower(), self._CONSUMER_DRAW_MA[reg_type_key]
                 )

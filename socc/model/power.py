@@ -10,8 +10,8 @@ class Regulator:
 
     name: str  # regulator name (e.g., "vdd_cpu")
     type: str  # "fixed", "dcdc", "ldo", or "switch"
-    voltage_min: float  # minimum voltage in V
-    voltage_max: float  # maximum voltage in V
+    voltage_min: Optional[float]  # minimum voltage in V; None if the DTS does not say
+    voltage_max: Optional[float]  # maximum voltage in V; None if the DTS does not say
     consumers: List[str] = field(default_factory=list)  # consumer phandle list
     parent: Optional[str] = None  # parent regulator name
     always_on: bool = False  # regulator-always-on from DTS
@@ -21,6 +21,19 @@ class Regulator:
     max_current_ma: int = 0  # max output current from YAML spec (mA); 0 = unspecified
     sequence_order: int = 999  # lower = powered on earlier (derived from tree depth)
     path: str = ""  # device tree path; empty for hand-built models
+
+    @property
+    def voltage_mid(self) -> Optional[float]:
+        """Middle of the voltage range in V, None if a limit is unknown."""
+        if self.voltage_min is None or self.voltage_max is None:
+            return None
+        return (self.voltage_min + self.voltage_max) / 2
+
+    def voltage_text(self, digits: int = 1) -> str:
+        """The voltage range for display, e.g. ``3.3V``, ``0.8–0.9V`` or ``?V``."""
+        low, high = ("?" if v is None else f"{v:.{digits}f}"
+                     for v in (self.voltage_min, self.voltage_max))
+        return f"{low}V" if low == high else f"{low}–{high}V"
 
 
 class PowerTree:
@@ -107,6 +120,9 @@ class PowerTree:
 
         reg1 = self.nodes[node1]
         reg2 = self.nodes[node2]
+
+        if None in (reg1.voltage_mid, reg2.voltage_mid):
+            return False
 
         # check if voltage ranges overlap
         voltage_overlap = not (reg1.voltage_max < reg2.voltage_min or 

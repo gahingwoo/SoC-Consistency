@@ -349,9 +349,9 @@ class DTSMapper:
             self._regulator_names[id(node)] = actual_name
             return
 
-        # extract voltage range
-        voltage_min = _get_int_prop(props, "regulator-min-microvolt", 3300000) / 1_000_000
-        voltage_max = _get_int_prop(props, "regulator-max-microvolt", 3300000) / 1_000_000
+        def volts(prop: str) -> Optional[float]:
+            microvolts = _get_int_prop(props, prop, -1)
+            return None if microvolts < 0 else microvolts / 1_000_000
 
         # detect regulator type from node name
         reg_type = "unknown"
@@ -369,8 +369,8 @@ class DTSMapper:
             name=actual_name,
             path=path,
             type=reg_type,
-            voltage_min=voltage_min,
-            voltage_max=voltage_max,
+            voltage_min=volts("regulator-min-microvolt"),
+            voltage_max=volts("regulator-max-microvolt"),
             startup_delay_us=_get_int_prop(props, "regulator-enable-ramp-delay", 0),
             ramp_delay_us=_get_int_prop(props, "regulator-ramp-delay", 0),
             always_on=bool(props.get("regulator-always-on", False)),

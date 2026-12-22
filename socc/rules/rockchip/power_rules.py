@@ -268,7 +268,7 @@ class PD004VoltageOutOfRange(BaseRule):
                     spec_max = spec.get("max_voltage", float("inf"))
                     
                     # validate voltage bounds
-                    if regulator.voltage_min < spec_min:
+                    if regulator.voltage_min is not None and regulator.voltage_min < spec_min:
                         violations.append(
                             self._create_violation(
                                 message=f"Regulator {reg_name!r} minimum voltage {regulator.voltage_min}V "
@@ -280,7 +280,7 @@ class PD004VoltageOutOfRange(BaseRule):
                             )
                         )
                     
-                    if regulator.voltage_max > spec_max:
+                    if regulator.voltage_max is not None and regulator.voltage_max > spec_max:
                         violations.append(
                             self._create_violation(
                                 message=f"Regulator {reg_name!r} maximum voltage {regulator.voltage_max}V "
