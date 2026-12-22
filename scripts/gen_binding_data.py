@@ -31,13 +31,19 @@ DTS_DIRS = ("arch/arm64/boot/dts/rockchip", "arch/arm64/boot/dts/allwinner",
             "arch/arm64/boot/dts/nvidia", "arch/arm64/boot/dts/ti",
             "arch/arm/boot/dts/broadcom",
             "arch/arm/boot/dts/allwinner", "arch/riscv/boot/dts/allwinner")
+# 32-bit boards of the same vendors, not checked by the rules but no vendor trees either:
+# rk3288.dtsi has "rockchip,rk3288-dw-mshc".  In a checkout of its own.
+DTS_DIRS_32 = tuple(f"arch/arm/boot/dts/{vendor}" for vendor in (
+    "amlogic", "mediatek", "nvidia", "nxp", "qcom", "rockchip", "ti"))
 DTS_FILES = (
     "arch/arm/boot/dts/cros-*.dtsi",  # included by Chromebooks
 )
 
 
-def used_compatibles(tree: Path) -> Set[str]:
-    files = [f for d in DTS_DIRS for f in (tree / d).glob("*.dts*")]
+def used_compatibles(tree: Path, tree_32: Path) -> Set[str]:
+    # broadcom/northstar2/ns2.dtsi, nxp/imx/imx6q.dtsi: some vendors have directories below
+    files = [f for root, dirs in ((tree, DTS_DIRS), (tree_32, DTS_DIRS_32))
+             for d in dirs for f in (root / d).rglob("*.dts*")]
     files += [f for pattern in DTS_FILES for f in tree.glob(pattern)]
     found: Set[str] = set()
     for path in files:
@@ -71,7 +77,8 @@ def child_compatibles(schema: Any) -> Iterator[str]:
 
 
 def main() -> int:
-    used = used_compatibles(mainline_tree.ensure_tree())
+    used = used_compatibles(mainline_tree.ensure_tree(),
+                            mainline_tree.tree_with(*(f"/{d}/" for d in DTS_DIRS_32)))
     tree = mainline_tree.tree_with(f"/{BINDINGS}/")
     titles: Dict[str, str] = {}
     top: Dict[str, Set[str]] = {}  # compatible string -> bindings of such a device

@@ -181,7 +181,8 @@ class RegNameMismatchRule(BaseRule):
             # (6.1 kernel) uses the registers from 0xff0b0400 on.
             if any(
                 start <= address < start + min(max(size, 1), 0x1000)
-                or (address and address % 0x1000 == 0 and size and 0 < start - address < 0x1000)
+                or (address and address % 0x1000 == 0 and size and 0 < start - address < 0x1000
+                    and start == regions[0][0])
                 for start, size in regions
                 for address in {wanted, (start >> 32 << 32) | wanted}
             ):

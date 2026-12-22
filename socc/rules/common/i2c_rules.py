@@ -1,7 +1,7 @@
 """I2C address rules (BUS-404)."""
 
 import re
-from typing import Dict, List
+from typing import Dict, Iterator, List
 
 from socc.model import SoC, IRNode, Violation
 
@@ -19,6 +19,21 @@ def is_i2c_bus(node: IRNode) -> bool:
     )
 
 
+def _is_needed(model: SoC, device: IRNode) -> bool:
+    """True if another node uses the regulators, clocks, GPIOs or the like of *device*."""
+    def subtree(node: IRNode) -> Iterator[IRNode]:
+        yield node
+        for child in node.children:
+            yield from subtree(child)
+
+    used = model.referenced_paths()  # a compiled tree has phandles instead of labels
+    return any(
+        (node.path in used or "phandle" in node.properties) and ("regulator-name" in node.properties or any(
+            re.fullmatch(r"#.*-cells", prop) and prop not in ("#address-cells", "#size-cells")
+            for prop in node.properties))
+        for node in subtree(device))
+
+
 class BUS404DuplicateI2cAddress(BaseRule):
     """BUS-404: Duplicate I2C Address
 
@@ -29,8 +44,9 @@ class BUS404DuplicateI2cAddress(BaseRule):
     Rockchip's kernel registers any number of clients at one address
     (i2c_check_addr_ex() in its drivers/i2c/i2c-core-base.c).  Its boards use that for
     a chip with two functions (icm_acc@68 and icm_gyro@68) and for parts of which one
-    is fitted (os04a10@36 and ov5695@36), so there it is no error.  Other vendor
-    kernels refuse the second client as mainline does.
+    is fitted (os04a10@36 and ov5695@36), so there it is no error, unless other
+    devices depend on one of the two (a PMIC, a GPIO expander, an audio codec): that one
+    is fitted.  Other vendor kernels refuse the second client as mainline does.
     """
 
     code = "BUS-404"
@@ -41,8 +57,7 @@ class BUS404DuplicateI2cAddress(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Compare reg of the enabled children of every enabled I2C bus."""
         violations: List[Violation] = []
-        if is_vendor_tree(model) and model.is_built_on("rockchip"):
-            return violations
+        may_share = is_vendor_tree(model) and model.is_built_on("rockchip")
         for bus in model.nodes.values():
             if not is_i2c_bus(bus) or not model.is_enabled(bus):
                 continue
@@ -57,7 +72,7 @@ class BUS404DuplicateI2cAddress(BaseRule):
                         if isinstance(value, int):
                             users.setdefault(value & _ADDRESS_MASK, []).append(device)
             for address, devices in users.items():
-                if len(devices) < 2:
+                if len(devices) < 2 or (may_share and not any(_is_needed(model, d) for d in devices)):
                     continue
                 names = ", ".join(d.name for d in devices)
                 violations.append(self._create_violation(

@@ -40,7 +40,7 @@ __all__ = [
     "ALL_SOC_CHOICES", "FuzzySoCType", "build_registry", "auto_detect_soc", "detect_soc", "detect_soc_from_model",
     "severity_tag", "echo", "load_config", "filter_by_severity", "SAMPLE_CONFIG",
     "build_sample_model", "parse_dts_file", "parse_dts_cached",
-    "input_options", "load_board", "note_untested",
+    "input_options", "load_board", "note_untested", "untested_note",
     "Checker", "Path", "Optional", "click",
 ]
 
@@ -396,13 +396,21 @@ def load_board(dts_file: str, soc: Optional[str] = None,
     return model
 
 
-def note_untested(soc_name: str, unknown: str = "the SoC is not known to socc") -> None:
-    """Say on stderr that findings on this SoC are less reliable."""
+def untested_note(soc_name: str, unknown: str = "the SoC is not known to socc") -> str:
+    """Say that findings on this SoC are less reliable; empty if they are not."""
     from socc.api import TESTED_SOCS
-    if soc_name not in TESTED_SOCS:
-        click.echo("Note: " + (unknown if soc_name == "unknown" else
-                               f"socc was not tested on mainline boards with {soc_name}")
-                   + "; a finding may be a mistake of socc.", err=True)
+    if soc_name in TESTED_SOCS:
+        return ""
+    return ((unknown if soc_name == "unknown" else
+             f"socc was not tested on mainline boards with {soc_name}")
+            + "; a finding may be a mistake of socc.")
+
+
+def note_untested(soc_name: str, unknown: str = "the SoC is not known to socc") -> None:
+    """Print untested_note() on stderr."""
+    note = untested_note(soc_name, unknown)
+    if note:
+        click.echo(f"Note: {note}", err=True)
 
 
 # ── Rule-code fuzzy matcher ──────────────────────────────────────────────────

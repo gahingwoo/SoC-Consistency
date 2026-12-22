@@ -15,13 +15,22 @@ def analyze_group():
     """Static analysis: memory map, dependency graph, bounds, IRQ, GC."""
 
 
-def _note_untested(soc_name: str) -> None:
+def _note_untested(model) -> None:
     """Say so on stderr if nobody has compared the findings with real boards of the SoC."""
     from socc.api import ANALYZE_TESTED_SOCS
+    from socc.rules._vendor_tree import is_vendor_tree
+    soc_name = model.name
     if soc_name not in ANALYZE_TESTED_SOCS:
         click.echo("Note: " + ("the SoC is not known" if soc_name == "unknown" else
                                f"this analysis was not tested on mainline boards with {soc_name}")
                    + "; a finding may be a mistake of socc.", err=True)
+    if is_vendor_tree(model):
+        # rga@fdb60000 and iommu@fdb60f00 in rk3588s.dtsi of Rockchip's kernel, dvb-demux and
+        # smartcard in the .dtsi files of Amlogic's
+        click.echo("Note: This device tree is written for a vendor kernel, or for a mainline kernel "
+                   "newer than the one socc knows. The .dtsi files of vendor kernels often describe "
+                   "one block with several nodes, so an overlap or a shared line of nodes that the "
+                   "board file does not mention is usually intended.", err=True)
 
 
 # ── analyze memory ────────────────────────────────────────────────────────────
@@ -46,7 +55,7 @@ def analyze_memory(dts_file: str, color: bool, output: Optional[str],
     """
     from socc.memmap import check_memory as _check_memory, render_memmap_report
     soc_model = load_board(dts_file, None, do_preprocess, include_paths)
-    _note_untested(soc_model.name)
+    _note_untested(soc_model)
     report = _check_memory(soc_model)
     text = render_memmap_report(report, use_color=color and output is None)
     if output:
@@ -146,7 +155,7 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str,
     """
     from socc.irqcheck import check_irq, render_irq_text, render_irq_json
     model = load_board(dts_file, soc, do_preprocess, include_paths)
-    _note_untested(model.name)
+    _note_untested(model)
     report = check_irq(model)
     text = (render_irq_json(report) if fmt == "json"
             else render_irq_text(report, use_color=color and output is None))

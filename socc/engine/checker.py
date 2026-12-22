@@ -107,6 +107,7 @@ class Checker:
         output_format: str = "text",
         color: Optional[bool] = None,
         source_file: Optional[str] = None,
+        note: str = "",
     ) -> str:
         """Generate a formatted report for *violations*.
 
@@ -116,18 +117,23 @@ class Checker:
             color:         Force ANSI color on (True), off (False), or auto (None).
             source_file:   DTS source path, used for Rust-style diagnostics in
                            text format.
+            note:          What the check left out, if anything.  Part of the report,
+                           because "no findings" means less then.
 
         Returns:
             Formatted report string.
         """
         if output_format == "json":
-            return self._generate_json_report(violations)
+            return self._generate_json_report(violations, note)
         elif output_format == "sarif":
-            return self._generate_sarif_report(violations)
+            return self._generate_sarif_report(violations, note)
         elif output_format == "annotations":
-            return self._generate_annotations_report(violations)
+            report = self._generate_annotations_report(violations)
+            return "\n".join(filter(None, (f"::notice title=socc::{_escape_data(note)}" if note else "",
+                                           report)))
         else:
-            return self._generate_text_report(violations, color=color)
+            report = self._generate_text_report(violations, color=color)
+            return f"Note: {note}\n\n{report}" if note else report
 
     # ------------------------------------------------------------------
     # Color helpers
@@ -241,7 +247,7 @@ class Checker:
 
         return "\n".join(lines)
 
-    def _generate_json_report(self, violations: List[Violation]) -> str:
+    def _generate_json_report(self, violations: List[Violation], note: str = "") -> str:
         """Generate a JSON report."""
         report = {
             "summary": {
@@ -250,11 +256,12 @@ class Checker:
                 "warnings": len([v for v in violations if v.severity == "warning"]),
                 "infos": len([v for v in violations if v.severity == "info"]),
             },
+            "note": note,
             "violations": [v.to_dict() for v in violations],
         }
         return json.dumps(report, indent=2)
 
-    def _generate_sarif_report(self, violations: List[Violation]) -> str:
+    def _generate_sarif_report(self, violations: List[Violation], note: str = "") -> str:
         """Generate a SARIF 2.1.0 report for GitHub Code Scanning."""
         _level = {"error": "error", "warning": "warning", "info": "note"}
 
@@ -314,6 +321,11 @@ class Checker:
                             "rules": list(rules_seen.values()),
                         }
                     },
+                    **({"invocations": [{
+                        "executionSuccessful": True,
+                        "toolExecutionNotifications": [
+                            {"level": "note", "message": {"text": note}}],
+                    }]} if note else {}),
                     "results": results,
                 }
             ],

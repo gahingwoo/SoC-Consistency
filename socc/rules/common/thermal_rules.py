@@ -66,6 +66,10 @@ _TJ_MAX_MC: Dict[str, int] = {
     "_default":     125_000,
 }
 
+# The highest on-die trip of any SoC in socc/data/soc: gpu0-thermal of imx8qm.dtsi and
+# cpu-thermal of imx8qxp.dtsi.  For SoCs of which mainline has no trip or socc no data.
+_HIGHEST_TRIP_MC = 127_000
+
 
 def _tj_max(soc_name: str, default: Optional[int] = _TJ_MAX_MC["_default"]) -> Optional[int]:
     """Return the Tj_MAX (millicelsius) for *soc_name*, else *default*."""
@@ -164,6 +168,19 @@ def _another_zone_protects(model: SoC, data: Dict[str, Any], trip_type: str) -> 
                for zone, trip in on_die_trips(model, data))
 
 
+def _is_unprotected_cpu(model: SoC, zone_name: str) -> bool:
+    """True for a zone of a CPU if no zone of the same CPU has a critical trip.
+
+    Other zones do not stand in for cpu-thermal in imx8mp.dtsi or cpu0-thermal in
+    imx8qm.dtsi.  Not meant are cpuss0-thermal in sm8550.dtsi, the logic around the CPUs,
+    and cpub_idle_zone next to cpub_thermal_zone in sun60iw2p1.dtsi of Allwinner's kernel.
+    """
+    cpu = re.match(r"cpu(?!ss|llc)[a-z0-9]*", zone_name)
+    return cpu is not None and not any(
+        zone.critical_trip and re.split("[-_]", name)[0] == cpu.group()
+        for name, zone in model.thermal_zones.items())
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -173,8 +190,8 @@ class THM001CriticalTripOverTjMax(BaseRule):
     The limit is the highest trip that any mainline board of the SoC uses for an
     on-die sensor (`max_trip` in the data file), e.g. 110 °C critical in
     sun50i-h616.dtsi and 115 °C in sun50i-h6.dtsi.  SoCs without that value are
-    compared with the Tj_MAX table above; a SoC that is not in it has no known limit
-    (the 125 °C critical trip of mt7986a.dtsi is what its maker chose).
+    compared with the Tj_MAX table above, and a SoC that is not in it with the highest
+    trip of any SoC (the 125 °C critical trip of mt7986a.dtsi is what its maker chose).
     """
 
     code = "THM-001"
@@ -217,6 +234,23 @@ class THM001CriticalTripOverTjMax(BaseRule):
             return violations
 
         if model.nodes and _tj_max(context.soc_name, None) is None:
+            for zone, trip in on_die_trips(model, data):
+                # Firmware does not tell whether its sensor is on the die: imx95-19x19-evk.dts
+                # has 155 °C for its PMICs
+                if trip.temperature > _HIGHEST_TRIP_MC and not any(
+                        sensor is not None and is_scmi_protocol(sensor, SENSOR)
+                        for sensor, _ in _sensors(model, zone.name)):
+                    violations.append(self._create_violation(
+                        message=(
+                            f"Thermal zone '{zone.name}': trip '{trip.name}' temperature "
+                            f"{trip.temperature / 1000:g}°C is above {_HIGHEST_TRIP_MC / 1000:g}°C, the "
+                            f"highest on-die trip of any SoC in mainline."
+                        ),
+                        impact="The trip may fire too late to protect the SoC.",
+                        suggestion="Check the junction limit in the datasheet and lower the trip.",
+                        location=f"/thermal-zones/{zone.name}/trips/{trip.name}",
+                        affected_nodes=[zone.name],
+                    ))
             return violations
         tj_max = _tj_max(context.soc_name)
 
@@ -280,7 +314,8 @@ class THM002MissingCriticalTrip(BaseRule):
         for zone_name, zone in model.thermal_zones.items():
             if not zone.trips:
                 continue  # empty zone — THM-003 may catch it
-            if zone_name in data.get("zones_without_critical", ()) or designed:
+            if (zone_name in data.get("zones_without_critical", ())
+                    or designed and not _is_unprotected_cpu(model, zone_name)):
                 continue
             if model.is_partial and not zone.has_sensor:
                 continue

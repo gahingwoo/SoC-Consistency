@@ -15,16 +15,23 @@ descriptions.
 
 Several rules compare a board with the mainline boards of its SoC.  A vendor kernel
 (BSP) has its own `.dtsi`, bindings and drivers, so there the comparison says nothing.
-socc recognises such a tree by at least four compatible strings of the SoC's vendor that
-no mainline board uses (`socc/rules/_vendor_tree.py`), and does the same for a SoC that it
-has no data for.  In such a tree
+socc recognises such a tree by at least four SoC blocks of the SoC's vendor whose
+compatible strings no mainline board uses (`socc/rules/_vendor_tree.py`); chips on I2C, SPI,
+SPMI and MDIO do not count.  A mainline kernel much newer than the one socc was built from
+looks the same.  In such a tree
 
-- COMP-101, SEC-202, PD-005, GEN-401, ML-002 and, on Rockchip's kernel, BUS-404 do not apply;
+- COMP-101, SEC-202 and GEN-401 do not apply, nor do PD-005 on Rockchip, ML-002 on
+  Amlogic, AW-301 on Allwinner, and DMA-001 and SEC-201 on all but Rockchip;
 - PIN-301, THM-002 and THM-005 compare the board with itself: is every other bus of
   this kind given pins, does any zone have a critical trip or a cooling device;
-- PD-011 reports a supply only if its whole range is outside that of mainline, and
-  PIN-201 and PIN-203 accept parts of which one is fitted (two touch controllers on
-  one bus with the same interrupt and reset line).
+- PD-011 and AW-202 report a supply only if its whole range is outside that of mainline,
+  THM-001 has a higher limit, BUS-404 on Rockchip accepts two chips at one address if
+  no other device depends on either, and PIN-201 and PIN-203 accept parts of which one is fitted
+  (two touch controllers on one bus with the same interrupt and reset line).
+
+`socc check` says so in a note, which is part of the JSON, SARIF and annotations reports and of
+a report written with `-o`; `socc.api` returns it as `note`.  A SoC without data is treated in
+the same way by SEC-202, PIN-301, THM-002, THM-005, DMA-001 and SEC-201.
 
 `socc check --skip-missing` reads a board whose tree lacks labels, files or macros.  Its
 report begins with SE-002, which lists them.

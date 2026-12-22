@@ -18,7 +18,7 @@ from socc.commands._shared import (
     detect_soc,
     severity_tag, echo, load_config, filter_by_severity, SAMPLE_CONFIG,
     build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
-    input_options, load_board, note_untested,
+    input_options, load_board, untested_note,
     suggest_rule_codes,
 )
 
@@ -264,6 +264,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
     def _run_once() -> int:
         """Execute one check pass.  Returns the exit code."""
         missing = None
+        notes = []
         registry = build_registry(extra_rules_dirs=list(rules_dirs) if rules_dirs else None)
 
         # ── warn about unknown --ignore-rule codes ────────────────────────
@@ -370,10 +371,11 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     soc_name = model.name = detect_soc(model, Path(dts_file).name)
                 echo(f"Loaded device tree (SoC: {soc_name})", color=use_color)
                 from socc.rules._vendor_tree import vendor_note
-                if vendor_note(model):
-                    click.echo(f"Note: {vendor_note(model)}", err=True)
-                # e.g. THM-001 then uses built-in, unverified limits
-                note_untested(soc_name, "the SoC is not known, so only the common rules ran")
+                # e.g. THM-001 uses built-in, unverified limits for an unknown SoC
+                notes = [note for note in (vendor_note(model), untested_note(
+                    soc_name, "the SoC is not known, so only the common rules ran")) if note]
+                for note in notes:
+                    click.echo(f"Note: {note}", err=True)
             except FileNotFoundError:
                 click.echo(f"Error: file not found: {dts_file!r}", err=True)
                 return 1
@@ -480,6 +482,9 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
         report = checker.generate_report(
             violations, resolved_format,
             color=use_color if output_path is None else False,
+            # on a terminal the note is above the report already
+            note=" ".join(note[0].upper() + note[1:] for note in notes
+                          if output_path or resolved_format != "text"),
         )
         if output_path:
             Path(output_path).write_text(report + ("\n" if not report.endswith("\n") else ""))

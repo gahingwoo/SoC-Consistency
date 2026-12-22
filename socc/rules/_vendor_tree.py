@@ -8,10 +8,14 @@ for the SoC blocks it describes, a vendor tree has dozens that mainline does not
 know ("rockchip,mpp-service", "allwinner,sunxi-pwm", "amlogic, meson-v2-pwm").
 
 Counted are the strings of the SoC's own vendor that are in no mainline .dts of
-c912c0c963de (socc/data/bindings.json), so its boards have none.  Armbian's boards for
+c912c0c963de (socc/data/bindings.json), so its boards have none.  Chips on a board do not
+count: TI, NXP, MediaTek and Rockchip sell those too, and "ti,opt4001" is not in any .dts
+although mainline has its binding (iio/light/ti,opt4001.yaml).  Armbian's boards for
 kernel 6.12 to 7.4 and OpenWrt's have 0 to 3, for names that changed since.  Those of
 Rockchip's 6.1 and 6.12 kernel have 5 to 78, of NXP's 6.12 kernel 7 to 27, of Raspberry
 Pi's 6.12 kernel 4 to 8, and of Amlogic's 5.4 and Allwinner's 4.9 kernel 50 or more.
+A mainline kernel newer than that commit can have as many: from 6.18 to 7.3 the .dtsi of the
+i.MX93 got five.  The strings do not tell the two apart, so the note names both.
 """
 
 from __future__ import annotations
@@ -19,8 +23,9 @@ from __future__ import annotations
 import re
 from typing import Tuple
 
-from socc.explain import mainline_compatibles
-from socc.model import SoC
+from socc.explain import mainline_commit, mainline_compatibles
+from socc.model import SoC, IRNode
+from socc.model.soc import _flatten
 
 from ._mainline import _DATA_DIR, _DATA_FILE
 from .base import iter_compatibles
@@ -29,9 +34,27 @@ _SOC_VENDORS = ("allwinner", "amlogic", "brcm", "cix", "fsl", "mediatek", "nvidi
                 "qcom", "rockchip", "ti")
 _MANY = 4
 
+# What the rules do not do in a vendor tree: codes by vendor of the SoC, "" for all
+_SILENT = {"": ("COMP-101", "GEN-401", "SEC-202"), "allwinner": ("AW-301",),
+           "amlogic": ("ML-002",), "rockchip": ("PD-005",)}
+# DMA-001 and SEC-201 look for unused IOMMUs instead on Rockchip's SoCs
+_SILENT_UNLESS_ROCKCHIP = ("DMA-001", "SEC-201")
+_RELAXED = {"": ("PIN-203", "PIN-301", "THM-001", "THM-002", "THM-005"),
+            "allwinner": ("AW-202",), "rockchip": ("BUS-404", "PD-011", "PIN-201")}
+
+
+def _is_on_a_bus(node: IRNode) -> bool:
+    """True for a chip with an address on I2C, SPI, SPMI or MDIO, and for its parts."""
+    while node.parent is not None:
+        if ("reg" in node.properties and node.parent.name != "cpus"
+                and _flatten(node.parent.properties.get("#size-cells", 1)) == [0]):
+            return True
+        node = node.parent
+    return False
+
 
 def unknown_blocks(model: SoC) -> Tuple[str, ...]:
-    """Compatible strings of SoC vendors of the SoC vendor that no mainline board uses."""
+    """Compatible strings of SoC blocks, of the SoC's vendor, that no mainline board uses."""
     if model.unknown_blocks is None:
         found, known = {}, mainline_compatibles()
         vendors = [v for v in _SOC_VENDORS if model.is_built_on(v)] or _SOC_VENDORS
@@ -43,7 +66,8 @@ def unknown_blocks(model: SoC) -> Tuple[str, ...]:
                 continue  # the name of the board
             compatibles = iter_compatibles(node)
             if (any(own.match(c) for c in compatibles)
-                    and not any(c in known for c in compatibles)):
+                    and not any(c in known for c in compatibles)
+                    and not _is_on_a_bus(node)):
                 found[compatibles[0]] = True
         model.unknown_blocks = tuple(found)
     return model.unknown_blocks
@@ -73,7 +97,15 @@ def vendor_note(model: SoC) -> str:
     if not is_vendor_tree(model):
         return ""
     names = unknown_blocks(model)
-    return (f"This device tree is written for a vendor kernel, not for mainline Linux, which does "
-            f"not know {len(names)} of its compatible strings, such as {names[0]}. Comparisons with "
-            f"the mainline boards of the SoC were left out, so few findings do not mean that "
-            f"everything was checked.")
+    silent, relaxed = (
+        sorted(code for vendor, codes in rules.items()
+               if not vendor or model.is_built_on(vendor) for code in codes)
+        for rules in (_SILENT, _RELAXED))
+    if not model.is_built_on("rockchip"):
+        silent = sorted([*silent, *_SILENT_UNLESS_ROCKCHIP])
+    return (f"This device tree is written for a vendor kernel, or for a mainline kernel newer than "
+            f"the one socc knows ({mainline_commit()[:12]}), which does not have {len(names)} of its "
+            f"SoC blocks, such as {names[0]}. Comparisons with the mainline boards of the SoC were "
+            f"left out, so few findings do not mean that everything was checked: "
+            f"{', '.join(silent)} did not apply, and {', '.join(relaxed)} reported only what "
+            f"is wrong within this tree.")
