@@ -303,6 +303,7 @@ GOOD = {
     "delete and define again": "/ { x { a; }; }; / { /delete-node/ x; x { b; }; };",
     "delete by label": "/ { l: x { y { }; }; }; /delete-node/ &l; / { l: x { b; }; }; &l { c; };",
     "delete by path": "/ { x { y { }; z { }; }; }; /delete-node/ &{/x/y};",
+    "delete by label and child": "/ { l: x { y { }; z { }; }; }; /delete-node/ &{l/y};",
     "delete numeric names": "/ { 1; 2 { }; }; / { /delete-property/ 1; /delete-node/ 2; };",
     "move a label": "/ { l: x { }; }; / { l: z { }; /delete-node/ x; }; &l { c; };",
     "define twice in an override": "/ { x { }; }; / { a = <1>; a = <2>; x { b; }; x { c; }; };",
@@ -518,8 +519,24 @@ def test_include_and_incbin_with_check(tmp_path):
 
 
 def test_preprocessor_defines_nothing_of_its_own(tmp_path):
-    """gcc and clang define `linux` as 1 on Linux, which made it `1,code`."""
+    """gcc and clang define `linux` as 1 on Linux, which made it `1,code`.
+
+    __GNUC__ is predefined by both on every host, __DTS__ only by the kernel build.
+    """
+    (tmp_path / "include").mkdir()
+    (tmp_path / "include" / "codes.h").write_text("#define KEY_POWER 116\n")
     dts = tmp_path / "board.dts"
-    dts.write_text("/dts-v1/;\n#ifndef __DTS__\n#error\n#endif\n/ { linux,code = <1>; unix; };\n")
-    properties = parse_dts_file(str(dts), preprocess=True).nodes["/"].properties
-    assert properties == {"linux,code": [1], "unix": True}
+    dts.write_text("/dts-v1/;\n#include <codes.h>\n#if defined(__GNUC__) || !defined(__DTS__)\n"
+                   "#error\n#endif\n/ { linux,code = <KEY_POWER>; unix; };\n")
+    soc = parse_dts_file(str(dts), preprocess=True, include_dirs=[str(tmp_path / "include")])
+    assert soc.nodes["/"].properties == {"linux,code": [116], "unix": True}
+
+
+@pytest.mark.parametrize("source, line", [
+    ("qcom/qcm6490-fairphone-fp5.dts", r"/delete-property/[a-z]"),
+    ("freescale/imx8mp-skov-basic.dts", r"/delete-node/ &\{\w+/"),
+])
+def test_boards_with_rare_deletions(source, line):
+    source = "arch/arm64/boot/dts/" + source
+    assert re.search(line, preprocess(ensure_tree(), ensure_tree() / source))
+    assert survey(ensure_tree(), source) == ([], [])
