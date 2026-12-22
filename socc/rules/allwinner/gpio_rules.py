@@ -1,27 +1,33 @@
 """Allwinner pio (pin controller) rules."""
 
 import re
-from typing import Iterator, List
+from typing import Iterator, List, Tuple
 
-from socc.model import SoC, Violation
+from socc.model import SoC, IRNode, Violation
 
-from ..base import BaseRule, CheckContext
+from .._mainline import mainline_data
+from ..base import BaseRule, CheckContext, iter_compatibles
 
 
-def _iter_phandle_names(value) -> Iterator[str]:
-    """Yield phandle target names from a (possibly nested) property value.
+def bank_supplies(model: SoC) -> Iterator[Tuple[str, IRNode, int]]:
+    """Yield (bank, regulator, regulator-max-microvolt) of every IO bank supply.
 
-    ``'&reg_dldo1'`` → ``'reg_dldo1'``; nested lists are unwrapped.
+    Basis: sun50i-h618-longanpi-3h.dts, ``&pio { vcc-pc-supply = <&reg_dldo1>; }``.
+    Shared with scripts/gen_soc_data.py.
     """
-    stack = [value]
-    while stack:
-        v = stack.pop()
-        if isinstance(v, (list, tuple)):
-            stack.extend(v)
-        elif isinstance(v, str):
-            name = v.lstrip("&").split(":", 1)[0]
-            if name:
-                yield name
+    for node in model.nodes.values():
+        for prop, value in node.properties.items():
+            match = re.fullmatch(r"vcc-(p[a-z])-supply", prop)
+            if match is None:
+                continue
+            for _, regulator, _ in model.phandle_args(value, None):
+                if regulator is None:
+                    continue
+                limit = regulator.properties.get("regulator-max-microvolt")
+                if isinstance(limit, list):
+                    limit = limit[0] if limit else None
+                if type(limit) is int:
+                    yield match.group(1).upper(), regulator, limit
 
 
 # Allwinner SoCs use a unified "pio" pinctrl node that covers all GPIO banks
@@ -31,7 +37,12 @@ def _iter_phandle_names(value) -> Iterator[str]:
 
 
 class AW201PioNodeMissing(BaseRule):
-    """AW-201: pio pinctrl node absent."""
+    """AW-201: pio pinctrl node absent.
+
+    Basis: sun50i-h616.dtsi, ``pio: pinctrl@300b000`` with
+    "allwinner,sun50i-h616-pinctrl".  ``r_pio: pinctrl@7022000`` with
+    "allwinner,sun50i-h616-r-pinctrl" only has the always-on pads.
+    """
 
     code = "AW-201"
     name = "pio Pinctrl Node Missing"
@@ -45,13 +56,13 @@ class AW201PioNodeMissing(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        # Check if any GPIO node references a controller
-        gpio_nodes = [
-            name for name in model.devices
-            if "gpio" in name.lower() or "pio" in name.lower()
-        ]
+        found = any(
+            re.fullmatch(r"allwinner,.*(?<!-r)-pinctrl", compat)
+            for node in (model.nodes or model.devices).values() if model.is_enabled(node)
+            for compat in iter_compatibles(node)
+        )
 
-        if not gpio_nodes and model.devices:
+        if not found and model.devices and not model.is_overlay:
             violations.append(
                 self._create_violation(
                     message="No 'pio' or GPIO controller node found in the device tree.",
@@ -72,55 +83,45 @@ class AW201PioNodeMissing(BaseRule):
 
 
 class AW202BankVoltageMismatch(BaseRule):
-    """AW-202: GPIO bank voltage level mismatch."""
+    """AW-202: GPIO bank supply above anything mainline uses.
+
+    No bank is tied to 1.8 V: PC and PG run at 1.8 V on sun50i-a64-pinebook.dts
+    and at 3.3 V on sun50i-h64-remix-mini-pc.dts.  The limit is the highest
+    vcc-p?-supply over the mainline boards of the SoC (`max_io_bank_supply` in the
+    data file).  Without such boards (H3) there is nothing to compare with.
+    """
 
     code = "AW-202"
     name = "GPIO Bank Voltage Mismatch"
     description = (
-        "Certain Allwinner GPIO banks operate at 1.8V (e.g., PC on H616, PG on H3/A64). "
-        "Driving a 1.8V bank with 3.3V IO supply will damage the SoC."
+        "The supply of an Allwinner GPIO bank must not exceed the highest IO bank "
+        "voltage used by the mainline boards of the same SoC."
     )
     severity = "error"
 
-    # Banks known to be 1.8V on Allwinner sun50i (H616/H618/A64)
-    _LOW_VOLTAGE_BANKS = {"pc", "pg"}
-
-    _SUPPLY_PROP_RE = re.compile(r"^vcc-(p[a-z])-supply$")
-
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        used = mainline_data(context.soc_name).get("max_io_bank_supply")
+        if not used:
+            return violations
 
-        for node_name, node in model.devices.items():
-            for prop_name, prop_val in node.properties.items():
-                m = self._SUPPLY_PROP_RE.match(prop_name.lower())
-                if m is None or m.group(1) not in self._LOW_VOLTAGE_BANKS:
-                    continue
-                bank = m.group(1).upper()
-
-                for supply_name in _iter_phandle_names(prop_val):
-                    reg = model.power_tree.nodes.get(supply_name)
-                    if reg is None:
-                        continue
-                    voltage = reg.voltage_max
-                    if voltage > 1.98:
-                        violations.append(
-                            self._create_violation(
-                                message=(
-                                    f"GPIO bank {bank} is a 1.8V bank but is supplied "
-                                    f"at {voltage:.1f}V by {supply_name!r}."
-                                ),
-                                impact=(
-                                    f"Overvoltage on {bank} may permanently damage the SoC IO pad. "
-                                    "Maximum safe voltage for this bank is 1.98V."
-                                ),
-                                suggestion=(
-                                    f"Change the VCC supply for {bank} to a 1.8V regulator output. "
-                                    "Verify the vcc-pb-supply / vcc-pc-supply phandle in your board DTS."
-                                ),
-                                location=f"/soc/pio/{bank}",
-                                affected_nodes=[node_name, supply_name],
-                            )
-                        )
+        for bank, regulator, limit in bank_supplies(model):
+            if limit <= used["microvolt"]:
+                continue
+            violations.append(self._create_violation(
+                message=(
+                    f"GPIO bank {bank} is supplied by {regulator.name!r} with up to "
+                    f"{limit / 1e6:.2f} V; the highest IO bank voltage on {used['boards']} "
+                    f"mainline {context.soc_name} board(s) is {used['microvolt'] / 1e6:.2f} V."
+                ),
+                impact=f"The pads of bank {bank} may be driven above their rating.",
+                suggestion=(
+                    "Check the schematic, then correct the regulator or the "
+                    f"vcc-{bank.lower()}-supply reference."
+                ),
+                location=regulator.path,
+                affected_nodes=[bank, regulator.name],
+            ))
 
         return violations
 
