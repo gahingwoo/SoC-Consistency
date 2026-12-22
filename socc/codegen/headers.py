@@ -2,35 +2,24 @@
 
 ``socc export-headers board.dts [--output soc_hw.h]``
 
-Scans the fully-parsed SoC model and generates a **production-quality C
-header file** containing:
+Scans the fully-parsed SoC model and generates a C header file
+containing:
 
   • Base addresses (``#define XXX_BASE_ADDR 0xFE2B0000UL``)
   • IRQ numbers    (``#define XXX_IRQ_NUM   34``)
-  • Clock IDs      (``#define CLK_XXX       12``)
-  • Voltage constants for regulators
-  • IO sizes / stride for peripheral register maps
+  • Clock indices  (``#define XXX_CLK       12``)
+  • Voltage limits of regulators, where the tree states them
 
-The output compiles with any C89/C99/C11 toolchain and is grouped by
-peripheral class so it can be dropped directly into a bare-metal or RTOS
-project.
-
-────────────────────────────────────────────────────────────────────────────
-Why this matters for students
-────────────────────────────────────────────────────────────────────────────
-Without this tool, a student writing bare-metal code must manually look up
-every register base address in a 5000-page TRM.  One transposed hex digit
-crashes the system with no useful error message.  socc export-headers
-eliminates this class of mistake entirely.
+The output compiles with any C99 toolchain and is grouped by peripheral class.
 """
 
 from __future__ import annotations
 
 import re
-import textwrap
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from socc import dt
 from socc.model import SoC
 
 
@@ -89,105 +78,49 @@ def _to_c_ident(s: str) -> str:
 
 
 def _get_compat(node) -> str:
-    c = node.properties.get("compatible", "")
-    if isinstance(c, (list, tuple)):
-        return " ".join(str(x) for x in c).lower()
-    return str(c).lower()
+    return " ".join(dt.compatibles(node)).lower()
 
 
-def _get_reg(node) -> Optional[Tuple[int, int]]:
-    reg = node.properties.get("reg")
-    # Multi-entry reg parses as list-of-lists — use the first entry.
-    if isinstance(reg, (list, tuple)) and reg and isinstance(reg[0], (list, tuple)):
-        reg = reg[0]
-    if isinstance(reg, (list, tuple)) and len(reg) >= 2:
-        try:
-            cells = [int(c) for c in reg]
-        except (TypeError, ValueError):
-            return None
-        if len(cells) == 4:
-            # 2-cell address + 2-cell size: <hi lo hi lo>
-            return ((cells[0] << 32) | cells[1], (cells[2] << 32) | cells[3])
-        if len(cells) == 3:
-            # 2-cell address + 1-cell size
-            return ((cells[0] << 32) | cells[1], cells[2])
-        return (cells[0], cells[1])
-    if isinstance(reg, (int, float)):
-        return (int(reg), 0)
-    return None
-
-
-def _get_irq(node) -> Optional[int]:
-    val = node.properties.get("interrupts")
-    if isinstance(val, (list, tuple)) and val and isinstance(val[0], (list, tuple)):
-        val = val[0]  # multi-entry interrupts → first entry
-    if isinstance(val, (int, float)):
-        return int(val)
-    if isinstance(val, (list, tuple)) and val:
-        # GIC interrupt cells: [type, number, flags]
-        # type 0 = SPI → add 32 for Linux IRQ number
-        try:
-            if len(val) >= 2:
-                irq_type = int(val[0])
-                irq_num  = int(val[1])
-                return irq_num + (32 if irq_type == 0 else 16)
-            return int(val[0])
-        except (TypeError, ValueError):
-            pass
-    return None
-
-
-def _get_clock_ids(node) -> List[Tuple[str, Any]]:
-    """Return [(clock_name, id), ...] from clock-names + clocks properties."""
-    names = node.properties.get("clock-names", [])
-    clocks = node.properties.get("clocks", [])
-    if isinstance(names, str):
-        names = [names]
-    if not isinstance(clocks, (list, tuple)):
-        clocks = [clocks]
-    # Each clock ref may be a phandle (int) or [phandle, clock_id]
-    results: List[Tuple[str, Any]] = []
-    for i, name in enumerate(names):
-        if i < len(clocks):
-            ref = clocks[i]
-            if isinstance(ref, (list, tuple)) and len(ref) >= 2:
-                results.append((str(name), int(ref[1])))
-            else:
-                results.append((str(name), ref))
-    return results
+def _clock_defines(soc: SoC, node, ident: str) -> List[str]:
+    """``<ident>_<clock-name>_CLK``: index of the clock at its controller."""
+    lines: List[str] = []
+    names = [str(n) for n in dt.flatten(node.properties.get("clock-names"))]
+    refs = list(soc.phandle_args(node.properties.get("clocks", []), "#clock-cells"))
+    for i, (ref, target, args) in enumerate(refs):
+        if len(args) != 1 or type(args[0]) is not int:
+            continue  # fixed clock, or an index of more than one cell
+        name = names[i] if i < len(names) else str(i)
+        lines.append(f"#define {_to_c_ident(f'{ident}_{name}_CLK')}  {args[0]}"
+                     f"  /* of {soc.ref_name(ref, target)} */")
+    return lines
 
 
 # ── Per-device header entry ───────────────────────────────────────────────────
 
 
-def _device_defines(dev_name: str, node, prefix: str) -> List[str]:
+def _device_defines(soc: SoC, node, ident: str) -> List[str]:
     """Return a list of ``#define ...`` lines for this device node."""
     lines: List[str] = []
-    ident = _to_c_ident(prefix)
 
-    reg = _get_reg(node)
-    if reg:
-        base, size = reg
-        base_sfx = "ULL" if base > 0xFFFFFFFF else "UL"
-        lines.append(f"#define {ident}_BASE       0x{base:08X}{base_sfx}")
+    for i, (base, size) in enumerate(dt.regions(node)):
+        n = "" if i == 0 else str(i)
+        lines.append(f"#define {ident}{'_' if n else ''}{n}_BASE       "
+                     f"0x{base:08X}{'ULL' if base > 0xFFFFFFFF else 'UL'}")
         if size > 0:
-            size_sfx = "ULL" if size > 0xFFFFFFFF else "UL"
-            lines.append(f"#define {ident}_SIZE       0x{size:08X}{size_sfx}")
+            lines.append(f"#define {ident}{'_' if n else ''}{n}_SIZE       "
+                         f"0x{size:08X}{'ULL' if size > 0xFFFFFFFF else 'UL'}")
 
-    irq = _get_irq(node)
-    if irq is not None:
-        lines.append(f"#define {ident}_IRQ        {irq}")
+    # GIC interrupt IDs: SPI n is 32 + n, PPI n is 16 + n
+    irqs = [dt.gic_number(irq) for irq in dt.interrupts(soc, node)]
+    for i, irq in enumerate(irqs):
+        if irq is not None:
+            lines.append(f"#define {ident}{f'_{i}' if i else ''}_IRQ        {irq}")
 
-    # Clock IDs
-    for clk_name, clk_id in _get_clock_ids(node):
-        clk_ident = _to_c_ident(f"{prefix}_{clk_name}_CLK")
-        if isinstance(clk_id, int):
-            lines.append(f"#define {clk_ident}  {clk_id}")
+    lines += _clock_defines(soc, node, ident)
 
-    # Clock frequency
-    freq = node.properties.get("clock-frequency")
-    if isinstance(freq, (int, float)) and freq > 0:
-        lines.append(f"#define {ident}_CLK_HZ     {int(freq)}UL")
+    freq = dt.flatten(node.properties.get("clock-frequency"))
+    if len(freq) == 1 and type(freq[0]) is int and freq[0] > 0:
+        lines.append(f"#define {ident}_CLK_HZ     {freq[0]}UL")
 
     return lines
 
@@ -197,17 +130,31 @@ def _device_defines(dev_name: str, node, prefix: str) -> List[str]:
 
 def _regulator_defines(model: SoC) -> List[str]:
     lines: List[str] = []
-    for name, reg in sorted(model.power_tree.nodes.items()):
+    for name in sorted(model.power_tree.nodes):
         ident = _to_c_ident(name)
-        if hasattr(reg, "voltage_min") and reg.voltage_min > 0:
-            lines.append(
-                f"#define {ident}_MIN_UV  {round(reg.voltage_min * 1_000_000)}"
-            )
-        if hasattr(reg, "voltage_max") and reg.voltage_max > 0:
-            lines.append(
-                f"#define {ident}_MAX_UV  {round(reg.voltage_max * 1_000_000)}"
-            )
+        for suffix, volts in zip(("MIN", "MAX"), dt.voltage_range(model, name)):
+            if volts:
+                lines.append(f"#define {ident}_{suffix}_UV  {round(volts * 1_000_000)}")
     return lines
+
+
+def _comment(text: str) -> str:
+    return text.replace("*/", "* /")
+
+
+def _rename_duplicates(groups, duplicates: set) -> None:
+    """Number macros that two devices share: I2C1_2_IRQ of i2c1_2 and of i2c1."""
+    if not duplicates:
+        return
+    seen: Dict[str, int] = {}
+    for devs in groups.values():
+        for _, _, defs in devs:
+            for i, line in enumerate(defs):
+                macro = line.split()[1]
+                if macro in duplicates:
+                    seen[macro] = seen.get(macro, 0) + 1
+                    if seen[macro] > 1:
+                        defs[i] = line.replace(macro, f"{macro}_DUP{seen[macro]}", 1)
 
 
 # ── Main API ──────────────────────────────────────────────────────────────────
@@ -222,19 +169,38 @@ def generate_headers(soc: SoC, dts_name: str = "board.dts",
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     # Group devices by class
-    groups: Dict[str, List[Tuple[str, Any]]] = {label: [] for label, _ in _CLASS_MAP}
+    groups: Dict[str, List[Tuple[str, Any, List[str]]]] = {label: [] for label, _ in _CLASS_MAP}
 
-    for dev_name, node in sorted(soc.devices.items()):
-        compat = _get_compat(node)
-        cls = _classify(dev_name, compat)
-        groups[cls].append((dev_name, node))
+    labels: Dict[str, str] = {}
+    for label, path in soc.labels.items():
+        labels.setdefault(path, label)
+    used: set = set()
+    for node in soc.nodes.values():
+        if not (dt.regions(node) or dt.interrupts(soc, node)):
+            continue
+        # The DTS label is the name in the reference manual (uart2, i2c0)
+        ident = base = _to_c_ident(labels.get(node.path) or node.name)
+        count = 1
+        while ident in used:
+            count += 1
+            ident = f"{base}_{count}"
+        used.add(ident)
+        defs = _device_defines(soc, node, ident)
+        if defs:
+            groups[_classify(node.name, _get_compat(node))].append((ident, node, defs))
+    macros = [d.split()[1] for devs in groups.values() for _, _, defs in devs for d in defs]
+    _rename_duplicates(groups, {m for m in macros if macros.count(m) > 1})
 
     # Build output
     out: List[str] = [
         f"/* AUTO-GENERATED BY SoC-Consistency v{_get_version()} — DO NOT EDIT */",
-        f"/* Source DTS : {dts_name}",
+        f"/* Source DTS : {_comment(dts_name)}",
         f"   SoC        : {soc.name}",
-        f"   Generated  : {timestamp} */",
+        f"   Generated  : {timestamp}",
+        "",
+        "   Names are the labels of the device tree. Addresses are CPU addresses, _IRQ is the",
+        "   GIC interrupt ID, _CLK the index at the clock controller. Interrupts of other",
+        "   controllers (GPIO, PMIC) are left out. */",
         "",
         f"#ifndef {guard}",
         f"#define {guard}",
@@ -265,26 +231,11 @@ def generate_headers(soc: SoC, dts_name: str = "board.dts",
         out.append(f"/* {'─'*64} */")
         out.append("")
 
-        # Counter for duplicate names (e.g. I2C0, I2C1, I2C2…)
-        class_counts: Dict[str, int] = {}
-
-        for dev_name, node in devs:
-            compat = _get_compat(node)
-            # Generate a clean prefix: strip vendor prefix from compatible
-            clean_compat = re.sub(r"^[a-z0-9_-]+,", "", compat.split()[0]) if compat else ""
-            base = _to_c_ident(clean_compat or dev_name)
-            count = class_counts.get(base, 0)
-            class_counts[base] = count + 1
-            prefix = f"{base}{count}" if count > 0 else base
-
-            # Comment line
-            out.append(f"/* {dev_name}  [{compat.split()[0] if compat else 'n/a'}] */")
-
-            defs = _device_defines(dev_name, node, prefix)
-            if defs:
-                out.extend(defs)
-            else:
-                out.append(f"/* (no reg/irq data extracted) */")
+        for ident, node, defs in devs:
+            compat = dt.compatibles(node)
+            state = "" if soc.is_enabled(node) else "  disabled in this device tree"
+            out.append(f"/* {_comment(node.path)}  [{_comment(compat[0]) if compat else 'n/a'}]{state} */")
+            out.extend(defs)
             out.append("")
 
     # Power / Regulators section

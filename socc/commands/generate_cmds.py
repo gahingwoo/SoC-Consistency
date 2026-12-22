@@ -8,6 +8,7 @@ from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, auto_detect_soc,
     parse_dts_file, parse_dts_cached, Path, Optional,
 )
+from socc.commands._load import load_model
 
 
 @click.group("generate")
@@ -129,16 +130,14 @@ def generate_headers(dts_file: str, soc: Optional[str], output: Optional[str],
 
     \b
     Examples:
-        socc generate headers board.dts > soc_hw.h
+        socc generate headers board.dts --stdout > soc_hw.h
         socc generate headers board.dts -o include/soc_hw.h
+
+    Names follow the DTS labels (UART2_BASE). Devices that are disabled in the
+    tree are included and marked.
     """
     from socc.codegen.headers import generate_headers as _gen_headers
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     header = _gen_headers(model, dts_name=Path(dts_file).name,
                           include_regulators=not skip_regulators)
     if to_stdout:
