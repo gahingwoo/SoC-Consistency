@@ -22,6 +22,7 @@ from typing import FrozenSet, List, Optional, Tuple
 from socc.model import SoC, Violation
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 from socc.rules.common._classifiers import is_dma_master
+from socc.rules.common.iommu_rules import unprotected_masters
 
 
 # ── Classifier sets ───────────────────────────────────────────────────────────
@@ -99,11 +100,12 @@ class SEC201SecureMemoryLeakage(BaseRule):
     DMA master has an accessible memory window that overlaps the secure
     carveout the rule fires.
 
-    Because the SoC model does not carry a full physical memory map, this
-    rule uses heuristics: it flags any DMA master whose ``memory-region``
-    phandle points at a node with ``no-map``, or whose compatible string
-    references iommu/smmu-less GPU/NPU/VPU while a ``no-map`` secure region
-    exists.
+    Reported are a DMA master whose ``memory-region`` is a secure region (error)
+    and, on a SoC with an IOMMU, a master that lost its place behind it while
+    secure regions exist (warning; see unprotected_masters).  A master that is not
+    behind an IOMMU in mainline either is no finding: sm8250-xiaomi-elish-boe.dts
+    has a secure region and pcie@1c00000 with iommu-map, and TrustZone keeps
+    other masters out of its memory without the help of Linux.
     """
 
     code = "SEC-201"
@@ -144,31 +146,22 @@ class SEC201SecureMemoryLeakage(BaseRule):
             if r:
                 secure_ranges.append((sname, r[0], r[1]))
 
-        # Find DMA masters without explicit IOMMU protection
+        unprotected = {node.path for node in unprotected_masters(model, context.soc_name)}
+
         for dev_name, dev_node in model.devices.items():
             if not model.is_enabled(dev_node):
                 continue
             compat = _get_compatible_str(dev_node.properties)
-            # A DMA engine (pl330 / axi-dmac) can itself reach secure memory, so
-            # — unlike the IOMMU rule — we do *not* exclude controller nodes here.
-            if not is_dma_master(
-                compat, dev_node.properties,
-                name=dev_name, match_name=True, exclude_dma_engines=False,
-            ):
-                continue
-            # display-subsystem is a virtual bus aggregator, not a DMA master itself.
-            if "display-subsystem" in compat:
-                continue
-
-            # Check if IOMMU is present (provides isolation)
-            has_iommu = "iommus" in dev_node.properties or "dma-ranges" in dev_node.properties
-
-            # Check if memory-region points to a no-map node
-            mem_region = dev_node.properties.get("memory-region")
             overlaps_secure = False
             overlap_name = ""
-
-            if mem_region:
+            mem_region = dev_node.properties.get("memory-region")
+            # A DMA engine (pl330 / axi-dmac) can itself reach secure memory, so
+            # — unlike the IOMMU rule — we do *not* exclude controller nodes here.
+            # The key may be a path; only the name of the node itself counts.
+            if mem_region and "display-subsystem" not in compat and is_dma_master(
+                compat, dev_node.properties,
+                name=dev_node.name, match_name=True, exclude_dma_engines=False,
+            ):
                 mem_str = str(mem_region).lower()
                 for _, region, _ in model.phandle_args(mem_region, None):
                     if any(region is node for _, node in secure_nodes):
@@ -179,26 +172,23 @@ class SEC201SecureMemoryLeakage(BaseRule):
                         overlap_name = sname
                         break
 
-            # Even without explicit memory-region, flag iommu-less DMA masters
-            # when secure regions exist — unless SMMU/IOMMU is present
-            if (overlaps_secure or not has_iommu) and secure_ranges:
+            if (overlaps_secure or dev_node.path in unprotected) and secure_ranges:
                 severity = "error" if overlaps_secure else "warning"
                 msg = (
                     f"DMA master {dev_name!r} "
                     + (
                         f"has memory-region pointing at secure node {overlap_name!r}."
                         if overlaps_secure
-                        else "has no IOMMU (iommus property missing) while secure "
-                             "carveout(s) exist in the system."
+                        else "is not attached to the IOMMU (iommus property missing) while "
+                             "secure carveout(s) exist in the system."
                     )
                 )
                 violations.append(
                     self._create_violation(
                         message=msg,
                         impact=(
-                            "Without IOMMU isolation, a compromised user-space driver "
-                            "can use this DMA master to read or write OP-TEE / TF-A "
-                            "secure memory — bypassing TrustZone protection."
+                            "Only the TrustZone memory firewall, if the firmware sets it "
+                            "up, keeps this master away from the secure memory."
                         ),
                         suggestion=(
                             f"Add 'iommus = <&iommu_node>;' to the {dev_name} node "

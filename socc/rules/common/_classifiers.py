@@ -15,6 +15,7 @@ rule and the secure-memory rule the moment it is added to ``DMA_MASTER_TOKENS``.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, FrozenSet, Optional
 
 # ── DMA bus masters ──────────────────────────────────────────────────────────
@@ -78,6 +79,15 @@ def compat_str(props: Dict[str, Any]) -> str:
     return str(val).lower()
 
 
+def _has_token(text: str) -> bool:
+    """True if a word of *text* starts with a DMA master token.
+
+    "isp" is in "imx8mp-isp", but "allwinner,sun50i-h6-display-engine" and
+    "visionox,rm69299-1080p-display" are no image signal processors.
+    """
+    return any(re.search(rf"(?<![a-z]){re.escape(tok)}", text) for tok in DMA_MASTER_TOKENS)
+
+
 def is_iommu_controller(compat: str) -> bool:
     """Return True if *compat* identifies an IOMMU / SMMU controller."""
     return any(tok in compat for tok in IOMMU_CONTROLLER_TOKENS)
@@ -111,10 +121,8 @@ def is_dma_master(
         return False
     if exclude_dma_engines and any(tok in compat for tok in DMA_ENGINE_CONTROLLER_TOKENS):
         return False
-    if props is not None and "dmas" in props:
+    if props is not None and {"dmas", "#phy-cells", "#interconnect-cells"} & set(props):
+        # sm8250.dtsi: phy@1c06000 ("...-pcie-phy") and interconnect@9990000
+        # ("qcom,sm8250-npu-noc") are named after the master they serve
         return False
-    if any(tok in compat for tok in DMA_MASTER_TOKENS):
-        return True
-    if match_name and name and any(tok in name.lower() for tok in DMA_MASTER_TOKENS):
-        return True
-    return False
+    return _has_token(compat) or bool(match_name and name and _has_token(name.lower()))
