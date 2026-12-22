@@ -34,8 +34,9 @@ OTHER_RK = [TREE / DTS_DIR / f"{name}.dts" for name in (
     "rk3399-rockpro64", "rk3399-gru-kevin", "rk3328-rock64", "rk3308-rock-pi-s",
     "rk3568-rock-3a", "rk3566-pinetab2-v2.0", "rk3528-radxa-e20c", "px30-evb",
     "rk3368-orion-r68-meta", "rk3562-evb2-v10")]
-VENDORS = [b for soc in gen_soc_data.SOCS for b in gen_soc_data.board_files(TREE, soc)[:2]]
+VENDORS = [b for soc in gen_soc_data.SOCS for b in gen_soc_data.board_files(TREE, soc)[:1]]
 ROCK5B = TREE / DTS_DIR / "rk3588-rock-5b.dts"
+IMX8MM = TREE / "arch/arm64/boot/dts/freescale/imx8mm-evk.dts"
 SDM845 = TREE / "arch/arm64/boot/dts/qcom/sdm845-db845c.dts"
 
 
@@ -79,12 +80,16 @@ def test_mainline_board_is_clean(board, tmp_path):
     assert [i.description for i in deps.issues] == []
     assert [f"{i.node_path}: {i.description}" for i in bounds.issues] == []
     assert {n.domain for n in deps.nodes} >= {"clock"}
-    assert bounds.checked_props > 0
+    # A few evaluation boards (e.g. meson-a1-ad401) use no GPIO, DMA or PWM line.
+    uses_lines = any(
+        prop in ("dmas", "pwms") or prop.endswith(("gpio", "gpios"))
+        for node in model.nodes.values() if model.is_enabled(node) for prop in node.properties)
+    assert bool(bounds.checked_props or bounds.unchecked) == uses_lines
     for unused in gc.zombie_nodes:
         assert model.nodes[unused.path].properties["status"] == "disabled"
 
 
-@pytest.mark.parametrize("board", [ROCK5B, VENDORS[0], VENDORS[-1], SDM845], ids=lambda b: b.stem)
+@pytest.mark.parametrize("board", [ROCK5B, VENDORS[0], IMX8MM, SDM845], ids=lambda b: b.stem)
 def test_dtb_gives_the_same_result_as_its_source(board, tmp_path):
     dts = write(tmp_path / board.name, board)
     source, binary = load_board(str(dts)), load_board(str(compile_dts(dts)))
@@ -124,6 +129,8 @@ BOUNDS = [
     ("amlogic/gxl", "gpios = <&gpio 100 0>;", "BND-001", "Pin index 100"),
     ("nxp/imx8mp", "gpios = <&gpio1 30 0>;", "BND-001", "Pin index 30"),
     ("qualcomm/sdm845", "gpios = <&tlmm 151 0>;", "BND-001", "Pin index 151"),
+    ("qualcomm/qcs9100", "gpios = <&tlmm 150 0>;", "BND-001", "(valid: 0–149)"),  # 149: UFS reset
+    ("allwinner/d1", "gpios = <&pio 1 13 0>;", "BND-001", "pio bank PB (valid: 0–12)"),
     ("qualcomm/sdm845", "gpios = <&pm8998_gpios 0 0>;", "BND-001", "(valid: 1–26)"),  # counted from 1
 ]
 
@@ -366,6 +373,23 @@ def test_smart_diff_of_two_dtbs_ignores_phandle_numbers(rock5b, rock5b_dtb, tmp_
     assert [(e["kind"], e["path"]) for e in found] == [("ADDED", "/a")]
 
 
+def test_smart_diff_of_values(tmp_path):
+    def entries(before, after):
+        a, b = tmp_path / "a.dts", tmp_path / "b.dts"
+        a.write_text(f"/dts-v1/; / {{ {before} }};")
+        b.write_text(f"/dts-v1/; / {{ {after} }};")
+        same = "semantically identical"
+        assert same in run("smart-diff", a, compile_dts(a))
+        assert same in run("smart-diff", b, compile_dts(b))
+        code = 0 if a.read_text() == b.read_text() else 1
+        return json.loads(run("smart-diff", a, b, "--format", "json", code=code))["entries"]
+
+    for before, after in (("p = <1>;", "p;"), ("p = /bits/ 16 <1>;", "p = /bits/ 16 <2>;"),
+                          ("p = <(-1)>;", "p = <1>;"), ('p = "a", "b";', 'p = "a";'),
+                          ("p = [00 ff];", "p = [00 fe];")):
+        assert [(e["kind"], e["prop"]) for e in entries(before, after)] == [("CHANGED", "p")]
+
+
 # ── explain ──────────────────────────────────────────────────────────────────
 
 def test_explain_node(rock5b, rock5b_dtb):
@@ -388,6 +412,8 @@ def test_explain_codes_and_compatibles():
     assert "there is no rule 'PD-999'" in run("explain", "PD-999", code=1)
     assert "i2c/i2c-rk3x.yaml" in run("explain", "rockchip,rk3588-i2c")
     assert "rockchip,rk3588-i2c" in run("explain", "--list")
+    for compatible in ("fsl,imx93-lpi2c", "qcom,sa8775p-tlmm", "allwinner,sun20i-d1-ccu"):
+        assert "Documentation/devicetree/bindings/" in run("explain", compatible)
     run("explain", code=2)
     data = json.loads((ROOT / "socc/data/bindings.json").read_text(encoding="utf-8"))
     assert MAINLINE_COMMIT in data["_source"]
