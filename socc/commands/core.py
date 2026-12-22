@@ -1189,8 +1189,8 @@ def decompile(dtb_file: str, soc: Optional[str], output: Optional[str],
 def _peripheral_addresses(soc_name: str) -> dict:
     """Map base address -> comment, from the data generated from mainline Linux.
 
-    Only Rockchip data files are generated; the others are unverified and list
-    several GPIO banks at one base, so an address does not identify a bank.
+    Rockchip only: the other vendors have several GPIO banks at one base, so an
+    address does not identify a bank.
     """
     from socc.rules.rockchip.power_rules import mainline_data
 

@@ -357,10 +357,11 @@ topology, and common pitfalls of each family.
 
 | Vendor | SoC families | Notes |
 |--------|-------------|-------|
-| Rockchip | RK3399, RK3568, RK3576, **RK3588**, RK3588S | GPIO banks, power domains, CRU |
-| Allwinner | H616, H618, T507, A527 | AXP PMIC sequences, 1.8V IO banks |
+| Rockchip | PX30, RK3308, RK3326, RK3328, RK3368, RK3399, RK3528, RK3562, RK3566, RK3568, RK3576, **RK3588**, RK3588S | GPIO banks, power domains, CRU |
+| Allwinner | H3, A64, H6, H616, H618, A523, A527 | AXP PMIC supplies, IO bank voltages |
+| Amlogic | GXBB, GXL, G12A, G12B, SM1 | Clock and pin controllers, AO domain |
 | NXP | i.MX8M Plus, i.MX8M Mini | CCM, IOMUXC, power gating |
-| Qualcomm | SDM845, SM8550 | GCC node dependency |
+| Qualcomm | SC7180, SDM845, SM8250, QCS6490 | GCC, TLMM, RPMh power domains |
 | Generic | any ARM/ARM64 | GIC, GPIO, DMA, PWM, IRQ rules |
 
 Adding a new SoC requires only a YAML hardware-constraint file:
@@ -421,6 +422,7 @@ is included at [`.github/workflows/publish.yml`](.github/workflows/publish.yml).
 
 | Version | Highlights |
 |---------|-----------|
+| **v1.7.0** | `socc check` verified on every mainline board of the supported Rockchip, Allwinner, Amlogic, i.MX 8M Plus and Qualcomm SoCs with a data file: no errors on the 64 RK3588/RK3576 boards (was 46–91 each); SoC addresses generated from mainline Linux; new rules PD-010/011/012, PIN-203/204, BUS-404; `check --constraints`; pinmap lists the pads a board uses; exit code 1 when a rule crashes |
 | **v1.6.0** | Full-codebase audit: ~65 verified bug fixes. `&label {}` override parsing, cell-expression evaluation, boolean properties; real power-tree edges from `vin-supply`; revived dead vendor rules (QC/AW/ML/PIN packs); suspend simulation actually simulates (PS/CG checks live); 64-bit `reg` handling in memmap/AMP/headers/QEMU; `check -o` / `fix -o`; ssh & HTML injection fixes |
 | **v1.5.0** | NXP i.MX clock/power/GPIO rules (IMX-101/102/201/202/301/302); Allwinner IOMMU `AW-301` + Amlogic security `ML-301`; BUS/IRQ/MEM/PD-009 checks promoted to all vendors; byte-array + `/delete-*/` parsing; buildable QEMU GICv3/PL011 codegen; fix duplicate `PD-007`→`PD-009` |
 | **v1.4.5** | Interactive preprocessing prompt (TTY-only); `--no-preprocess`, `-y/--yes`, `--include DIR` |

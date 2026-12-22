@@ -5,7 +5,22 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.7.0] — 2026-12-22
+
+`socc check` is now tested against real boards: every mainline board of the SoCs
+below, at a pinned Linux commit, from source and compiled to `.dtb`.
+
+### Upgrade notes
+
+- `socc check` exits 1 when a rule crashes; it used to report a pass.
+- New rules can report errors on boards that passed before: PD-010, PD-011,
+  PD-012, PIN-203, PIN-204, BUS-404, and BND-001/002/003, which now run in
+  `check`.
+- `socc viz pinmap` csv/xlsx: the column `Drive Strength mA` is now
+  `Drive Strength`, because RK3588 boards give a level and not mA.
+- AW-202 no longer treats Allwinner banks PC and PG as 1.8 V only. AW-202 and,
+  for the non-Rockchip SoCs below, THM-001 compare with the highest value on the
+  mainline boards of the SoC.
 
 ### Fixed
 
@@ -20,7 +35,21 @@ Releases follow [Semantic Versioning](https://semver.org/).
   `socc bootstrap` writes there and no longer replaces an existing file unless
   `--output-dir` is given.
 - Cached results are invalidated when rules, parser or data change.
-
+- **False errors on the 294 mainline boards of A64, H3, H6, H616, A523/A527,
+  GXBB, GXL, G12A, G12B, SM1, i.MX 8M Plus, SC7180, SDM845, SM8250 and QCS6490**:
+  1,730 errors before, 103 now. Those 103 are inconsistencies in the mainline
+  sources, mostly unit addresses that differ from `reg`.
+- Addresses, compatibles, GPIO banks and CPU types of these SoCs are generated
+  from mainline; many were wrong. A733 and SC2 have no mainline board and are
+  marked unverified.
+- SM1, H64, H700, H728 and QCM6490 boards are detected correctly.
+- AW-201, ML-201, IMX-301 and QC-001 report a missing controller that a similar
+  name used to hide.
+- `.dtb` files decompiled by dtc 1.7.0 (Ubuntu 24.04): string lists were read as
+  one string, which gave false BUS-401 and PIN-301 errors and hid others.
+- `socc decompile` adds its address comments again (Rockchip) and says when it has
+  no data for a SoC.
+- `socc viz pinmap` creates the output directory for csv and xlsx.
 - False warnings on mainline Rockchip boards: DMA-001, SEC-201, SEC-202, CK-107,
   PD-005, PD-007, PWR-101, PWR-102, GEN-401, CK-104, PD-006, MM-006 and PIN-301
   judge what the device tree says instead of names. The 64 RK3588 / RK3576
@@ -36,6 +65,8 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 - `socc check --constraints YAML` supplies limits to PD-002, PD-004, CK-103,
   PIN-202, BUS-40x, MEM-30x and IRQ-50x.
+- `socc viz pinmap board.dts` lists the pads a Rockchip board uses, with function,
+  pull, drive strength and user. The page says that ball positions are unverified.
 - PIN-204 (pad does not exist); BND-001 covers GPIO interrupts and `gpio-hog`.
 - Rockchip rules run for PX30, RK3326, RK3368 and RK3562.
 - PD-010 (power domain not found), PD-011 (CPU/GPU/NPU supply differs from all
