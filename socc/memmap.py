@@ -1,40 +1,54 @@
 """
-Memory Map Overlap & Out-of-Bounds Scanner
-==========================================
+Memory Map Overlap Scanner
+==========================
 
-Extracts every ``reg = <...>`` property from the parsed SoC device tree,
-converts each entry to a half-open interval [base, base+size), then runs a
-sweep-line algorithm to find overlapping, duplicate, and zero-size regions.
+Decodes the ``reg`` of every node with the cell sizes of its parent, translates
+the addresses to CPU addresses through the ``ranges`` of every bus above it, and
+reports enabled nodes that claim the same addresses.
 
-Also detects:
-  - Regions larger than the physical address window (suspicious size)
-  - Nodes that declare zero-size windows (likely copy-paste artefacts)
-  - Nodes sharing the exact same base address (100 % overlap)
+  MM-001  two nodes claim the identical window
+  MM-002  one window lies inside a window of another node
+  MM-003  two windows overlap in part
+  MM-004  zero-size window
+  MM-005  suspiciously large window
+  MM-007  window outside the ranges of its bus, so no CPU address leads to it
+
+A register window that no ``ranges`` leads to the CPU is not in this map: I2C,
+SPI and MDIO addresses, flash partitions, NVMEM cells, offsets inside a syscon.
+
+Only enabled nodes (status of the node and of all its ancestors) are compared.
+SoC files describe one block in several ways and leave the board to enable one
+of them, so a disabled node claims nothing.  The report says how many windows
+were left out for this reason.
 
 CLI entry:
-  socc check-memory board.dts
-  socc check-memory board.dts --min-severity warning
+  socc analyze memory board.dts
 """
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from socc.model import SoC, IRNode
+from socc.model.soc import _flatten
+from socc.rules.base import iter_compatibles
+from socc.rules.common.reg_rules import _cell_count, _incomplete_reg, reg_regions
 
 
 # ── Data classes ──────────────────────────────────────────────────────────────
 
 @dataclass
 class MemRegion:
-    """A single contiguous MMIO window claimed by a DTS node."""
+    """A single contiguous window of CPU addresses claimed by a DTS node."""
     node_name: str
     node_path: str
     base:  int          # inclusive start address
     size:  int          # byte length
     end:   int          # exclusive end  (base + size)
     index: int = 0      # which <reg> tuple this came from (multi-reg nodes)
+    node:  Optional[IRNode] = field(default=None, repr=False)
 
 
 @dataclass
@@ -51,11 +65,14 @@ class MemIssue:
 @dataclass
 class MemMapReport:
     """Full report from check_memory()."""
-    regions:      List[MemRegion] = field(default_factory=list)
+    regions:      List[MemRegion] = field(default_factory=list)  # enabled nodes
     issues:       List[MemIssue]  = field(default_factory=list)
     fatal_count:  int = 0
     error_count:  int = 0
     warning_count: int = 0
+    disabled:     List[MemRegion] = field(default_factory=list)  # not compared
+    unmapped:     int = 0  # windows without a CPU address (I2C, partitions, ...)
+    undecoded:    List[str] = field(default_factory=list)  # paths; reg does not fit the cell sizes
 
     # Quick helpers
     @property
@@ -67,163 +84,317 @@ class MemMapReport:
         return self.fatal_count == 0 and self.error_count == 0
 
 
-# ── Address extraction ────────────────────────────────────────────────────────
-
-# Suspicious single-region size threshold (> 4 GiB on a 32-bit bus is wrong)
-_SUSPICIOUS_SIZE = 0x1_0000_0000   # 4 GiB
+# ── Address translation ───────────────────────────────────────────────────────
 
 # Treat regions larger than this as "whole address space" (catch 0xffffffff typos)
-_MAX_PLAUSIBLE_SIZE = 0x2000_0000  # 512 MiB — adjust per platform as needed
+_MAX_PLAUSIBLE_SIZE = 0x2000_0000  # 512 MiB
 
 
-def _parent_cells(node: IRNode) -> Optional[Tuple[int, int]]:
-    """Return (#address-cells, #size-cells) from the node's parent, if known."""
-    parent = getattr(node, "parent", None)
-    if parent is None:
+def _number(cells: List[int]) -> int:
+    """Combine big-endian 32-bit cells into a single integer."""
+    value = 0
+    for cell in cells:
+        value = value << 32 | cell & 0xFFFF_FFFF
+    return value
+
+
+def _split_address(cells: List[int]) -> Tuple[int, int]:
+    """Return (address space, address).
+
+    A 3-cell address has flags in its first cell.  On PCI, bits 25-24 select
+    configuration, I/O or memory space (IEEE 1275 PCI binding, 2.2.1.1); 32-bit
+    and 64-bit memory are one space.
+    """
+    if len(cells) < 3:
+        return 0, _number(cells)
+    return min(cells[0] >> 24 & 3, 2), _number(cells[1:])
+
+
+def _through_ranges(bus: IRNode, space: int, address: int) -> Optional[Tuple[int, int]]:
+    """Translate an address on *bus* to the bus above it.
+
+    Follows of_translate_one() in drivers/of/address.c: no ``ranges`` means the
+    children are not reachable from above, an empty one maps 1:1.
+    """
+    ranges = bus.properties.get("ranges")
+    if ranges is None:
         return None
-    props = getattr(parent, "properties", None)
-    if not isinstance(props, dict):
+    if ranges is True:
+        return space, address
+    cells = _flatten(ranges)
+    n_child = _cell_count(bus, "#address-cells", 2)
+    n_parent = _cell_count(bus.parent, "#address-cells", 2)
+    step = n_child + n_parent + _cell_count(bus, "#size-cells", 1)
+    if len(cells) % step or not all(type(cell) is int for cell in cells):
         return None
-    ac = props.get("#address-cells")
-    sc = props.get("#size-cells")
-    if isinstance(ac, int) and isinstance(sc, int) and ac > 0 and sc >= 0:
-        return ac, sc
+    for i in range(0, len(cells), step):
+        entry = cells[i:i + step]
+        child_space, start = _split_address(entry[:n_child])
+        size = _number(entry[n_child + n_parent:])
+        if child_space == space and start <= address < start + size:
+            parent_space, base = _split_address(entry[n_child:n_child + n_parent])
+            return parent_space, base + address - start
     return None
 
 
-def _cells_to_int(cells: List[int]) -> int:
-    """Combine big-endian 32-bit cells into a single integer."""
-    val = 0
-    for c in cells:
-        val = (val << 32) | (c & 0xFFFF_FFFF)
-    return val
+def cpu_regions(node: IRNode) -> List[Optional[Tuple[int, int]]]:
+    """``(CPU address, size)`` for each reg entry; None for one not in the CPU map."""
+    return [_translate(node.parent, *entry) for entry in _bus_regions(node)]
 
 
-def _decode_flat_reg(
-    items: List[int], cells: Optional[Tuple[int, int]]
-) -> List[Tuple[int, int]]:
-    """Decode a flat cell list into [(base, size), ...]."""
-    results: List[Tuple[int, int]] = []
-
-    if cells is not None:
-        ac, sc = cells
-        stride = ac + sc
-        if stride > 0 and len(items) % stride == 0:
-            for i in range(0, len(items), stride):
-                base = _cells_to_int(items[i:i + ac])
-                size = _cells_to_int(items[i + ac:i + stride])
-                results.append((base, size))
-            return results
-        # Malformed w.r.t. declared cells — fall through to heuristic.
-
-    # Heuristic path (no parent cell info available).
-    # Treat as 64-bit [addr_hi, addr_lo, size_hi, size_lo] only when EVERY
-    # region's hi-words are zero — a 32-bit region whose base happens to be 0
-    # (e.g. memory@0) must not be folded into a bogus 64-bit region.
-    if len(items) % 4 == 0 and all(
-        items[i] == 0 and items[i + 2] == 0 for i in range(0, len(items), 4)
-    ):
-        for i in range(0, len(items), 4):
-            base = (items[i] << 32) | items[i + 1]
-            size = (items[i + 2] << 32) | items[i + 3]
-            results.append((base, size))
-    elif len(items) % 2 == 0:
-        # Standard 32-bit: [base, size, base, size, ...]
-        for i in range(0, len(items), 2):
-            results.append((items[i], items[i + 1]))
-    else:
-        # Odd count: treat as single base address, size unknown
-        results.append((items[0], 0))
-
-    return results
+def _bus_regions(node: IRNode) -> List[Tuple[int, int, int]]:
+    """``(space, address, size)`` for each reg entry, as seen on the bus of *node*."""
+    parent = node.parent
+    if parent is None or not _cell_count(parent, "#size-cells", 1):
+        return []  # a number on some other bus, e.g. an I2C address or a CPU id
+    if _cell_count(parent, "#address-cells", 2) != 3:
+        return [(0, start, size) for start, size in reg_regions(node)]
+    cells = _flatten(node.properties.get("reg", []))
+    step = 3 + _cell_count(parent, "#size-cells", 1)
+    entries = [cells[i:i + step] for i in range(0, len(cells) - step + 1, step)]
+    if parent.properties.get("device_type") == "pci":
+        # Without the top bit the entry is the size of a BAR that gets its
+        # address at boot (wifi@0,0 in rk3399-gru-scarlet-dumo.dts); space 0 is
+        # the configuration space, which is not memory.
+        entries = [entry for entry in entries if entry[0] >> 31 and entry[0] >> 24 & 3]
+    return [_split_address(entry[:3]) + (_number(entry[3:]),) for entry in entries]
 
 
-def _extract_regions(node: IRNode) -> List[Tuple[int, int]]:
-    """
-    Return [(base, size), ...] from a node's ``reg`` property.
+def _translate(bus: IRNode, space: int, address: int, size: int) -> Optional[Tuple[int, int]]:
+    while bus.parent is not None:
+        position = _through_ranges(bus, space, address)
+        if position is None:
+            return None
+        space, address = position
+        bus = bus.parent
+    # The top of a source fragment may be an unresolved `&label` node.
+    return (address, size) if bus.path == "/" else None
 
-    DTS reg encoding comes in several flavours:
-      - Flat list of 32-bit cells:      [base, size, ...]
-      - Comma-separated multi-entry:    [[base, size], [base, size], ...]
-      - 64-bit addresses:               [base_hi, base_lo, size_hi, size_lo, ...]
-      - Mixed #address-cells / #size-cells (from parent node when available,
-        otherwise guessed from list shape)
-    """
-    raw = node.properties.get("reg")
-    if raw is None:
-        return []
 
-    if isinstance(raw, int):
-        raw = [raw]
-    if not isinstance(raw, list):
-        return []
-
-    cells = _parent_cells(node)
-
-    def _to_ints(vals: List[Any]) -> Optional[List[int]]:
-        out: List[int] = []
-        for x in vals:
-            if x is None:
-                continue
-            if isinstance(x, int):
-                out.append(x)
-            else:
-                try:
-                    out.append(int(x))
-                except (TypeError, ValueError):
-                    return None  # symbolic cell — cannot decode
-        return out
-
-    # Multi-entry reg parses as a list of lists: each sub-list is one entry.
-    if raw and all(isinstance(x, list) for x in raw):
-        results: List[Tuple[int, int]] = []
-        for entry in raw:
-            ints = _to_ints(entry)
-            if ints:
-                results.extend(_decode_flat_reg(ints, cells))
-        return results
-
-    # Flat list of cells (flatten any stray nested lists defensively).
-    flat: List[Any] = []
-    for x in raw:
-        if isinstance(x, list):
-            flat.extend(x)
-        else:
-            flat.append(x)
-    items = _to_ints(flat)
-    if not items:
-        return []
-    return _decode_flat_reg(items, cells)
+def _is_outside_ranges(bus: IRNode, space: int, address: int) -> bool:
+    """True if a non-empty ``ranges`` on the way up has no entry for the address."""
+    while bus.parent is not None:
+        position = _through_ranges(bus, space, address)
+        if position is None:
+            return isinstance(bus.properties.get("ranges"), list)
+        space, address = position
+        bus = bus.parent
+    return False
 
 
 def build_regions(soc: SoC) -> List[MemRegion]:
-    """Walk all SoC devices and collect MemRegion objects."""
-    regions: List[MemRegion] = []
-    for dev_name, node in soc.devices.items():
-        tuples = _extract_regions(node)
-        for idx, (base, size) in enumerate(tuples):
-            if base == 0 and size == 0:
-                continue  # skip empty placeholder
-            regions.append(MemRegion(
-                node_name=dev_name,
-                node_path=node.path,
-                base=base,
-                size=size,
-                end=base + size,
-                index=idx,
-            ))
-    return regions
+    """Windows of all enabled nodes, at CPU addresses."""
+    return _scan(soc).regions
+
+
+def _scan(soc: SoC) -> MemMapReport:
+    report = MemMapReport()
+    for node in soc.nodes.values():
+        if "reg" not in node.properties or node.parent is None:
+            continue
+        enabled = soc.is_enabled(node)
+        if _incomplete_reg(node) or not all(
+                type(cell) is int for cell in _flatten(node.properties["reg"])):
+            if enabled:
+                report.undecoded.append(node.path)
+            continue
+        for index, entry in enumerate(_bus_regions(node)):
+            region = _translate(node.parent, *entry)
+            if region is None:
+                space, address, size = entry
+                if enabled and _is_outside_ranges(node.parent, space, address):
+                    report.issues.append(_outside_issue(node, index, address, size))
+                else:
+                    report.unmapped += 1
+                continue
+            base, size = region
+            (report.regions if enabled else report.disabled).append(MemRegion(
+                node_name=node.name, node_path=node.path, base=base, size=size,
+                end=base + size, index=index, node=node))
+    return report
+
+
+def _outside_issue(node: IRNode, index: int, address: int, size: int) -> MemIssue:
+    """No enabled node of any mainline (v7.4) board has such a window."""
+    return MemIssue(
+        severity="ERROR", rule_id="MM-007",
+        node_a=MemRegion(node.name, node.path, address, size, address + size, index, node),
+        node_b=None,
+        description=(
+            f"Window outside the bus: no ranges entry above {node.path} "
+            f"covers 0x{address:08X}"
+        ),
+        suggestion="Correct the base address, or the ranges of the bus.",
+    )
+
+
+# ── Overlaps that are part of the design ──────────────────────────────────────
+#
+# Each criterion below is a statement the device tree itself makes.  The files
+# named are the mainline (v7.4) sources that need it.
+
+# Properties that name another node, and the cells that follow the phandle.  A
+# table, because the phandles in a compiled tree are plain numbers.
+_REFERENCES = {
+    "clocks": "#clock-cells", "power-domains": "#power-domain-cells",
+    "resets": "#reset-cells", "phys": "#phy-cells", "iommus": "#iommu-cells",
+    "phy-handle": None, "remote-endpoint": None, "qcom,gmu": None,
+}
+
+# A window this small is a few registers, not a peripheral of its own.
+_REGISTER_SLICE = 0x100
+
+
+def _is_ram(region: MemRegion) -> bool:
+    return (region.node.properties.get("device_type") == "memory"
+            or region.node_name.partition("@")[0] == "memory") and region.node_path.count("/") == 1
+
+
+def _is_reserved(region: MemRegion) -> bool:
+    return region.node.parent.path == "/reserved-memory"
+
+
+def _is_syscon(region: MemRegion) -> bool:
+    return "syscon" in iter_compatibles(region.node)
+
+
+def _inside(inner: MemRegion, outer: MemRegion) -> bool:
+    return outer.base <= inner.base and inner.end <= outer.end
+
+
+def _is_ancestor(a: MemRegion, b: MemRegion) -> bool:
+    return b.node_path.startswith(a.node_path + "/")
+
+
+def refers_to(soc: SoC, a: IRNode, b: IRNode,
+              references: Dict[str, Optional[str]] = _REFERENCES) -> bool:
+    """True if *a* or a node below it has a phandle to *b* or a node below it."""
+    def subtree(node: IRNode) -> Iterator[IRNode]:
+        yield node
+        for child in node.children:
+            yield from subtree(child)
+
+    def targets(node: IRNode) -> Iterator[IRNode]:
+        for name, cells_name in references.items():
+            for _, target, _ in soc.phandle_args(node.properties.get(name, []), cells_name):
+                if target is not None:
+                    yield target
+
+    nodes = list(subtree(a))
+    if "qcom,gmu" in references:
+        # The GMU is the management half of the GPU: gpu@3d00000 covers
+        # clock-controller@3d64000, which only its GMU names (glymur.dtsi).
+        nodes += [gmu for _, gmu, _ in soc.phandle_args(
+            a.properties.get("qcom,gmu", []), None) if gmu is not None]
+    return any(target.path == b.path or target.path.startswith(b.path + "/")
+               for node in nodes for target in targets(node))
+
+
+class _Overlaps:
+    """Decides whether two overlapping windows are a conflict."""
+
+    def __init__(self, soc: SoC, regions: List[MemRegion]):
+        self.soc = soc
+        self.reserved = self._merge([r for r in regions if _is_reserved(r)])
+
+    @staticmethod
+    def _merge(regions: List[MemRegion]) -> List[Tuple[int, int]]:
+        merged: List[Tuple[int, int]] = []
+        for r in sorted(regions, key=lambda r: r.base):
+            if merged and r.base <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], r.end))
+            else:
+                merged.append((r.base, r.end))
+        return merged
+
+    def _is_reserved_for_use(self, r: MemRegion) -> bool:
+        i = bisect_right(self.reserved, (r.base, float("inf"))) - 1
+        return i >= 0 and r.end <= self.reserved[i][1]
+
+    def by_design(self, a: MemRegion, b: MemRegion) -> bool:
+        if a.node is b.node:
+            # One driver maps all its windows.  rk3576.dtsi gives each of the
+            # four GIC frames, 4 to 8 KiB apart, a size of 64 KiB.
+            return (a.base, a.size) != (b.base, b.size)
+        ram = _is_ram(a), _is_ram(b)
+        reserved = _is_reserved(a), _is_reserved(b)
+        if any(ram) or any(reserved):
+            if all(ram) or all(reserved):
+                # The kernel reports the latter as "OVERLAP DETECTED!"
+                # (__rmem_check_for_overlap() in drivers/of/of_reserved_mem.c).
+                return False
+            if (ram[0] or reserved[0]) and (ram[1] or reserved[1]):
+                return True  # /reserved-memory is a part of /memory
+            # A device may live in RAM that is reserved for it: framebuffer@... in
+            # /chosen, sram@7f50e00 in amlogic-c3.dtsi.
+            return self._is_reserved_for_use(b if ram[0] or reserved[0] else a)
+        for outer, inner in ((a, b), (b, a)):
+            if _is_ancestor(outer, inner) and _inside(inner, outer):
+                return True  # part of its parent: syscon, simple-mfd, sram
+        # The reg of a simple-bus is the window that its ranges map; no driver
+        # claims it.  ethernet@c9410000 in meson-gx.dtsi has registers in
+        # bus@c8834000, usb@32f10108 in imx8mp.dtsi is in bus@32c00000.
+        if any("simple-bus" in iter_compatibles(r.node) for r in (a, b)):
+            return True
+        same_primary = a.base == b.base and not a.index and not b.index
+        if same_primary:
+            return False  # two nodes for one block, whatever they are
+        for x, other in ((a, b), (b, a)):
+            # A syscon is a register area that several drivers use (binding
+            # mfd/syscon-common.yaml): syscon@fd58a000 and syscon@fd58c000 in
+            # rk3588-base.dtsi, or the hhi window of vpu@d0100000 in
+            # meson-gx.dtsi, which is mapped with "it may be a shared register
+            # zone" (drivers/gpu/drm/meson/meson_drv.c).
+            if _is_syscon(x) and (_is_syscon(other) or other.index or other.size < _REGISTER_SLICE):
+                return True
+            # An extra window in a block the device refers to: cx_mem of
+            # gpu@3d00000 is in its qcom,gmu (hamoa.dtsi).
+            if x.index and refers_to(self.soc, x.node, other.node):
+                return True
+        for inner, outer in ((a, b), (b, a)):
+            if not _inside(inner, outer):
+                continue
+            # A few registers of a block, described by a node of their own if it
+            # provides something (clk@1c20164 in sun7i-a20.dtsi) or given to
+            # another device as an extra window (sata-ecc in fsl-lx2160a.dtsi).
+            if inner.size < _REGISTER_SLICE and (inner.index or _is_provider(inner.node)):
+                return True
+            # Not even that, one register: console@8340020 has 2 bytes of
+            # fsl-mc@80c000000 (fsl-ls208xa.dtsi).
+            if inner.size <= 8:
+                return True
+            # The block uses a part of itself that has its own node: gmu@506a000
+            # has clocks = <&gpucc>, and clock-controller@5090000 lies in it
+            # (sc7180.dtsi); mdio@1c0b080 in ethernet@1c0b000 (sun4i-a10.dtsi).
+            if refers_to(self.soc, outer.node, inner.node):
+                return True
+            # An extra window that is named after the block it covers:
+            # qfprom_physical of hdmi-tx@9a0000 has qfprom@74000 (msm8996.dtsi).
+            if outer.index and _names_window(outer, inner):
+                return True
+        return False
+
+
+def _is_provider(node: IRNode) -> bool:
+    return any(name.endswith("-cells") and name not in ("#address-cells", "#size-cells")
+               for name in node.properties)
+
+
+def _names_window(window: MemRegion, block: MemRegion) -> bool:
+    names = _flatten(window.node.properties.get("reg-names", []))
+    return (window.index < len(names)
+            and block.node_name.partition("@")[0] in str(names[window.index]).split("_"))
 
 
 # ── Sweep-line overlap detection ──────────────────────────────────────────────
 
-def detect_overlaps(regions: List[MemRegion]) -> List[MemIssue]:
+def detect_overlaps(soc: SoC, regions: List[MemRegion]) -> List[MemIssue]:
     """
-    Run a sweep-line pass over sorted regions and return all overlap issues.
-
-    O(n log n) time.
+    Run a sweep-line pass over sorted regions and return all overlap issues,
+    except the overlaps that are part of the design.
     """
     issues: List[MemIssue] = []
+    overlaps = _Overlaps(soc, regions)
 
     # Sort by base address ascending
     sorted_r = sorted(regions, key=lambda r: (r.base, r.end))
@@ -247,13 +418,15 @@ def detect_overlaps(regions: List[MemRegion]) -> List[MemIssue]:
                 # Zero-byte intersection (e.g. a zero-size region sitting
                 # inside another window) is not a real overlap.
                 continue
+            if overlaps.by_design(a, r):
+                continue
 
             if a.base == r.base and a.size == r.size:
                 severity = "FATAL"
                 rule_id  = "MM-001"
                 desc = (
-                    f"Identical MMIO window: both nodes claim "
-                    f"[0x{a.base:08X} – 0x{a.end:08X}]"
+                    f"Identical window: {a.node_path} and {r.node_path} claim "
+                    f"[0x{a.base:08X} – 0x{a.end - 1:08X}]"
                 )
                 sug = "One of these nodes is a duplicate or misconfigured alias."
             elif overlap_bytes == r.size or overlap_bytes == a.size:
@@ -268,18 +441,18 @@ def detect_overlaps(regions: List[MemRegion]) -> List[MemIssue]:
                     f"sits entirely inside {outer.node_path} "
                     f"[0x{outer.base:08X}+0x{outer.size:X}]"
                 )
-                sug = "Verify reg sizes — likely a missing zero in size cell."
+                sug = "Verify the base address of the inner and the size of the outer window."
             else:
                 severity = "ERROR"
                 rule_id  = "MM-003"
                 desc = (
                     f"Partial overlap of 0x{overlap_bytes:X} bytes: "
-                    f"{a.node_path} [0x{a.base:08X}–0x{a.end:08X}] ∩ "
-                    f"{r.node_path} [0x{r.base:08X}–0x{r.end:08X}]"
+                    f"{a.node_path} [0x{a.base:08X}–0x{a.end - 1:08X}] ∩ "
+                    f"{r.node_path} [0x{r.base:08X}–0x{r.end - 1:08X}]"
                 )
                 sug = (
-                    "Check reg size cells. ioremap() of these two drivers will "
-                    "produce silent data corruption."
+                    "Check the base addresses and size cells. The second driver that "
+                    "requests its window gets -EBUSY."
                 )
 
             issues.append(MemIssue(
@@ -300,6 +473,8 @@ def detect_single_node_problems(regions: List[MemRegion]) -> List[MemIssue]:
     """Detect zero-size and suspiciously large single-node issues."""
     issues: List[MemIssue] = []
     for r in regions:
+        if _is_ram(r):
+            continue  # any size; often 0, which the boot loader fills in
         if r.size == 0:
             issues.append(MemIssue(
                 severity="WARNING",
@@ -310,10 +485,12 @@ def detect_single_node_problems(regions: List[MemRegion]) -> List[MemIssue]:
                 ),
                 suggestion=(
                     "reg size cell is 0 — copy-paste error or placeholder? "
-                    "The driver will not be able to ioremap this device."
+                    "A driver cannot ioremap this window; it can only use the address."
                 ),
             ))
-        elif r.size > _MAX_PLAUSIBLE_SIZE:
+        elif r.size > _MAX_PLAUSIBLE_SIZE and not _is_reserved(r):
+            # Reserved RAM has no such limit: harq-buffer@800000000 in
+            # qdu1000-idp.dts has 2 GiB.
             issues.append(MemIssue(
                 severity="WARNING",
                 rule_id="MM-005",
@@ -338,11 +515,10 @@ def check_memory(soc: SoC) -> MemMapReport:
     Full memory map audit: build regions, run overlap + sanity checks,
     return a MemMapReport.
     """
-    report = MemMapReport()
-    report.regions = build_regions(soc)
+    report = _scan(soc)
 
-    report.issues  = (
-        detect_overlaps(report.regions)
+    report.issues += (
+        detect_overlaps(soc, report.regions)
         + detect_single_node_problems(report.regions)
     )
 
@@ -382,11 +558,20 @@ def render_memmap_report(report: MemMapReport, use_color: bool = True) -> str:
         f"  Regions scanned : {C['BOLD']}{len(report.regions)}{C['RESET']}"
     )
     lines.append(
+        f"  Not compared    : {len(report.disabled)} of disabled nodes, "
+        f"{report.unmapped} without a CPU address (I2C, partitions, ...)"
+    )
+    lines.append(
         f"  Issues found    : "
         f"{C['FATAL']}{report.fatal_count} FATAL{C['RESET']}  "
         f"{C['ERROR']}{report.error_count} ERROR{C['RESET']}  "
         f"{C['WARNING']}{report.warning_count} WARNING{C['RESET']}"
     )
+    for path in report.undecoded:
+        lines.append(
+            f"  {C['WARNING']}Not decoded{C['RESET']}     : {path}: "
+            f"reg does not fit #address-cells and #size-cells of the parent"
+        )
     lines.append("")
 
     if not report.issues:
