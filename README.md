@@ -131,7 +131,7 @@ socc audit kernel board.dts --kernel /path/to/kernel  # kernel config audit
 
 # ── viz group ─────────────────────────────────────────────────────────────
 socc viz topology board.dts --soc rk3588        # HTML topology graph
-socc viz pinmap rk3588                          # BGA pin heatmap
+socc viz pinmap --soc rk3588                     # BGA pin heatmap
 socc viz power-seq board.dts                    # power-rail sequencing chart
 
 # ── sim group ─────────────────────────────────────────────────────────────
