@@ -31,6 +31,7 @@ Releases follow [Semantic Versioning](https://semver.org/).
   not have, and says how many. On 249 boards of such kernels 106 findings remain of 8,904.
 - `analyze irq` does the same with lines that such blocks share: it lists them as "not judged"
   (JSON: `judged`). 7 of the 249 boards have findings, before 146.
+- `~/.cache/socc` grew without limit. It now keeps the 256 entries used last.
 - PIN-201 no longer reports `wireless-wlan` next to `sdio-pwrseq` in Rockchip's kernel.
 
 ---

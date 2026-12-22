@@ -2,7 +2,8 @@
 
 Cache directory: ``~/.cache/socc/``
 
-A stale entry is detected via mtime + size change and silently replaced.
+An entry for a changed file is no longer found; the entries used longest ago are
+deleted when there are more than ``_MAX_ENTRIES``.
 Serialisation uses ``pickle`` (internal use only; never untrusted input).
 Write failures are silently ignored so the cache is always a pure optimisation
 and never a hard dependency.
@@ -23,6 +24,36 @@ if TYPE_CHECKING:
     from socc.model import SoC
 
 _CACHE_DIR = Path.home() / ".cache" / "socc"
+_MAX_ENTRIES = 256  # a parsed board takes up to 0.4 MB
+
+
+def _read(key: str):
+    """Return the entry *key*, or None, and mark it as used."""
+    path = _CACHE_DIR / f"{key}.pkl"
+    if not path.exists():
+        return None
+    entry = pickle.loads(path.read_bytes())  # noqa: S301
+    os.utime(path)
+    return entry
+
+
+def _write(key: str, entry) -> None:
+    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    (_CACHE_DIR / f"{key}.pkl").write_bytes(pickle.dumps(entry))
+    paths = list(_CACHE_DIR.glob("*.pkl"))
+    if len(paths) <= _MAX_ENTRIES:
+        return
+    used = []
+    for path in paths:
+        try:
+            used.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            pass  # another socc deleted it
+    for _, path in sorted(used)[:-_MAX_ENTRIES]:
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 @functools.lru_cache(maxsize=1)
@@ -55,10 +86,7 @@ def _entry_key(file_path: str, soc_name: str) -> str:
 def get_cached_model(file_path: str, soc_name: str) -> "Optional[SoC]":
     """Return a cached :class:`~socc.model.SoC` model, or *None* on miss/stale."""
     try:
-        key  = _entry_key(file_path, soc_name)
-        path = _CACHE_DIR / f"{key}.pkl"
-        if path.exists():
-            return pickle.loads(path.read_bytes())  # noqa: S301
+        return _read(_entry_key(file_path, soc_name))
     except Exception:  # noqa: BLE001
         pass
     return None
@@ -67,9 +95,7 @@ def get_cached_model(file_path: str, soc_name: str) -> "Optional[SoC]":
 def set_cached_model(file_path: str, soc_name: str, model: "SoC") -> None:
     """Persist *model* into the cache.  Write failures are silently ignored."""
     try:
-        key = _entry_key(file_path, soc_name)
-        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        (_CACHE_DIR / f"{key}.pkl").write_bytes(pickle.dumps(model))
+        _write(_entry_key(file_path, soc_name), model)
     except Exception:  # noqa: BLE001
         pass
 
@@ -133,10 +159,7 @@ def get_cached_violations(
     violations are invalidated whenever rules are added or removed.
     """
     try:
-        key  = _result_key(file_path, soc_name, rules_hash)
-        path = _CACHE_DIR / f"{key}.pkl"
-        if path.exists():
-            return pickle.loads(path.read_bytes())  # noqa: S301
+        return _read(_result_key(file_path, soc_name, rules_hash))
     except Exception:  # noqa: BLE001
         pass
     return None
@@ -150,9 +173,7 @@ def set_cached_violations(
 ) -> None:
     """Persist violation list into the result cache."""
     try:
-        key = _result_key(file_path, soc_name, rules_hash)
-        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        (_CACHE_DIR / f"{key}.pkl").write_bytes(pickle.dumps(violations))
+        _write(_result_key(file_path, soc_name, rules_hash), violations)
     except Exception:  # noqa: BLE001
         pass
 
