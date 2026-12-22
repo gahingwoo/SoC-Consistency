@@ -19,9 +19,10 @@ This is one of the most time-consuming DTS bugs to diagnose because:
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, Iterator, List, Tuple
 
-from socc.model import SoC, Violation
+from socc.model import SoC, IRNode, Violation
+from socc.rules._mainline import mainline_data
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -161,6 +162,18 @@ def _is_console(model: SoC, node) -> bool:
     return target is not None and target.path == node.path
 
 
+def uarts(model: SoC) -> Iterator[Tuple[IRNode, bool]]:
+    """Yield (enabled UART of the SoC, whether it has pinctrl-0).
+
+    For scripts/gen_soc_data.py, which derives `uarts_without_pins` from it.
+    """
+    for node in model.devices.values():
+        compatible = _compatible_str(node.properties)
+        if (compatible and model.is_enabled(node) and not _is_bus_child(node)
+                and _classify_bus(node.name, compatible) in ("uart", "serial")):
+            yield node, "pinctrl-0" in node.properties
+
+
 # ── Rule class ────────────────────────────────────────────────────────────────
 
 
@@ -172,6 +185,11 @@ class PIN301PhantomPinmux(BaseRule):
     missing ``pinctrl-0`` property means the driver will probe successfully
     but its signal lines will never be routed to physical pads — the classic
     phantom-peripheral failure.
+
+    A UART that no mainline board of the SoC gives pins is not reported
+    (`uarts_without_pins` in the data file): the boot loader has set up the pads
+    of these consoles.  E.g. ``&uart2 { status = "okay"; }`` in sm8150-hdk.dts and
+    every other SM8150 board, and serial@a90000 of sm8150.dtsi has no pins.
     """
 
     code = "PIN-301"
@@ -189,6 +207,7 @@ class PIN301PhantomPinmux(BaseRule):
         violations: List[Violation] = []
         if model.is_overlay:
             return violations  # pinctrl-0 may be set in the base tree
+        without_pins = mainline_data(context.soc_name).get("uarts_without_pins", ())
 
         for node_name, ir_node in model.devices.items():
             props = ir_node.properties
@@ -216,7 +235,7 @@ class PIN301PhantomPinmux(BaseRule):
             if bus_type is None:
                 continue
 
-            if _pads_need_no_pinctrl(model, ir_node):
+            if ir_node.path in without_pins or _pads_need_no_pinctrl(model, ir_node):
                 continue
 
             # Bus slaves (e.g. a spi-nor flash under a SPI controller) get
