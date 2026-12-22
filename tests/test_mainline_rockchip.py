@@ -51,12 +51,22 @@ def run_check_dtb(tmp_path, text, name="rk3588-rock-5b.dts"):
 
 
 def check_file(path, *options):
+    violations, exit_code = all_findings(path, *options)
+    errors = [v for v in violations if v["severity"] == "error"]
+    assert exit_code == (3 if errors else 0)
+    return errors
+
+
+def findings(tmp_path, text, name="rk3588-rock-5b.dts"):
+    dts = tmp_path / name
+    dts.write_text(text)
+    return all_findings(dts)[0]
+
+
+def all_findings(path, *options):
     result = CliRunner().invoke(check, [str(path), "--no-cache", "--format", "json", *options])
     assert "raised an exception" not in result.stderr
-    violations = json.loads(result.stdout)["violations"]
-    errors = [v for v in violations if v["severity"] == "error"]
-    assert result.exit_code == (3 if errors else 0)
-    return errors
+    return json.loads(result.stdout)["violations"], result.exit_code
 
 
 # ── acceptance 1: no error on any mainline board ─────────────────────────────
@@ -194,6 +204,83 @@ def test_overlay_may_use_labels_of_its_base(tmp_path):
     power-domains = <&power 27>; iommus = <&vop_mmu>; }; };
 """
     assert run_check(tmp_path, overlay, "rk3588-overlay.dts") == []
+
+
+# Rules that used to be silent or noisy: each must report its own fault, and
+# test_mainline_warnings below keeps them quiet on correct boards.
+UART7_ON = '&uart7 { status = "okay"; pinctrl-0 = <&uart7m1_xfer>; %s };'
+SECURE = "/ { reserved-memory { op: optee@8400000 { reg = <0 0x8400000 0 0x200000>; no-map; }; }; };"
+FACTOR = ('%s: %s { compatible = "fixed-factor-clock"; #clock-cells = <0>; clocks = <&%s>;'
+          " clock-div = <%d>; clock-mult = <1>; };")
+RULE_CASES = [
+    ("THM-004", "/ { thermal-zones { package-thermal { /delete-property/ thermal-sensors; }; }; };",
+     "package-thermal"),
+    ("CK-101", "/ { " + FACTOR % ("ca", "ca", "cb", 1) + FACTOR % ("cb", "cb", "ca", 1) + " };",
+     "ca -> cb -> ca"),
+    ("CK-105", "/ { " + FACTOR % ("ca", "ca", "xin24m", 0) + " };", "clock-div = 0"),
+    ("MM-006", UART7_ON % "reg = <0x0 0xfebb0000 0x0 0x100>;", "0xfebb0000"),
+    ("BUS-401", '/ { x@feba0000 { compatible = "a,b"; reg = <0x0 0xfeba0000 0x0 0x100>; }; };'
+     + UART7_ON % "", "serial@feba0000"),
+    ("MEM-301", "/ { reserved-memory { a@10000000 { reg = <0 0x10000000 0 0x200000>; };"
+     " b@10100000 { reg = <0 0x10100000 0 0x200000>; }; }; };", "a@10000000"),
+    ("IRQ-501", UART7_ON % "interrupts = <0 333 4 0>;", "SPI 333"),
+    ("DMA-001", "&vop { /delete-property/ iommus; };", "vop@fdd90000"),
+    ("SEC-201", SECURE + "&gpu { memory-region = <&op>; };", "optee@8400000"),
+    ("SEC-202", '/ { crypto@fe370000 { compatible = "rockchip,rk3588-crypto"; };};', "crypto@fe370000"),
+    ("PIN-204", "&pinctrl { t { g { rockchip,pins = <1 40 0 &pcfg_pull_none>; }; }; };", "no pin 40"),
+    ("PIN-204", "&pinctrl { t { g { rockchip,pins = <7 4 0 &pcfg_pull_none>; }; }; };", "no GPIO bank 7"),
+    ("PIN-204", "&pinctrl { t { g { rockchip,pins = <4 RK_PB1 0 &pcfg_pull_none>; }; }; };", "RK_PB1"),
+    ("BND-001", "/ { k { interrupts-extended = <&gpio1 35 8>; }; };", "interrupts-extended"),
+    ("BND-001", "/ { k { interrupt-parent = <&gpio1>; interrupts = <35 8>; }; };", "interrupts"),
+    ("BND-001", "&gpio1 { h { gpio-hog; gpios = <35 0>; output-high; }; };", "gpios"),
+    # GPIO0_C2 is a PMIC_SLEEP pad: a second peripheral function still conflicts
+    ("PIN-203", "&pinctrl { t { g: g { rockchip,pins = <0 18 3 &pcfg_pull_none>; }; }; };"
+     '&uart7 { status = "okay"; pinctrl-0 = <&g>; };', "GPIO0_C2"),
+    ("PIN-301", '&uart7 { status = "okay"; /delete-property/ pinctrl-0; /delete-property/ pinctrl-names; };',
+     "serial@feba0000"),
+    ("PD-005", "/ { " + "".join(
+        f"q{i} {{ vcc-supply = <&vcc5v0_sys>; }}; " for i in range(30)) + "};", "vcc5v0_sys"),
+    ("PWR-102", '&i2c1 { p@20 { compatible = "rockchip,rk809"; reg = <0x20>;'
+     " interrupt-parent = <&gpio0>; interrupts = <1 2>; }; };", "p@20"),
+    ("CK-107", "&hdmi0 { /delete-property/ clocks; };", "hdmi@fde80000"),
+    ("GEN-401", '/ { zz { compatible = "a,b"; }; };', "zz"),
+]
+
+
+@pytest.mark.parametrize("code,dts,part", RULE_CASES)
+def test_rule_reports_its_fault(code, dts, part, rock5b, tmp_path):
+    found = findings(tmp_path, f"{rock5b}\n{dts}\n")
+    assert any(v["code"] == code and part in v["message"] for v in found), found
+
+
+@pytest.mark.parametrize("board", ["rk3588-rock-5b.dts", "rk3588s-orangepi-5.dts", "rk3576-rock-4d.dts"])
+def test_mainline_warnings(board, tree, tmp_path):
+    source = next(b for b in board_files(tree) if b.name == board)
+    found = findings(tmp_path, preprocess(tree, source), board)
+    assert [v["message"] for v in found if v["severity"] == "warning"] == []
+
+
+def test_constraints_file(rock5b, tmp_path):
+    limits = tmp_path / "limits.yaml"
+    limits.write_text("regulators:\n  vdd_npu_s0: {min_voltage: 0.6, max_voltage: 0.9}\n")
+    dts = tmp_path / "rk3588-rock-5b.dts"
+    dts.write_text(rock5b)
+    result = CliRunner().invoke(check, [
+        str(dts), "--no-cache", "--format", "json", "--constraints", str(limits)])
+    messages = [v["message"] for v in json.loads(result.stdout)["violations"] if v["code"] == "PD-004"]
+    assert len(messages) == 2 and all("vdd_npu_s0" in m for m in messages)
+
+
+def test_crashed_rule_is_not_a_pass(tmp_path, monkeypatch):
+    from socc.rules.rockchip.power_rules import PD012InvertedVoltageRange
+
+    def crash(self, model, context):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(PD012InvertedVoltageRange, "check", crash)
+    dts = tmp_path / "rk3588-x.dts"
+    dts.write_text('/dts-v1/; / { compatible = "rockchip,rk3588"; };')
+    result = CliRunner().invoke(check, [str(dts), "--no-cache"])
+    assert result.exit_code == 1 and "incomplete" in result.stderr and "PD-012" in result.stderr
 
 
 OVERLAYS = [

@@ -21,8 +21,22 @@ Releases follow [Semantic Versioning](https://semver.org/).
   `--output-dir` is given.
 - Cached results are invalidated when rules, parser or data change.
 
+- False warnings on mainline Rockchip boards: DMA-001, SEC-201, SEC-202, CK-107,
+  PD-005, PD-007, PWR-101, PWR-102, GEN-401, CK-104, PD-006, MM-006 and PIN-301
+  judge what the device tree says instead of names. The 64 RK3588 / RK3576
+  boards went from about 5,300 warnings to 1.
+- Rules that never fired now work: THM-004, CK-101, CK-105, BUS-401, MEM-301 and
+  IRQ-501 read the device tree; SEC-201 no longer crashes on `memory-region`.
+- `socc check` exits 1 when a rule crashes instead of reporting a pass.
+- RK3328 GPIO bank addresses were wrong; the addresses of RK3568, RK3528, RK3328
+  and RK3308 are generated too.
+
 ### Added
 
+- `socc check --constraints YAML` supplies limits to PD-002, PD-004, CK-103,
+  PIN-202, BUS-40x, MEM-30x and IRQ-50x.
+- PIN-204 (pad does not exist); BND-001 covers GPIO interrupts and `gpio-hog`.
+- Rockchip rules run for PX30, RK3326, RK3368 and RK3562.
 - PD-010 (power domain not found), PD-011 (CPU/GPU/NPU supply differs from all
   mainline boards), PD-012 (minimum above maximum voltage), PIN-203 (pad
   conflict), BUS-404 (duplicate I2C address); BND-001/002/003 run in `check`.

@@ -24,7 +24,7 @@ descriptions.
 | PD-002     | E   | Power       | Regulator not declared in SoC constraint file             |
 | PD-003     | E   | Power       | Circular dependency in regulator supply chain             |
 | PD-004     | W   | Power       | Regulator output voltage outside allowed range            |
-| PD-005     | W   | Power       | Load imbalance on a single regulator                      |
+| PD-005     | W   | Power       | Regulator feeds more nodes than on any mainline board     |
 | PD-006     | I   | Power       | Regulator defined but not consumed by any device          |
 | PD-007     | E   | Power       | IO supply appears after core supply in startup sequence   |
 | PD-008     | W   | Power       | PMIC channel current over-committed                       |
@@ -37,11 +37,12 @@ descriptions.
 | PIN-201    | E   | GPIO        | GPIO pin claimed by more than one device                  |
 | PIN-202    | E   | GPIO        | GPIO voltage domain mismatch                              |
 | PIN-203    | E   | GPIO        | Pad selected by two enabled devices (Rockchip)            |
+| PIN-204    | E   | GPIO        | Pinctrl group names a pad that does not exist (Rockchip)  |
 | PIN-301    | E   | GPIO        | Bus controller enabled without `pinctrl-0` binding        |
 | MEM-301    | E   | Memory      | Memory region address or size overlap                     |
 | MEM-302    | W   | Memory      | Memory timing constraint violated                         |
 | MEM-303    | W   | Memory      | Memory capacity allocation exceeds physical RAM           |
-| BUS-401    | E   | Bus         | I2C/SPI slave address collision on same bus               |
+| BUS-401    | E   | Bus         | Register windows of two enabled devices overlap           |
 | BUS-402    | W   | Bus         | Bus clock frequency mismatch between nodes                |
 | BUS-403    | W   | Bus         | Slave response timeout too high                           |
 | BUS-404    | E   | Bus         | Two enabled devices share an I2C address (Rockchip)       |
@@ -151,6 +152,30 @@ These rules are reported by the dedicated diagnostic subcommands.
 ---
 
 ## Detailed Reference
+
+### External limits (`--constraints`)
+
+Some rules compare the device tree with values it does not contain. Pass them
+in a YAML file: `socc check board.dts --constraints limits.yaml`. A rule whose
+section is missing does nothing.
+
+```yaml
+regulators:                 # PD-002 (must be listed), PD-004 (limits in V)
+  vdd_npu_s0: {min_voltage: 0.55, max_voltage: 0.95}
+clocks:                     # CK-103 (Hz)
+  clk_cpu: {min_freq: 24.0e6, max_freq: 2.4e9}
+gpio_voltage: {gpio1_*: 3.3}        # PIN-202, with
+device_voltage: {touchscreen: 1.8}
+bus_slaves: {uart0: {base: 0xfeb50000, size: 0x100}}        # BUS-401
+memory: {ddr0: {start: 0x0, size: 0x40000000}}              # MEM-301
+interrupt_allocation: {uart0: {irq: 333}}                   # IRQ-501
+```
+
+BUS-402/403, MEM-302/303 and IRQ-502 take their sections the same way; the
+format is in the docstring of each rule. On Rockchip boards BUS-401, MEM-301,
+IRQ-501, CK-101 and CK-105 also check the device tree itself.
+
+---
 
 ### Power Domain (PD-xxx)
 
@@ -285,6 +310,17 @@ PMIC_SLEEP pads of the shared `pmic-pins` group are not counted, because that
 group muxes all six outputs whether or not the board wires them.
 
 **Fix**: move one device to another pad, or disable the unused device.
+
+---
+
+#### PIN-204 — Pad does not exist
+
+**Severity**: error | **Applies to**: Rockchip
+
+A `rockchip,pins` entry names a bank the SoC does not have, a pin above 31, or
+contains an unexpanded macro.
+
+**Fix**: correct the entry, or run the C preprocessor first.
 
 ---
 
