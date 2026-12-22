@@ -66,17 +66,25 @@ def compare_sku_models(models: Dict[str, SoC]) -> SkuDiff:
     sku_names = list(models.keys())
     diff = SkuDiff(sku_names=sku_names)
 
+    # The whole tree by path: soc.devices leaves out regulators and clocks.
+    # Models built by hand have devices only.
+    trees = {s: m.nodes or m.devices for s, m in models.items()}
+
     # Collect all node names across all models
     all_nodes: set[str] = set()
-    for model in models.values():
-        all_nodes.update(model.devices.keys())
+    for tree in trees.values():
+        all_nodes.update(tree)
 
+    missing_in: Dict[str, List[str]] = {}
     for node_name in sorted(all_nodes):
         # Determine which SKUs have this node
-        present = [s for s, m in models.items() if node_name in m.devices]
+        present = [s for s, t in trees.items() if node_name in t]
         absent = [s for s in sku_names if s not in present]
 
         if absent:
+            missing_in[node_name] = absent
+            if missing_in.get(node_name.rpartition("/")[0]) == absent:
+                continue  # its parent is missing as well; one entry is enough
             diff.missing.append(
                 SkuMissing(
                     node=node_name,
@@ -90,7 +98,7 @@ def compare_sku_models(models: Dict[str, SoC]) -> SkuDiff:
         # Collect all property names for this node across models
         all_props: set[str] = set()
         for sku in sku_names:
-            node = models[sku].devices[node_name]
+            node = trees[sku][node_name]
             all_props.update(node.properties.keys())
 
         for prop in sorted(all_props):
@@ -100,7 +108,7 @@ def compare_sku_models(models: Dict[str, SoC]) -> SkuDiff:
 
             values: Dict[str, Any] = {}
             for sku in sku_names:
-                node = models[sku].devices[node_name]
+                node = trees[sku][node_name]
                 values[sku] = node.properties.get(prop, _ABSENT)
 
             # Check for missing in some SKUs

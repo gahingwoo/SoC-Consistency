@@ -366,7 +366,7 @@ def audit_sku(dts_files: tuple, soc: Optional[str], output_format: str,
     Loads two or more DTS files (board variants that share the same SoC)
     and produces a three-column diff showing which nodes/properties differ
     across SKUs — useful for verifying product variant consistency before
-    release.
+    release. Exits with 1 if the trees differ.
 
     \b
     Examples:
@@ -379,15 +379,10 @@ def audit_sku(dts_files: tuple, soc: Optional[str], output_format: str,
         click.echo("Error: provide at least two DTS files to compare.", err=True)
         raise SystemExit(1)
 
-    soc_name = soc or auto_detect_soc(Path(dts_files[0]).name)
-
     models = {}
     for f in dts_files:
-        try:
-            models[Path(f).name] = parse_dts_file(f, soc_name)
-        except Exception as exc:
-            click.echo(f"Error loading {f}: {exc}", err=True)
-            raise SystemExit(1)
+        name = Path(f).name
+        models[f if name in models else name] = load_model(f, soc)
 
     from socc.sku_audit import compare_sku_models, render_sku_table, render_sku_json
 
