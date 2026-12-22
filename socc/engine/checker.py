@@ -2,7 +2,9 @@
 
 import json
 from collections import defaultdict
+from pathlib import Path
 from typing import Dict, List, Optional
+from urllib.parse import quote
 
 import click
 
@@ -48,6 +50,24 @@ def _rule_domain(code: str) -> str:
     """Infer a human-readable subsystem name from a rule code prefix."""
     prefix = code.split("-")[0].upper()
     return _DOMAIN_MAP.get(prefix, "Other")
+
+
+def _artifact_uri(source_file: str) -> str:
+    """Path relative to the working directory, as GitHub code scanning needs."""
+    path = Path(source_file).resolve()
+    try:
+        return quote(path.relative_to(Path.cwd().resolve()).as_posix())
+    except ValueError:
+        return path.as_uri()
+
+
+def _escape_data(text: str) -> str:
+    """Escape as actions/toolkit does; a line break would start a new command."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(text: str) -> str:
+    return _escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
 class Checker:
@@ -249,6 +269,8 @@ class Checker:
 
         results = []
         for v in violations:
+            # Without a source file (demo) there is only the node to point at
+            uri = _artifact_uri(v.source_file) if v.source_file else v.location or "unknown"
             result: dict = {
                 "ruleId": v.code,
                 "level": _level.get(v.severity, "note"),
@@ -256,13 +278,18 @@ class Checker:
                 "locations": [
                     {
                         "physicalLocation": {
-                            "artifactLocation": {"uri": v.location or "unknown"},
+                            "artifactLocation": {"uri": uri},
                             **(
                                 {"region": {"startLine": v.line}}
                                 if v.line
                                 else {}
                             ),
-                        }
+                        },
+                        **(
+                            {"logicalLocations": [{"fullyQualifiedName": v.location}]}
+                            if v.location
+                            else {}
+                        ),
                     }
                 ],
             }
@@ -306,12 +333,10 @@ class Checker:
             level = _level_map.get(v.severity, "notice")
             # Prefer source_file for the file attribute; fall back to location
             file_attr = v.source_file or v.location or "unknown"
-            parts = [f"file={file_attr}"]
+            parts = [f"file={_escape_property(file_attr)}"]
             if v.line:
                 parts.append(f"line={v.line}")
-            parts.append(f"title=[{v.code}] {v.rule_name or 'socc'}")
+            parts.append("title=" + _escape_property(f"[{v.code}] {v.rule_name or 'socc'}"))
             attrs = ",".join(parts)
-            # Newlines in the message would break the annotation format
-            msg = v.message.replace("\n", " ")
-            output_lines.append(f"::{level} {attrs}::{msg}")
+            output_lines.append(f"::{level} {attrs}::{_escape_data(v.message)}")
         return "\n".join(output_lines)
