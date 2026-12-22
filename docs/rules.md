@@ -26,7 +26,7 @@ descriptions.
 | PD-004     | W   | Power       | Regulator output voltage outside allowed range            |
 | PD-005     | W   | Power       | Regulator feeds more nodes than on any mainline board     |
 | PD-006     | I   | Power       | Regulator defined but not consumed by any device          |
-| PD-007     | E   | Power       | IO supply appears after core supply in startup sequence   |
+| PD-007     | W   | Power       | IO rail fed by a core rail, or core rail without input    |
 | PD-008     | W   | Power       | PMIC channel current over-committed                       |
 | CK-101     | E   | Clock       | Cycle detected in clock tree                              |
 | CK-102     | W   | Clock       | Clock consumer references unknown provider                |
@@ -50,20 +50,20 @@ descriptions.
 | IRQ-502    | W   | Interrupt   | Interrupt priority inverted for critical device           |
 | THM-001    | E   | Thermal     | On-die trip above every mainline board, or at Tj_MAX      |
 | THM-002    | E   | Thermal     | On-die thermal zone has no `critical` trip point          |
-| THM-003    | W   | Thermal     | Passive zone has `polling-delay-passive = 0`              |
+| THM-003    | W   | Thermal     | Passive zone not polled, sensor has no interrupt          |
 | BW-101     | W   | Bandwidth   | Sum of high-BW peripheral budgets saturates DDR           |
 | BW-102     | I   | Bandwidth   | High-BW peripheral enabled without QoS configuration      |
 | SEC-201    | E   | Security    | DMA master may access secure memory carveout              |
-| SEC-202    | W   | Security    | Cryptographic peripheral accessible from Normal World     |
-| SEC-203    | I   | Security    | Debug/trace interface enabled in production DTS           |
+| SEC-202    | W   | Security    | Security block enabled that mainline reserves             |
+| SEC-203    | I   | Security    | Debug/trace components enabled (one finding per board)    |
 | NET-601    | E   | Netlist     | DTS pinmux assignment differs from EDA netlist            |
 | NET-602    | W   | Netlist     | Netlist pin has no matching DTS pinctrl entry             |
 | COMP-101   | W   | Compat      | Deprecated vendor BSP compatible string                   |
 | GEN-401    | I   | General     | Node defined but never referenced                         |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
-| PWR-102    | W   | Power mgmt  | PMIC control node missing `wakeup-source`                 |
+| PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
 | AW-001     | E   | Allwinner   | AXP PMIC supply missing                                   |
-| AW-002     | W   | Allwinner   | AXP PMIC regulator voltage out of range                   |
+| AW-002     | W   | Allwinner   | AXP output or CPU supply outside its range                |
 | AW-003     | E   | Allwinner   | Circular dependency in Allwinner power tree               |
 | AW-101     | E   | Allwinner   | CCU clock provider missing                                |
 | AW-102     | W   | Allwinner   | Invalid CCU clock frequency                               |
@@ -78,7 +78,7 @@ descriptions.
 | ML-102     | W   | Amlogic     | Clock frequency out of CLKC range                         |
 | ML-103     | E   | Amlogic     | AO domain device references main CLKC                     |
 | ML-201     | E   | Amlogic     | `periphs-pinctrl` or `aobus-pinctrl` node missing         |
-| ML-202     | E   | Amlogic     | 1.8V GPIO bank (GPIOC/GPIOA) driven from 3.3V supply      |
+| ML-202     | E   | Amlogic     | Pad supply above every mainline board                     |
 | ML-203     | E   | Amlogic     | GPIOAO pin configured via `periphs-pinctrl`               |
 | QC-001     | E   | Qualcomm    | RPMh power domain provider missing                        |
 | QC-002     | W   | Qualcomm    | SPMI PMIC bus node missing                                |
@@ -87,10 +87,14 @@ descriptions.
 | QC-102     | W   | Qualcomm    | Clock frequency outside OPP bounds                        |
 | QC-103     | W   | Qualcomm    | DSP subsystem firmware node missing                       |
 | QC-201     | E   | Qualcomm    | TLMM GPIO controller missing                              |
-| QC-202     | E   | Qualcomm    | TLMM pad connected to 3.3V without level-shifter          |
+| QC-202     | E   | Qualcomm    | TLMM supply above every mainline board                    |
 | QC-203     | I   | Qualcomm    | Debug UART node missing                                   |
 | IMX-001    | E   | NXP i.MX   | ARM PLL frequency exceeds 1800 MHz on i.MX8M Plus         |
 | IMX-002    | E   | NXP i.MX   | DRAM supply enabled before SoC core supply                |
+| IMX-102    | W   | NXP i.MX   | No enabled 24 MHz fixed clock                             |
+| IMX-201    | W   | NXP i.MX   | Neither a PMIC nor an adjustable `cpu-supply`             |
+| DMA-001    | W   | IOMMU      | Device not attached to the IOMMU, unlike on mainline      |
+| THM-005    | W   | Thermal    | On-die zone has a passive trip but no cooling device      |
 
 **Severity key:** E = error, W = warning, I = info
 
@@ -249,14 +253,15 @@ The kernel regulator framework cannot resolve boot order and will deadlock.
 
 #### PD-007 — IO supply before core supply
 
-**Severity**: error | **Applies to**: all SoCs
+**Severity**: warning | **Applies to**: all SoCs
 
-An IO-level supply (1.5–3.6 V) is the direct parent of a core supply
-(≤1.25 V), but the sequencing annotation is missing or inverted.  The core
-supply may attempt to enable before its parent IO rail is stable.
+- An IO rail (1.5 V or more) names as its input a regulator that delivers at most
+  1.25 V.  It can come up neither before the core rail nor at its voltage.
+- A core rail (1.25 V or less) with a node of its own names no input, neither
+  `vin-supply` nor `pwm-supply` nor `ctrl-supply`, on a board that describes
+  inputs.  Outputs of a PMIC are not reported.
 
-**Fix**: add `startup-delay-us` or reorder the supply chain to match the
-datasheet power-on sequence.
+**Fix**: check the schematic, then add or correct the input supply.
 
 ---
 
@@ -405,18 +410,57 @@ thermistor.
 
 ---
 
-### Security (SEC-xxx)
+#### THM-003 — Passive zone not polled
+
+**Severity**: warning | **Applies to**: all SoCs
+
+`polling-delay-passive = <0>` relies on the interrupt of the sensor.  Reported if a
+sensor of the zone has none.
+
+#### THM-005 — Passive trip without cooling device
+
+**Severity**: warning | **Applies to**: all SoCs
+
+Not reported: zones of a PMIC or a board thermistor, where the trip only notifies,
+and CPU zones that the Qualcomm LMh throttles in hardware.
+
+---
+
+### Bandwidth (BW-xxx)
+
+The bandwidth per device and the DDR limits of BW-101 are rough guesses that neither
+mainline nor a datasheet confirms.  Take a finding as a hint, not as a measurement.
+
+---
+
+### IOMMU and Security (DMA-xxx, SEC-xxx)
+
+#### DMA-001 — Device not attached to the IOMMU
+
+**Severity**: warning | **Applies to**: SoCs with an IOMMU
+
+`iommu_masters` in the data file lists the devices that have `iommus` or `iommu-map`
+on every mainline board of the SoC.  An enabled one without them is reported.  On
+Rockchip, which has one IOMMU per device, an enabled IOMMU that nobody uses is
+reported.  SoCs without data are judged by the compatible of the device.
 
 #### SEC-201 — DMA access to secure carveout
 
-**Severity**: error | **Applies to**: all ARM SoCs with TrustZone
+**Severity**: error or warning | **Applies to**: all ARM SoCs with TrustZone
 
-A DMA-capable peripheral has potential access to a `no-map` memory region
-used for OP-TEE or TF-A carveouts.  Exploitation can leak TrustZone secrets
-or allow privilege escalation.
+Error: the `memory-region` of a DMA master is an OP-TEE or TF-A carveout.
+Warning: the tree has such a carveout and a device is not attached to the IOMMU
+(DMA-001).  A SoC without an IOMMU is not reported: TrustZone does not need one.
 
-**Fix**: add IOMMU/SMMU mapping restrictions, or move the carveout outside
-the peripheral's DMA window.
+**Fix**: use a memory region of its own, or restore `iommus`.
+
+#### SEC-202 — Security block not meant for Linux
+
+**Severity**: warning | **Applies to**: all SoCs
+
+An enabled crypto engine, RNG, fuse block or CAAM job ring that the mainline dtsi of
+the SoC disables or does not have (`security_blocks` in the data file), e.g.
+`jr@1000` on i.MX 8M Plus.  The ones Linux drives and chips on I2C or SPI are fine.
 
 ---
 
@@ -455,7 +499,39 @@ second entry alongside the vendor string.
 
 ---
 
+### Power Management (PWR-xxx)
+
+#### PWR-101 — Always-on peripheral rail
+
+**Severity**: warning | **Applies to**: all SoCs
+
+A rail that software can switch is `regulator-always-on` and feeds only peripherals.
+Not reported: rails that also feed IO pads of the SoC (`vqmmc-supply`, supplies of the
+pin controller or IO domains, a rail named `vcc-io`), rails with a
+`regulator-state-mem` that decides about suspend, and PMIC outputs whose
+`regulator-name` does not name a peripheral, as the tree does not list all their loads.
+
+#### PWR-102 — PMIC without `wakeup-source`
+
+**Severity**: warning | **Applies to**: boards with a Rockchip RK801/805/808/809/816/817/818
+
+Without it the PMIC interrupt (power key, RTC alarm) may not wake the board.  Mainline
+never sets the property on other PMICs, so they are not reported.
+
+---
+
 ### Allwinner (AW-xxx)
+
+#### AW-002 — Regulator voltage out of range
+
+**Severity**: warning | **Applies to**: all Allwinner SoCs
+
+- An output of an AXP PMIC is set outside the range that output has in
+  `drivers/regulator/axp20x-regulator.c` (`socc/data/pmic/axp.yaml`, generated).
+- The regulator of `cpu-supply` is outside the range used by the mainline boards of
+  the SoC (`supply_ranges`).  This is what mainline uses, not a datasheet limit.
+
+**Fix**: check the schematic, then correct the regulator.
 
 #### AW-202 — GPIO bank supply too high
 
@@ -478,6 +554,13 @@ mainline H3 board describes these supplies, so H3 is not checked.
 
 GXBB, GXL, GXM, AXG, G12A, G12B and SM1 need an enabled `*-periphs-pinctrl` and
 an enabled `*-aobus-pinctrl` node; other SoCs need any Amlogic pin controller.
+
+#### ML-202 — GPIO bank supply too high
+
+**Severity**: error | **Applies to**: all Amlogic SoCs
+
+A supply of a pin controller or bank may not exceed the highest `vqmmc-supply` of the
+mainline boards (`max_vqmmc_supply`).  No bank is fixed to 1.8V: GPIOC runs at 3.3V too.
 
 #### ML-001 — AO/EE domain mismatch
 
@@ -514,13 +597,12 @@ CX and MX are domains of the RPM(h) power domain provider (`qcom,*-rpmhpd` or
 `qcom,*-rpmpd`).  Reported if there is no such provider with
 `#power-domain-cells` and no regulator of that name either.
 
-#### QC-202 — TLMM voltage conflict
+#### QC-202 — TLMM supply too high
 
 **Severity**: error | **Applies to**: all Qualcomm SoCs
 
-Qualcomm TLMM pads default to 1.8V IO.  Connecting 3.3V signals without
-a level-shifter or a configurable LDO violates the datasheet and can
-permanently damage the SoC.
+A supply of the TLMM node may not exceed the highest `vqmmc-supply` of the mainline
+boards (`max_vqmmc_supply`), the only pad voltage they state.  It is no datasheet limit.
 
 ---
 
