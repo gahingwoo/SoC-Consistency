@@ -4,6 +4,7 @@ explain, version, rules, init, self-update."""
 from __future__ import annotations
 
 import json as _json
+import re
 import sys
 from collections import Counter
 from contextlib import contextmanager
@@ -23,6 +24,14 @@ from socc.commands._shared import (
 # ── Granular exit-code mapping ────────────────────────────────────────────────
 # 0 = clean   1 = info only   2 = warnings present   3 = errors present
 _EXIT_CODES = {"error": 3, "warning": 2, "info": 1}
+
+
+# The parser on a label, clang, gcc and socc.cpp on a file
+_LACKS_SOMETHING = r"Label or path .* not found|(?i:no such file)|file not found"
+_SKIP_MISSING_HINT = (
+    "A board for a patched or a vendor kernel needs the .dtsi files and headers of that\n"
+    "kernel: name their directory with --include. Or pass --skip-missing, which checks the\n"
+    "parts that can be read and lists what is missing.")
 
 
 def _compute_exit_code(violations: list, strict: bool = False) -> int:
@@ -183,6 +192,10 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
 @click.option("--include", "include_paths", multiple=True, metavar="DIR",
               help=("Add DIR to the cpp include search path (can be repeated). "
                     "Example: --include /path/to/linux/include"))
+@click.option("--skip-missing", is_flag=True, default=False,
+              help=("Leave out &label blocks whose label, and #include files that, the "
+                    "source tree does not have, and check the rest. The report then says "
+                    "that it is incomplete (SE-002)."))
 @click.option("-o", "--output", "output_path", default=None, metavar="PATH",
               type=click.Path(dir_okay=False, writable=True),
               help="Write the report to PATH instead of stdout "
@@ -190,7 +203,7 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
 def check(dts_file, soc, output_format, min_severity, ignore_rule,
           skip_rules, color, demo, netlist_csv, constraints_file, watch, no_cache,
           rules_dirs, git_since, strict, dt_binding,
-          do_preprocess, no_preprocess, do_yes, include_paths, output_path):
+          do_preprocess, no_preprocess, do_yes, include_paths, skip_missing, output_path):
     """Check a device tree for SoC consistency violations."""
     import os, time, hashlib
 
@@ -222,6 +235,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
 
     def _run_once() -> int:
         """Execute one check pass.  Returns the exit code."""
+        missing = None
         registry = build_registry(extra_rules_dirs=list(rules_dirs) if rules_dirs else None)
 
         # ── warn about unknown --ignore-rule codes ────────────────────────
@@ -252,6 +266,12 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
             from socc.preprocess import UnpreprocessedDTSError as _UnprepError
 
             def _parse(preprocess_flag: bool):
+                nonlocal missing
+                if skip_missing and not is_dtb(dts_file):
+                    from socc.preprocess import parse_without_missing
+                    model, missing = parse_without_missing(
+                        dts_file, include_paths, preprocess_flag)
+                    return model
                 return (
                     parse_dts_file(dts_file, soc_name, preprocess=preprocess_flag,
                                    include_dirs=list(include_paths))
@@ -281,8 +301,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
 
                     if not do_yes and not _is_tty:
                         # Non-interactive / CI: fail with actionable hint.
-                        click.echo(str(_exc), err=True)
-                        return 1
+                        raise
 
                     # Interactive TTY (or --yes): optionally prompt then retry.
                     if not do_yes:
@@ -340,6 +359,8 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     click.echo(str(e), err=True)
                 else:
                     click.echo(f"Error: failed to parse device tree: {e}", err=True)
+                if not skip_missing and re.search(_LACKS_SOMETHING, str(e)):
+                    click.echo(_SKIP_MISSING_HINT, err=True)
                 return 1
 
         extra_metadata: dict = {}
@@ -390,7 +411,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
         violations = None
         # The key covers the given file only, so a result that also depends on
         # included files (--preprocess) is not cached.
-        use_cache = not no_cache and sf and not preprocessed
+        use_cache = not no_cache and sf and not preprocessed and not missing
         if use_cache:
             from socc.cache import get_cached_violations, set_cached_violations
             violations = get_cached_violations(sf, soc_name, rules_hash)
@@ -422,6 +443,10 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
         # injected SE-001 findings are themselves severity-filtered.
         violations = suppress.apply(violations, source_text)
         violations = filter_by_severity(violations, resolved_min_severity)
+        if missing:  # after the filters: no option may turn this into a clean pass
+            click.echo(f"Note: {missing.note()}", err=True)
+            violations = [missing.violation(), *violations]
+            violations[0].source_file = sf
 
         report = checker.generate_report(
             violations, resolved_format,

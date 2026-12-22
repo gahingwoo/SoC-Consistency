@@ -80,7 +80,7 @@ def unprotected_masters(model: SoC, soc_name: str) -> List[IRNode]:
     Shared by DMA-001 and SEC-201.  Without data for the SoC the devices are
     recognised by their compatible.
     """
-    if model.is_overlay:
+    if model.is_partial:
         return []
     if "iommu_masters" in mainline_data(soc_name):
         return list(detached_masters(model, soc_name))
@@ -180,7 +180,7 @@ def _unused_iommus(model: SoC) -> Iterator[Tuple[IRNode, Optional[IRNode]]]:
                 used.add(target.path)
     for iommu in model.nodes.values():
         if ("#iommu-cells" not in iommu.properties or iommu.path in used
-                or not model.is_enabled(iommu) or model.is_overlay):
+                or not model.is_enabled(iommu) or model.is_partial):
             continue
         yield iommu, _master_below(model, iommu)
 
@@ -236,8 +236,8 @@ class DMA002IommuPhandelUndefined(BaseRule):
                 node.properties["iommus"], "#iommu-cells"
             ):
                 if target is None:
-                    if model.is_overlay:
-                        continue  # defined in the base tree
+                    if model.may_be_elsewhere(ref):
+                        continue  # e.g. defined in the base tree of an overlay
                     problem = "is not defined anywhere in the device tree"
                 elif ("#iommu-cells" in target.properties
                         or _is_iommu_controller(_compat_str(target.properties))):

@@ -259,7 +259,7 @@ class THM002MissingCriticalTrip(BaseRule):
                 continue  # empty zone — THM-003 may catch it
             if zone_name in data.get("zones_without_critical", ()):
                 continue
-            if model.is_overlay and not zone.has_sensor:
+            if model.is_partial and not zone.has_sensor:
                 continue
             has_critical = any(t.trip_type == "critical" for t in zone.trips)
             only_notifies = all(t.trip_type == "hot" for t in zone.trips)
@@ -352,7 +352,7 @@ class THM004MissingThermalSensor(BaseRule):
         violations: List[Violation] = []
         for zone_name, zone in model.thermal_zones.items():
             if not getattr(zone, "has_sensor", True):
-                if model.is_overlay:
+                if model.is_partial:
                     continue  # imx93-phyboard-nash-pwm-fan.dtso extends a zone of the base
                 violations.append(self._create_violation(
                     message=(
@@ -406,7 +406,7 @@ class THM005MissingCoolingDevice(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_overlay:
+        if model.is_partial:
             return violations  # cooling-maps may be in the base tree
         data = mainline_data(context.soc_name)
         known = data.get("zones_without_cooling", {})

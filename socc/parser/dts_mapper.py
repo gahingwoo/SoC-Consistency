@@ -121,6 +121,9 @@ class DTSMapper:
         
         return soc
 
+    def _may_be_elsewhere(self, ref: str) -> bool:
+        return bool(self.dts_tree.get("plugin")) or ref in self.dts_tree.get("missing_refs", ())
+
     def _restore_cells(self, node: Dict[str, Any]) -> None:
         props = node.get("properties", {})
         for name, value in props.items():
@@ -161,6 +164,8 @@ class DTSMapper:
             for top in self.dts_tree.get("children", [])
             for child in top.get("children", [])
         )
+        soc.missing_refs = frozenset(self.dts_tree.get("missing_refs", ()))
+        soc.missing_includes = tuple(self.dts_tree.get("missing_includes", ()))
         for top in self.dts_tree.get("children", []):
             name = top.get("name", "")
             visit(top, "" if name == "/" else f"/{name}", None)
@@ -247,7 +252,7 @@ class DTSMapper:
         while isinstance(value, list) and value:
             value = value[0]
         if isinstance(value, str):
-            return value in self.phandle_map or bool(self.dts_tree.get("plugin"))
+            return value in self.phandle_map or self._may_be_elsewhere(value)
         return type(value) is int and value in self.numeric_phandle_map
 
     def _collect_phandles(self, node: Dict[str, Any], path: str = "") -> None:
@@ -568,7 +573,7 @@ class DTSMapper:
                     refs.append(
                         f"{provider_name}:{spec_str}" if spec_str else provider_name
                     )
-                elif not self.dts_tree.get("plugin"):
+                elif not self._may_be_elsewhere(cell):
                     refs.append(cell[1:])
                 i += 1 + n_cells
             else:

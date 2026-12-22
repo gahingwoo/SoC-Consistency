@@ -51,6 +51,8 @@ class PD001SupplyNotFound(BaseRule):
                     continue
                 for ref, target, _ in model.phandle_args(value, None):
                     if target is None:
+                        if model.may_be_elsewhere(ref):
+                            continue
                         violations.append(
                             self._missing(node.name, str(ref).lstrip("&"), node.path))
                     elif target.path not in regulators:
@@ -101,8 +103,8 @@ class PD010PowerDomainNotFound(BaseRule):
                 node.properties["power-domains"], "#power-domain-cells"
             ):
                 if target is None:
-                    if model.is_overlay:
-                        continue  # defined in the base tree
+                    if model.may_be_elsewhere(ref):
+                        continue  # e.g. defined in the base tree of an overlay
                     problem = f"{ref}, which is not defined"
                 elif "#power-domain-cells" not in target.properties:
                     problem = f"at {target.path}, which is not a power domain controller"

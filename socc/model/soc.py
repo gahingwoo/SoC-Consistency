@@ -1,7 +1,7 @@
 """SoC top-level model."""
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple, Union
 
 from .base import IRNode
 from .clock import ClockTree
@@ -33,6 +33,19 @@ class SoC:
     labels: Dict[str, str] = field(default_factory=dict)  # DTS label -> full path
     is_overlay: bool = False  # /plugin/ source: labels of the base tree are unresolved here
     phandles: Dict[int, str] = field(default_factory=dict)  # numeric phandle -> full path (decompiled DTB)
+    # Set only if the check was told to go on without them, see socc.missing
+    missing_refs: FrozenSet[str] = frozenset()  # "&label" that the source tree does not have
+    missing_includes: Tuple[str, ...] = ()
+
+    @property
+    def is_partial(self) -> bool:
+        """True if nodes may exist that are not in this tree: an overlay, or a board
+        without one of its .dtsi files.  A missing header holds macros only."""
+        return self.is_overlay or any(not name.endswith(".h") for name in self.missing_includes)
+
+    def may_be_elsewhere(self, ref: Union[str, int]) -> bool:
+        """True if *ref*, which leads nowhere here, may lead to a node of the full tree."""
+        return self.is_partial or ref in self.missing_refs
 
     def resolve(self, ref: Union[str, int]) -> Optional[IRNode]:
         """Return the node a phandle cell points to, or None if it dangles.

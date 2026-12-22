@@ -78,7 +78,7 @@ class ML002MissingVDDAO(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        if not model.power_tree.nodes:
+        if not model.power_tree.nodes or model.is_partial:
             return violations
 
         # A compiled DTB has no labels; meson-g12b-odroid-go-ultra.dts names

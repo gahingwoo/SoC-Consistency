@@ -149,9 +149,10 @@ class RegNameMismatchRule(BaseRule):
         for node in model.nodes.values():
             if not model.is_enabled(node):
                 continue
-            if (model.is_overlay and node.parent is not None
-                    and "#address-cells" not in node.parent.properties):
-                continue  # the cell sizes are in the base tree
+            parent = node.parent
+            if (parent is not None and "#address-cells" not in parent.properties
+                    and (model.is_partial or f"&{parent.name}" in model.missing_refs)):
+                continue  # the cell sizes are in the base tree or in a missing .dtsi
             leftover = _incomplete_reg(node)
             if leftover:
                 violations.append(self._create_violation(

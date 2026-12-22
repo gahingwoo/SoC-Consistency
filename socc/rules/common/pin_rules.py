@@ -250,7 +250,7 @@ class PIN301PhantomPinmux(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_overlay:
+        if model.is_partial:
             return violations  # pinctrl-0 may be set in the base tree
         without_pins = mainline_data(context.soc_name).get("uarts_without_pins", ())
 

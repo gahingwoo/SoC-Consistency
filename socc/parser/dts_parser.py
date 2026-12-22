@@ -12,6 +12,9 @@ the two.  Four things differ on purpose:
   keeps the property and rejects the node.
 * References to missing labels in property values are kept as ``"&label"``, so
   that a rule can say which device is affected.
+
+With ``missing``, a dict, ``parse_dts`` reads a board whose tree lacks something,
+e.g. one written for a patched kernel: see :meth:`DTSParser._lacks`.
 """
 
 import operator
@@ -340,9 +343,13 @@ _MAX_NODE_DEPTH = 64
 class DTSParser:
     """DTS parser: converts token list into a nested dict tree."""
 
-    def __init__(self, tokens: List[Token], include_dirs: Sequence[str] = ()):
+    def __init__(self, tokens: List[Token], include_dirs: Sequence[str] = (),
+                 missing: Optional[Dict[str, int]] = None):
         self.tokens = tokens
         self.pos = 0
+        self._missing = missing
+        self._macros: Dict[str, int] = {}  # words left in <...> -> line
+        self._detached: Dict[str, Dict[str, Any]] = {}  # missing label -> its blocks
         self.include_dirs = include_dirs
         self._root: Dict[str, Any] = {}
         self._labels: Dict[str, Dict[str, Any]] = {}  # label -> live node
@@ -412,7 +419,7 @@ class DTSParser:
                     self._parse_integer()
                 elif tok.value == "/delete-node/":
                     ref = self._parse_reference()
-                    if not self._delete_reference(ref):
+                    if not self._delete_reference(ref) and not self._lacks(ref, tok.line):
                         if version:
                             raise DTSSyntaxError(f"Label or path {ref} not found (line {tok.line})")
                         root.setdefault("deleted_nodes", []).append(ref)
@@ -421,7 +428,7 @@ class DTSParser:
                     target = self._find_ref(ref)
                     if target is not None:
                         target["omit_if_no_ref"] = self._omittable = True
-                    elif version:
+                    elif version and not self._lacks(ref, tok.line):
                         raise DTSSyntaxError(f"Label or path {ref} not found (line {tok.line})")
                 else:
                     self.pos -= 1
@@ -444,6 +451,8 @@ class DTSParser:
                 target = None if in_base else self._find_ref(tok.value)
                 if target is not None:
                     self._merge_node(target, node)
+                elif self._complete and self._lacks(tok.value, tok.line):
+                    self._detach(node)
                 elif self._complete:
                     raise DTSSyntaxError(f"Label or path {tok.value} not found (line {tok.line})")
                 else:
@@ -454,12 +463,59 @@ class DTSParser:
 
         if not root["children"]:
             raise DTSSyntaxError("No device tree in the input")
+        self._finish_detached()
         if not root.get("plugin"):
             self._merge_pending_overrides()
         self._check_duplicates()
         if self._omittable and (self._complete or root.get("plugin")):
             self._omit_unreferenced()
+        if self._missing is not None:
+            root["dangling"] = self._dangling()
+            root["macros"] = self._macros
         return root
+
+    def _dangling(self) -> Dict[str, int]:
+        """References in property values that lead nowhere -> line of the node."""
+        found: Dict[str, int] = {}
+        for node in _walk(self._root):
+            for value in node["properties"].values():
+                for item in value if isinstance(value, list) else (value,):
+                    for ref in item if isinstance(item, list) else (item,):
+                        if (isinstance(ref, str) and ref.startswith("&")
+                                and self._find_ref(ref) is None):
+                            found.setdefault(ref, node["line"])
+        return found
+
+    def _lacks(self, ref: str, line: int) -> bool:
+        """Note that the tree has no node *ref*; False if that is an error.
+
+        A board for a patched kernel extends labels and uses macros that this
+        tree does not have.  dtc refuses it, and so does this parser unless the caller
+        gave a dict for what is missing: reference -> line of its first use.
+        """
+        if self._missing is None:
+            return False
+        self._missing.setdefault(ref, line)
+        return True
+
+    def _detach(self, node: Dict[str, Any]) -> None:
+        """Keep a block whose target is missing, as a root node of its own.
+
+        Its children may be complete, such as a PMIC on a missing I2C bus, and
+        the rest of the board refers to them.  Whether the device is enabled is
+        known only if a block says so.
+        """
+        known = self._detached.get(node["name"])
+        if known is not None:
+            self._merge_node(known, node)
+            return
+        self._detached[node["name"]] = node
+        self._root["children"].append(node)
+        self._index_labels(node)
+
+    def _finish_detached(self) -> None:
+        for node in self._detached.values():
+            node["properties"].setdefault("status", "disabled")
 
     def _parse_labels(self) -> List[str]:
         labels: List[str] = []
@@ -734,6 +790,11 @@ class DTSParser:
                 values.append(self._parse_cells(width))
             elif kind is TokenType.INCBIN:
                 values.append(self._parse_incbin())
+            elif kind is TokenType.NODE_NAME and self._lacks(token.value, token.line):
+                self.pos += 1
+                values.append(token.value)
+                if self._current().type is TokenType.LPAREN:
+                    self._parse_macro_expression(always=True)
             else:
                 raise self._unexpected("a value")
             self._parse_labels()
@@ -758,6 +819,7 @@ class DTSParser:
                 array.append(self._parse_integer() & mask if macro is None else macro)
             elif kind is TokenType.NODE_NAME:
                 array.append(token.value)
+                self._macros.setdefault(token.value, token.line)
                 self.pos += 1
             elif kind is TokenType.PHANDLE:
                 if bits != 32:
@@ -773,12 +835,12 @@ class DTSParser:
             else:
                 raise self._unexpected("a number, a reference or '>'")
 
-    def _parse_macro_expression(self) -> Optional[str]:
-        """Consume ``( ... )`` and return its text if it contains a macro.
+    def _parse_macro_expression(self, always: bool = False) -> Optional[str]:
+        """Consume ``( ... )`` and return its text if it contains a macro, or *always*.
 
         Otherwise return None and consume nothing.
         """
-        depth, macro, end = 0, False, self.pos
+        depth, macro, end = 0, always, self.pos
         while True:
             token = self.tokens[end]
             if token.type is TokenType.LPAREN:
@@ -895,11 +957,15 @@ def _walk(node: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
 
 
 def parse_dts(content: str, path: Optional[Union[str, Path]] = None,
-              include_dirs: Sequence[str] = ()) -> Dict[str, Any]:
+              include_dirs: Sequence[str] = (),
+              missing: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
     """Parse DTS text and return the nested dict tree.
 
     *path* and *include_dirs* tell where ``/include/`` and ``/incbin/`` look
-    for files.
+    for files.  With *missing* a ``&label { ... }`` block without its target is
+    no error; the dict receives each such reference and its first line.  Nor is
+    ``function = LED_FUNCTION_WAN;`` with a macro that no header defines: the name is
+    kept as text and goes to the dict, without a "&".
     """
     tokens = DTSTokenizer(content, None if path is None else str(path), include_dirs).tokenize()
-    return DTSParser(tokens, include_dirs).parse()
+    return DTSParser(tokens, include_dirs, missing).parse()

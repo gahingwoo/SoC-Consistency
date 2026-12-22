@@ -75,8 +75,12 @@ class _Unclosed(Exception):
 
 
 class Preprocessor:
-    def __init__(self, include: IncludeFunc, defines: Optional[Dict[str, str]] = None):
+    def __init__(self, include: IncludeFunc, defines: Optional[Dict[str, str]] = None,
+                 missing: Optional[Dict[str, Tuple[str, int]]] = None):
+        """*missing*: skip files that are not found, and put them in this dict with
+        the place of their first ``#include``."""
         self._include = include
+        self._missing = missing
         self._macros: Dict[str, Macro] = {}
         self._lines: List[str] = []
         self._origin: List[Tuple[str, int]] = []
@@ -184,7 +188,11 @@ class Preprocessor:
     def _open(self, name: str, kind: str, path: str, where: str, depth: int) -> None:
         found = self._include(name, path, kind)
         if found is None:
-            raise PreprocessError(f"{where}: {name}: no such file")
+            if self._missing is None:
+                raise PreprocessError(f"{where}: {name}: no such file")
+            file, _, line = where.rpartition(":")
+            self._missing.setdefault(name, (file, int(line)))
+            return
         if found[0] not in self._once:
             self._file(found[0], found[1], depth + 1)
 

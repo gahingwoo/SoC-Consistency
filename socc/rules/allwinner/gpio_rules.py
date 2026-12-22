@@ -62,7 +62,7 @@ class AW201PioNodeMissing(BaseRule):
             for compat in iter_compatibles(node)
         )
 
-        if not found and model.devices and not model.is_overlay:
+        if not found and model.devices and not model.is_partial:
             violations.append(
                 self._create_violation(
                     message="No 'pio' or GPIO controller node found in the device tree.",

@@ -55,7 +55,7 @@ class ML201GPIOControllerMissing(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        if not model.devices or model.is_overlay:
+        if not model.devices or model.is_partial:
             return violations
         compatibles = [
             compat for node in (model.nodes or model.devices).values() if model.is_enabled(node)

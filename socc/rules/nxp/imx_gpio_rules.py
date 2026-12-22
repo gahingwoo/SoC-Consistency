@@ -41,7 +41,7 @@ class IMX301IomuxcMissing(BaseRule):
 
         # imx8mp.dtsi: iomuxc is "fsl,imx8mp-iomuxc"; the register file next to it,
         # "fsl,imx8mp-iomuxc-gpr", controls no pads
-        found = model.is_overlay or any(
+        found = model.is_partial or any(
             re.search(r"-iomuxc\d?$", compat)  # imx8ulp.dtsi: iomuxc1
             for node in (model.nodes or model.devices).values() if model.is_enabled(node)
             for compat in iter_compatibles(node)

@@ -43,7 +43,7 @@ class QC201TLMMControllerMissing(BaseRule):
             for compat in iter_compatibles(node)
         )
 
-        if not found and not model.is_overlay:
+        if not found and not model.is_partial:
             violations.append(
                 self._create_violation(
                     message=(
