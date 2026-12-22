@@ -8,7 +8,7 @@ Node color convention
 ─────────────────────
   PMIC / root regulator  →  #e74c3c  (red)
   Regulator (DCDC/LDO)   →  #e67e22  (orange)
-  Clock PLL / provider   →  #2980b9  (blue)
+  Clock controller       →  #1a5276  (dark blue)
   Clock signal           →  #5dade2  (light blue)
   Device                 →  #27ae60  (green)
 
@@ -26,10 +26,12 @@ from __future__ import annotations
 
 import html as _html
 import json
+import re
 import textwrap
 from pathlib import Path
 from typing import List, Optional
 
+from socc import dt
 from socc.model import SoC, Violation
 
 # pyvis import is deferred to give a clean error if not installed
@@ -60,7 +62,7 @@ _COLOR = {
     "dcdc":        "#e67e22",   # orange — DCDC regulators
     "ldo":         "#f39c12",   # amber — LDO regulators
     "switch":      "#f1c40f",   # yellow — load switches
-    "fixed":       "#e74c3c",   # red — fixed power rails
+    "fixed":       "#8e44ad",   # purple — fixed and other regulators
     "clock_pll":   "#1a5276",   # dark blue — PLL providers
     "clock_sig":   "#2e86c1",   # medium blue — clock signals
     "device":      "#1e8449",   # dark green — devices
@@ -95,17 +97,10 @@ def _node_id(prefix: str, name: str) -> str:
     return f"{prefix}::{name}".replace(" ", "_")
 
 
-def _voltage_label(reg) -> str:
-    """Return a short voltage string like '1.8V' or '0.8–0.9V'."""
-    v_min = getattr(reg, "voltage_min", 0)
-    v_max = getattr(reg, "voltage_max", 0)
-    if v_min == v_max:
-        return f"{v_min:.1f}V"
-    return f"{v_min:.1f}–{v_max:.1f}V"
-
-
 def _reg_type(reg) -> str:
     t = getattr(reg, "type", "fixed")
+    if t == "buck":
+        t = "dcdc"
     if t in _COLOR:
         return t
     return "fixed"
@@ -156,6 +151,19 @@ def render_topology_html(
     for v in violations:
         violated_nodes.update(getattr(v, "affected_nodes", []))
 
+    # Disabled nodes neither draw power nor use clocks
+    devices = {
+        name: node for name, node in dt.devices(model)
+        if not model.nodes or "compatible" in node.properties
+    }
+    rail_paths = {r.path for r in model.power_tree.nodes.values() if r.path}
+    rails = {
+        name: reg for name, reg in model.power_tree.nodes.items()
+        if dt.regulator_node(model, name) is None
+        or model.is_enabled(dt.regulator_node(model, name))
+    }
+    clock_users = [c.split(":", 1)[0] for d in devices for c in model.device_clocks.get(d, [])]
+
     net = Network(
         height="92vh",
         width="100%",
@@ -163,6 +171,7 @@ def render_topology_html(
         font_color="#ecf0f1",
         directed=True,
         notebook=False,
+        cdn_resources="in_line",  # "local" writes a lib/ directory into the cwd
     )
     net.set_options(json.dumps({
         "physics": {
@@ -195,8 +204,11 @@ def render_topology_html(
         },
     }))
 
+    # No group=: pyvis then drops the colour and vis.js picks one, and devices
+    # came out in the red that the legend uses for violations.
+
     # ── Power tree nodes ──────────────────────────────────────────────────
-    for reg_name, reg in model.power_tree.nodes.items():
+    for reg_name, reg in rails.items():
         rtype = _reg_type(reg)
         # root regulators (no parent) are rendered as PMIC
         parents = model.power_tree.reverse_edges.get(reg_name, [])
@@ -212,10 +224,9 @@ def render_topology_html(
         tip = _tooltip([
             f"⚡ {reg_name}",
             f"Type : {rtype.upper()}",
-            f"Voltage : {_voltage_label(reg)}",
+            f"Voltage : {dt.voltage_text(model, reg_name)}",
             f"Max current : {max_i} mA" if max_i else "Max current : unspecified",
-            f"Consumers : {', '.join(reg.consumers) or 'none'}",
-            f"Seq order : {reg.sequence_order}",
+            f"Consumers : {', '.join(c for c in reg.consumers if c in devices) or 'none'}",
         ])
         if is_violated:
             tip += "\n⚠ VIOLATION — see report"
@@ -227,12 +238,13 @@ def render_topology_html(
             size=size,
             shape="ellipse" if rtype == "pmic" else "dot",
             title=tip,
-            group="power",
         )
 
     # ── Power tree edges ──────────────────────────────────────────────────
     for parent_name, children in model.power_tree.edges.items():
         for child_name in children:
+            if parent_name not in rails or child_name not in rails:
+                continue
             # is this edge part of a violation?
             edge_violated = (
                 parent_name in violated_nodes and child_name in violated_nodes
@@ -248,11 +260,13 @@ def render_topology_html(
 
     # ── Clock tree: PLL providers ─────────────────────────────────────────
     for prov_name, prov in model.clock_tree.providers.items():
+        if model.nodes and prov_name not in clock_users:
+            continue
         is_violated = prov_name in violated_nodes
         tip = _tooltip([
             f"🕐 {prov_name}",
             f"Type : {prov.type}",
-            f"Outputs : {', '.join(prov.outputs) or 'none'}",
+            f"Outputs in use : {len(prov.outputs)}",
         ])
         net.add_node(
             _node_id("cprov", prov_name),
@@ -264,7 +278,6 @@ def render_topology_html(
             size=_NODE_SIZE["clock_pll"],
             shape="diamond",
             title=tip,
-            group="clock_provider",
         )
 
     # ── Clock tree: clock signals ─────────────────────────────────────────
@@ -291,11 +304,11 @@ def render_topology_html(
             size=_NODE_SIZE["clock_sig"],
             shape="triangleDown",
             title=tip,
-            group="clock",
         )
         # edge: provider → clock signal
         prov_id = _node_id("cprov", clk.provider)
-        if clk.provider in model.clock_tree.providers:
+        if clk.provider in model.clock_tree.providers and (
+                not model.nodes or clk.provider in clock_users):
             net.add_edge(
                 prov_id,
                 _node_id("clk", clk_name),
@@ -316,11 +329,13 @@ def render_topology_html(
             )
 
     # ── Device nodes ──────────────────────────────────────────────────────
-    for dev_name, dev_node in model.devices.items():
+    for dev_name, dev_node in devices.items():
+        if dev_node.path in rail_paths:
+            continue  # drawn as a regulator
         is_violated = dev_name in violated_nodes
         supplies = model.device_supplies.get(dev_name, [])
         clocks = model.device_clocks.get(dev_name, [])
-        compat = dev_node.get_property("compatible", "unknown")
+        compat = ", ".join(dt.compatibles(dev_node)) or "unknown"
         tip = _tooltip([
             f"🔧 {dev_name}",
             f"Compatible : {compat}",
@@ -340,11 +355,10 @@ def render_topology_html(
             size=_NODE_SIZE["device"],
             shape="box",
             title=tip,
-            group="device",
         )
         # edges: device ← power supplies
-        for supply in supplies:
-            if supply in model.power_tree.nodes:
+        for supply in dict.fromkeys(supplies):
+            if supply in rails:
                 net.add_edge(
                     _node_id("pwr", supply),
                     _node_id("dev", dev_name),
@@ -354,7 +368,20 @@ def render_topology_html(
                     title=f"{supply} powers {dev_name}",
                 )
         # edges: device ← clocks
+        providers = []
         for clk_name in clocks:
+            provider, _, output = clk_name.partition(":")
+            if (clk_name not in model.clock_tree.clocks and provider not in providers
+                    and provider in model.clock_tree.providers):
+                providers.append(provider)
+                net.add_edge(
+                    _node_id("cprov", provider),
+                    _node_id("dev", dev_name),
+                    color=_COLOR["clock_edge"],
+                    width=1,
+                    dashes=True,
+                    title=f"{provider} clocks {dev_name}",
+                )
             if clk_name in model.clock_tree.clocks:
                 net.add_edge(
                     _node_id("clk", clk_name),
@@ -397,15 +424,16 @@ def render_topology_html(
     # Legend HTML injected via custom template
     legend_html = textwrap.dedent("""
         <div style="
-            position:fixed; bottom:8px; left:8px;
+            position:fixed; top:36px; left:8px;
             background:rgba(26,26,46,0.92); border:1px solid #444;
             border-radius:8px; padding:10px 14px; font-family:monospace;
             font-size:11px; color:#ecf0f1; z-index:9998;">
           <b>Legend</b><br>
           <span style="color:#c0392b;">●</span> PMIC / Root supply&nbsp;&nbsp;
           <span style="color:#e67e22;">●</span> DCDC&nbsp;&nbsp;
-          <span style="color:#f39c12;">●</span> LDO<br>
-          <span style="color:#1a5276;">◆</span> PLL provider&nbsp;&nbsp;
+          <span style="color:#f39c12;">●</span> LDO&nbsp;&nbsp;
+          <span style="color:#8e44ad;">●</span> Other regulator<br>
+          <span style="color:#1a5276;">◆</span> Clock controller&nbsp;&nbsp;
           <span style="color:#2e86c1;">▼</span> Clock signal<br>
           <span style="color:#1e8449;">■</span> Device&nbsp;&nbsp;
           <span style="color:#e74c3c;">■</span> Device with violation<br>
@@ -418,28 +446,30 @@ def render_topology_html(
     # Write the network HTML; pyvis generates a full standalone HTML file
     out = Path(output_path).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    net.save_graph(str(out))
+    raw = net.generate_html()
+
+    # The pyvis page has no title, and two empty <h1>
+    raw = raw.replace("<head>", f"<head><title>{_html.escape(title)}</title>", 1)
+
+    # Bootstrap only styles the card around the graph; do without the network
+    raw = re.sub(r'<link\s+href="https://[^>]*>|<script\s+src="https://[^>]*></script>', "", raw)
 
     # Inject title, legend, and violation panel into the generated HTML
-    raw = out.read_text(encoding="utf-8")
-
-    # Replace default title
-    raw = raw.replace("<title>", f"<title>{_html.escape(title)} — ", 1)
-
     # Inject custom CSS + panels before </body>
     inject = textwrap.dedent(f"""
         <!-- socc topology injected styles -->
         <style>
           body {{ background: #1a1a2e !important; }}
           #mynetwork {{ border: none !important; background: #1a1a2e !important; }}
-          h1.card-title {{ color: #ecf0f1; font-family: monospace;
+          h1.card-title {{ position: fixed; top: 0; left: 0; z-index: 9999; color: #ecf0f1; font-family: monospace;
                            font-size: 16px; margin: 4px 8px; }}
         </style>
         <h1 class="card-title">{_html.escape(title)}</h1>
         {flash_js}
         {legend_html}
     """)
-    raw = raw.replace("</body>", inject + "\n</body>", 1)
+    head, tag, tail = raw.rpartition("</body>")  # the inlined scripts may contain the tag
+    raw = head + inject + "\n" + tag + tail
     out.write_text(raw, encoding="utf-8")
 
     return str(out)

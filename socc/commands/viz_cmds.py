@@ -8,6 +8,7 @@ from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
     build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
 )
+from socc.commands._load import load_model
 
 
 @click.group("viz")
@@ -30,6 +31,9 @@ def viz_topology(dts_file: Optional[str], soc: Optional[str], output: Optional[s
                  demo: bool, no_open: bool, with_violations: bool):
     """Generate an interactive HTML hardware topology graph.
 
+    Shows the enabled devices, regulators and clock controllers. The page needs
+    no network and no other files.
+
     \b
     Example:
         socc viz topology board.dts --with-violations
@@ -44,12 +48,8 @@ def viz_topology(dts_file: Optional[str], soc: Optional[str], output: Optional[s
         if not dts_file:
             click.echo("Error: specify a DTS file or use --demo", err=True)
             raise SystemExit(1)
-        soc_name = soc if (soc and soc != "auto") else auto_detect_soc(Path(dts_file).name)
-        try:
-            model = parse_dts_file(dts_file, soc_name)
-        except Exception as e:
-            click.echo(f"Error: {e}", err=True)
-            raise SystemExit(1)
+        model = load_model(dts_file, soc)
+        soc_name = model.name
 
     violations = []
     if with_violations:
@@ -144,6 +144,9 @@ def viz_power_seq(dts_file: Optional[str], soc: Optional[str],
                   color: Optional[bool], demo: bool):
     """Visualise the power-rail startup sequence as an ASCII timing waveform.
 
+    Shows the earliest times that the supplies and delays in the device tree
+    allow. The order of the PMIC outputs is not in the device tree.
+
     \b
     Example:
         socc viz power-seq board.dts
@@ -157,12 +160,7 @@ def viz_power_seq(dts_file: Optional[str], soc: Optional[str],
         if not dts_file:
             click.echo("Error: specify a DTS file or use --demo", err=True)
             raise SystemExit(1)
-        soc_name = soc if (soc and soc != "auto") else auto_detect_soc(Path(dts_file).name)
-        try:
-            model = parse_dts_file(dts_file, soc_name)
-        except Exception as e:
-            click.echo(f"Error: {e}", err=True)
-            raise SystemExit(1)
+        model = load_model(dts_file, soc)
         title = f"Power Rail Startup Sequence — {Path(dts_file).name}"
     click.echo(render_power_sequence(model, use_color=use_color, title=title))
 

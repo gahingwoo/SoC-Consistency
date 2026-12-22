@@ -5,25 +5,16 @@ Usage::
     from socc.visualize.power_seq import render_power_sequence
     print(render_power_sequence(model, use_color=True))
 
-Output example::
-
-    Power Rail Startup Sequence — rk3568-board
-    ==========================================
-    TIME (µs) →  0     200   400   600   800  1000  2000  5000
-                 |     |     |     |     |     |     |     |
-    VIN_5V       ████████████████████████████████████████████  5.0V  [fixed]
-    DCDC1        ░░░░░░░░░░░░██████████████████████████████   0.9V  [buck]  →VIN_5V
-    DCDC2        ░░░░░░░░░░░░░░░░░░░░░░████████████████████   1.8V  [buck]  →VIN_5V
-    LDO1         ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░████████  3.3V  [ldo]   →DCDC2
+Each rail is drawn from the time its input is ready, followed by its declared
+enable delay.
 """
 
 from __future__ import annotations
 
-import math
 from typing import Dict, List, Optional, Tuple
 
+from socc import dt
 from socc.model import SoC
-from socc.model.power import Regulator
 
 
 # ──────────────────────────── colour helpers ────────────────────────────────
@@ -41,46 +32,37 @@ def _maybe_style(text: str, use_color: Optional[bool], **kwargs) -> str:
 
 # ──────────────────────────── sequencing logic ──────────────────────────────
 
-def _assign_sequence_order(model: SoC) -> None:
-    """Assign sequence_order to each Regulator via BFS from root nodes."""
-    tree = model.power_tree
-    if not tree.root_nodes:
-        # Identify roots as nodes with no parents
-        for name in list(tree.nodes.keys()):
-            if not tree.reverse_edges.get(name):
-                tree.root_nodes.append(name)
+def _start_and_ready(model: SoC, rails: List[str]) -> Dict[str, Tuple[int, int]]:
+    """rail → (earliest start, ready) in us, from the delays in the device tree.
 
-    visited: Dict[str, int] = {}
-    queue: List[Tuple[str, int]] = [(r, 0) for r in tree.root_nodes]
+    A rail starts when its vin-supply is ready.  The order in which a PMIC
+    turns on its outputs is in its OTP, not in the device tree.
+    """
+    times: Dict[str, Tuple[int, int]] = {}
 
-    while queue:
-        name, depth = queue.pop(0)
-        if name in visited:
-            continue
-        visited[name] = depth
-        reg = tree.nodes.get(name)
-        if reg:
-            reg.sequence_order = depth
-        for child in tree.edges.get(name, []):
-            if child not in visited:
-                queue.append((child, depth + 1))
+    def visit(name: str, seen: Tuple[str, ...] = ()) -> int:
+        if name not in times:
+            parent = model.power_tree.nodes[name].parent
+            start = 0
+            if parent in model.power_tree.nodes and parent not in seen:
+                start = visit(parent, seen + (name,))
+            times[name] = (start, start + dt.enable_delay_us(model, name))
+        return times[name][1]
 
-    # Assign any remaining nodes that aren't reachable from declared roots
-    for name, reg in tree.nodes.items():
-        if name not in visited:
-            reg.sequence_order = 999
+    for rail in rails:
+        visit(rail)
+    return times
 
 
-def _compute_startup_time_us(reg: Regulator, depth: int) -> int:
-    """Return cumulative startup time in µs for a regulator at *depth*."""
-    # Base: each depth level adds 200 µs minimum
-    base_us = depth * 200
-    return base_us + reg.startup_delay_us + reg.ramp_delay_us
+def _type_of(model: SoC, name: str) -> str:
+    node = dt.regulator_node(model, name)
+    if node is not None and any(c.startswith("regulator-") for c in dt.compatibles(node)):
+        return "fixed" if "regulator-fixed" in dt.compatibles(node) else "gpio"
+    return model.power_tree.nodes[name].type
 
 
 # ──────────────────────────── waveform drawing ──────────────────────────────
 
-_TIMELINE_TICKS = [0, 200, 400, 600, 800, 1000, 2000, 5000, 10000]
 _BAR_CHAR   = "█"
 _RAMP_CHAR  = "░"
 _BLANK_CHAR = " "
@@ -117,25 +99,24 @@ def render_power_sequence(
         except ImportError:
             use_color = False
 
-    _assign_sequence_order(model)
     tree = model.power_tree
+    rails = [name for name in tree.nodes
+             if dt.regulator_node(model, name) is None
+             or model.is_enabled(dt.regulator_node(model, name))]
 
-    if not tree.nodes:
+    if not rails:
         return f"No power regulators found in model for {model.name}."
 
-    # Sort regulators by sequence_order then name for stable output
-    sorted_regs: List[Regulator] = sorted(
-        tree.nodes.values(), key=lambda r: (r.sequence_order, r.name)
-    )
+    times = _start_and_ready(model, rails)
 
-    # Calculate per-regulator startup time
-    startup_times: Dict[str, int] = {}
-    for reg in sorted_regs:
-        t = _compute_startup_time_us(reg, reg.sequence_order)
-        startup_times[reg.name] = t
+    def depth(name: str) -> int:
+        chain = [name]
+        while tree.nodes[chain[-1]].parent in tree.nodes and tree.nodes[chain[-1]].parent not in chain:
+            chain.append(tree.nodes[chain[-1]].parent)
+        return len(chain)
 
-    max_time = max(startup_times.values(), default=0) + 500
-    max_time = max(max_time, 1000)  # at least 1 ms range
+    rails.sort(key=lambda name: (times[name][0], depth(name), times[name][1], name))
+    max_time = max(max(ready for _, ready in times.values()), 1000)  # at least 1 ms range
 
     # ── header ────────────────────────────────────────────────────────────
     title_str = title or f"Power Rail Startup Sequence — {model.name}"
@@ -147,10 +128,9 @@ def render_power_sequence(
     ]
 
     # ── timeline ruler ────────────────────────────────────────────────────
-    name_w = max(len(r.name) for r in sorted_regs) + 2
-    ticks  = [t for t in _TIMELINE_TICKS if t <= max_time]
-    if not ticks or ticks[-1] < max_time:
-        ticks.append(max_time)
+    name_w = max(max(map(len, rails)) + 2, 14)
+    step = next(s for e in range(9) for s in (10 ** e, 2 * 10 ** e, 5 * 10 ** e) if max_time / s <= 6)
+    ticks = list(range(0, max_time + 1, step))
 
     # Place each tick label/marker at the same column its time maps to on
     # the bars, so ruler and bars share one linear scale.
@@ -174,55 +154,46 @@ def render_power_sequence(
     lines.append("")
 
     # ── per-rail rows ─────────────────────────────────────────────────────
-    for reg in sorted_regs:
-        t_start = startup_times[reg.name]
-        ramp_us = reg.ramp_delay_us or 50  # minimum ramp width for visibility
-
-        # bar segments: blank → ramp → solid
-        col_start = _time_to_col(t_start, max_time)
-        col_ramp  = _time_to_col(t_start + ramp_us, max_time)
-
-        bar = (
-            _BLANK_CHAR * col_start
-            + _RAMP_CHAR * max(col_ramp - col_start, 1)
-            + _BAR_CHAR  * (_BAR_WIDTH - col_ramp)
-        )
-        # Colour the bar based on voltage class
-        v_mid = (reg.voltage_min + reg.voltage_max) / 2
-        if v_mid >= 3.0:
-            bar_colored = _maybe_style(bar, use_color, fg="green")
-        elif v_mid >= 1.5:
-            bar_colored = _maybe_style(bar, use_color, fg="cyan")
-        else:
-            bar_colored = _maybe_style(bar, use_color, fg="yellow")
-
-        # Right-side annotation
+    for name in rails:
+        reg = tree.nodes[name]
+        start, ready = times[name]
+        col_start = _time_to_col(start, max_time)
+        col_ready = _time_to_col(ready, max_time)
+        if ready > start:
+            col_ready = max(col_ready, col_start + 1)
+        bar = (_BLANK_CHAR * col_start + _RAMP_CHAR * (col_ready - col_start)
+               + _BAR_CHAR * (_BAR_WIDTH - col_ready + 1))
+        low, high = dt.voltage_range(model, name)
+        volts = [v for v in (low, high) if v is not None]
+        v_mid = sum(volts) / len(volts) if volts else 0.0
+        color = "green" if v_mid >= 3.0 else "cyan" if v_mid >= 1.5 else "yellow"
         parent_str = f"  →{reg.parent}" if reg.parent else ""
-        delay_str  = f"  +{t_start}µs" if t_start else ""
-        v_str      = f"  {reg.voltage_min:.1f}V" if reg.voltage_min == reg.voltage_max \
-                     else f"  {reg.voltage_min:.1f}–{reg.voltage_max:.1f}V"
-        current_str = f"  max {reg.max_current_ma}mA" if reg.max_current_ma > 0 else ""
+        delay_str = f"  +{ready - start}µs" if ready > start else ""
         annotation = _maybe_style(
-            f"{v_str}  [{reg.type}]{parent_str}{delay_str}{current_str}",
+            f"  {dt.voltage_text(model, name)}  [{_type_of(model, name)}]{parent_str}{delay_str}",
             use_color, dim=True
         )
-
-        name_col = _maybe_style(reg.name.ljust(name_w), use_color, bold=True)
-        lines.append(f"{name_col}{bar_colored}{annotation}")
+        name_col = _maybe_style(name.ljust(name_w), use_color, bold=True)
+        lines.append(f"{name_col}{_maybe_style(bar, use_color, fg=color)}{annotation}")
 
     lines.append("")
     lines.append(
         _maybe_style(
             "Legend: " + _maybe_style("█ active", use_color, fg="green")
-            + "  " + _RAMP_CHAR + " ramp  " + _BLANK_CHAR + " off",
+            + "  " + _RAMP_CHAR + " enable delay  " + _BLANK_CHAR + " input not ready",
             use_color, dim=True
         )
     )
     lines.append(
         _maybe_style(
-            "Colors: green ≥3V (IO/DDR)  cyan 1.5–2.9V  yellow <1.5V (core)",
+            "Colors: green ≥3V  cyan 1.5–2.9V  yellow <1.5V or not stated",
             use_color, dim=True,
         )
+    )
+
+    lines.append(
+        "Times are the earliest that vin-supply, regulator-enable-ramp-delay and startup-delay-us\n"
+        "allow. The power-on order of PMIC outputs is not in the device tree."
     )
 
     return "\n".join(lines)
