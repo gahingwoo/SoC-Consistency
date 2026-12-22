@@ -32,6 +32,10 @@ _SEV_COLOR = {
 }
 
 
+# A tree can stand in one line, which would be printed once per finding
+_MAX_WIDTH = 200
+
+
 def _s(text: str, color: Optional[bool], **kw) -> str:
     """Apply click.style unless color is explicitly disabled."""
     if color is False:
@@ -91,6 +95,8 @@ def render_source_snippet(
     for ln_idx in range(start, end):
         ln_no = ln_idx + 1
         src   = src_lines[ln_idx] if ln_idx < total else ""
+        if len(src) > _MAX_WIDTH:
+            src = src[:_MAX_WIDTH] + " ..."
 
         if ln_no == line:
             num_s = _s(str(ln_no).rjust(gutter), color, fg=sev_fg, bold=sev_bold)

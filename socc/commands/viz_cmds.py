@@ -8,7 +8,7 @@ from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry,
     build_sample_model, Checker, Path, Optional,
 )
-from socc.commands._load import load_model
+from socc.commands._load import load_model, takes_source
 
 
 @click.group("viz")
@@ -119,9 +119,8 @@ def viz_pinmap(dts_file: Optional[str], soc_name: str, output: Optional[str],
         board_pads = board_pads_of(model)
         pin_groups = model.pinmux_config  # of a fragment without devices
         if not board_pads and not pin_groups:
-            click.echo(f"Warning: {dts_file} names no pads, so the pins that the board uses are "
-                       "not shown. Amlogic device trees name pin groups and i.MX device trees "
-                       "give register offsets.", err=True)
+            click.echo(f"Warning: {dts_file} names no pads that socc can list, so the pins that the "
+                       "board uses are not shown. It lists those of Rockchip, Allwinner and Qualcomm.", err=True)
 
     if fmt == "html":
         out_path = output or f"{soc_name}-pinmap.html"
@@ -290,3 +289,6 @@ def _export_pin_table(
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)
     click.echo(click.style(f"Pin assignment Excel written to: {out_path}", fg="green"))
+
+
+takes_source(viz_group, "topology", "pinmap", "power-seq")

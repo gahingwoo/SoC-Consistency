@@ -41,7 +41,7 @@ RuleRegistry.execute_all()    -- run all registered rules
 List[Violation]
   |
   v
-Checker.generate_report()     -- text or JSON output
+Checker.generate_report()     -- text, JSON, SARIF or GitHub annotations
 ```
 
 ---
@@ -143,17 +143,17 @@ Each rule is a subclass of `BaseRule`:
 
 ```python
 class BaseRule(ABC):
-    rule_id:   str   # e.g. "PD-001"
-    name:      str
-    severity:  str   # "error" | "warning" | "info"
-    soc_types: List[str]  # ["rk3588", ...] or ["*"] for all SoCs
+    code:        str   # e.g. "PD-001"
+    name:        str
+    description: str   # for `socc rules` and `socc explain`
+    severity:    str   # "error" | "warning" | "info"
 
     @abstractmethod
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         ...
 ```
 
-`RuleRegistry` holds all registered rules keyed by `(soc_name, rule_id)`.
+`RuleRegistry` holds the rules per SoC name, and those for all SoCs under `common`.
 `execute_all(model, soc_name, context)` runs every rule that applies to the
 given SoC and aggregates the resulting `Violation` list.
 
@@ -162,8 +162,9 @@ given SoC and aggregates the resulting `Violation` list.
 ## Parser Limitations
 
 The DTS parser is a hand-written recursive-descent parser for DTS text after C
-preprocessor expansion.  `--preprocess` runs `cpp` first, or `socc/cpp.py` where
-there is none; a `.dtb` is read by `socc/fdt.py`, never by `dtc`.  Without
+preprocessor expansion.  `--preprocess` runs `clang`, `gcc` or `cpp` first, or
+`socc/cpp.py` where there is none; the latter also finds the source line of a syntax
+error, which `cpp -P` does not tell.  A `.dtb` is read by `socc/fdt.py`, never by `dtc`.  Without
 `--preprocess`, a file with `#include` or `/include/` is an error.
 
 dtc is the reference: `tests/test_parser_dtc.py` compares every property of

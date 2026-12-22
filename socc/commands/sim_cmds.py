@@ -9,7 +9,7 @@ import click
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, build_sample_model, Checker, Path, Optional,
 )
-from socc.commands._load import load_model
+from socc.commands._load import load_model, takes_source
 
 
 @click.group("sim")
@@ -392,3 +392,6 @@ def sim_scenario(
     any_error = any(not r.is_safe for r in results.values())
     if any_error:
         raise SystemExit(1)
+
+
+takes_source(sim_group, "failure", "smoke", "shell", "live-probe", "migrate", "scenario")

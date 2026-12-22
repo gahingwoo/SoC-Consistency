@@ -9,7 +9,6 @@ and writes no cache.
 from __future__ import annotations
 
 import functools
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from socc import __version__
@@ -20,7 +19,7 @@ from socc.fdt import FdtError, dtb_to_dts
 from socc.missing import Missing, included_files, parse_incomplete
 from socc.model import Violation
 from socc.parser import dts_to_soc, parse_dts
-from socc.places import Place, Places
+from socc.places import Place, Places, original_lines
 from socc.rules._mainline import _DATA_FILE
 from socc.rules._vendor_tree import is_vendor_tree, unknown_blocks, vendor_note
 from socc.rules.base import iter_compatibles
@@ -37,9 +36,6 @@ TESTED_SOCS = frozenset(_DATA_FILE) | {
 # Take out a SoC here if the two cannot be relied on for its boards.
 ANALYZE_TESTED_SOCS = TESTED_SOCS
 _DTB_MAGIC = b"\xd0\x0d\xfe\xed"
-_LINE_NUMBER = re.compile(r"\bline (\d+)")
-# The parser speaks to users of the command line here
-_MACRO_HINT = re.compile(r"; if it is a macro, run with .*")
 
 
 class SourceError(ValueError):
@@ -92,8 +88,7 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
     except SourceError as exc:
         raise SourceError(str(exc), _what_is_missing(data, filename, include, skip_missing)) from None
     except SyntaxError as exc:
-        message = _MACRO_HINT.sub("; if it is a macro, the file that defines it is not included",
-                                  _original_lines(str(exc), expanded.origin))
+        message = original_lines(str(exc), expanded.origin)
         raise SourceError(message if filename in message else f"{filename}: {message}",
                           _what_is_missing(data, filename, include, skip_missing)) from None
     except RecursionError:
@@ -188,15 +183,6 @@ def _read(data: bytes, filename: str, include: Optional[IncludeFunc],
         raise SourceError(str(exc)) from None
     except RecursionError:
         raise SourceError(f"{filename}: the macros are nested too deep") from None
-
-
-def _original_lines(message: str, origin: List[Tuple[str, int]]) -> str:
-    def replace(m: "re.Match[str]") -> str:
-        if not origin:  # a .dtb
-            return m.group(0)
-        number = min(int(m.group(1)), len(origin))  # the end counts as one more line
-        return "{}:{}".format(*origin[max(number, 1) - 1])
-    return _LINE_NUMBER.sub(replace, message)
 
 
 def _finding(violation: Violation, place: Optional[Place]) -> Dict[str, Any]:

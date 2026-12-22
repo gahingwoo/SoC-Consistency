@@ -7,7 +7,7 @@ import click
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, Path, Optional,
 )
-from socc.commands._load import load_model
+from socc.commands._load import load_model, takes_source
 
 
 @click.group("generate")
@@ -349,3 +349,7 @@ def generate_docs(dts_file: str, soc: Optional[str], fmt: str, output: Optional[
     out_path = output or default_out
     Path(out_path).write_text(text, encoding="utf-8")
     click.echo(f"Hardware documentation written to: {out_path}")
+
+
+takes_source(
+    generate_group, "qemu", "tests", "saleae", "headers", "diagram", "compliance", "report", "docs")

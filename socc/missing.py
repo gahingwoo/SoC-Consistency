@@ -17,6 +17,7 @@ from socc.cpp import IncludeFunc, Preprocessor
 from socc.model import SoC, Violation
 from socc.parser.dts_mapper import dts_to_soc
 from socc.parser.dts_parser import DTSSyntaxError, parse_dts
+from socc.places import original_lines
 
 RULE_CODE = "SE-002"
 
@@ -139,5 +140,8 @@ def load_incomplete(path: str, source: str, include: IncludeFunc, soc_name: str 
     """Preprocess *source*, the text of file *path*, and parse it."""
     includes: Dict[str, Tuple[str, int]] = {}
     expanded = Preprocessor(include, missing=includes).run(path, source)
-    return parse_incomplete(expanded.text, expanded.origin, includes, soc_name, path,
-                            include_dirs)
+    try:
+        return parse_incomplete(expanded.text, expanded.origin, includes, soc_name, path,
+                                include_dirs)
+    except DTSSyntaxError as exc:
+        raise DTSSyntaxError(original_lines(str(exc), expanded.origin)) from None

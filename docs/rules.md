@@ -125,7 +125,6 @@ report begins with SE-002, which lists them.
 | DMA-001    | W   | IOMMU      | Device not attached to the IOMMU, unlike on mainline      |
 | DMA-002    | E   | IOMMU      | <a id="dma-002"></a>`iommus` refers to an IOMMU that does not exist           |
 | THM-005    | W   | Thermal    | On-die zone has a passive trip but no cooling device      |
-
 | SE-002     | W   | Suppression | <a id="se-002"></a>`--skip-missing`: labels and files that the tree lacks, so the check is incomplete |
 | SE-001     | I   | Suppression | <a id="se-001"></a>A `socc-expect` comment names a finding that did not occur |
 

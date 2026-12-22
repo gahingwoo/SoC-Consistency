@@ -155,7 +155,7 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
         DTSSyntaxError: On DTS syntax errors (a SyntaxError).
     """
     from socc.preprocess import (
-        detect_unpreprocessed, is_dtb, preprocess_file, UnpreprocessedDTSError,
+        detect_unpreprocessed, in_source_lines, is_dtb, preprocess_file, UnpreprocessedDTSError,
     )
 
     path = str(dts_file_path)
@@ -183,8 +183,13 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
                 raise UnpreprocessedDTSError(msg)
 
     # parse DTS text
-    dts_tree = parse_dts(content, path=path, include_dirs=include_dirs or (),
-                         keep_unreferenced=keep_unreferenced)
+    try:
+        dts_tree = parse_dts(content, path=path, include_dirs=include_dirs or (),
+                             keep_unreferenced=keep_unreferenced)
+    except DTSSyntaxError as exc:
+        if not preprocess or is_dtb(path):
+            raise
+        raise in_source_lines(exc, path, include_dirs) from None
 
     # map to SoC model
     soc = dts_to_soc(dts_tree, soc_name)

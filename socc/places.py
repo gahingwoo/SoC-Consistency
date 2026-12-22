@@ -13,6 +13,22 @@ Place = Tuple[str, int, str]  # file, line, text of the line
 _OVERRIDE = re.compile(r"\s*(?:\w+\s*:\s*)*&(?:(\w+)|\{([^{}]*)\})\s*\{")
 
 
+_LINE_NUMBER = re.compile(r"\bline (\d+)")
+_MACRO_HINT = re.compile(r"; if it is a macro, run with --preprocess and --include <linux>/include")
+
+
+def original_lines(message: str, origin: List[Tuple[str, int]]) -> str:
+    """Rewrite a message of the parser about preprocessed text for the user: its line
+    numbers, and its advice to preprocess.  *origin* is that of socc.cpp."""
+    def replace(m: "re.Match[str]") -> str:
+        if not origin:  # a .dtb
+            return m.group(0)
+        number = min(int(m.group(1)), len(origin))  # the end counts as one more line
+        return "{}:{}".format(*origin[max(number, 1) - 1])
+    return _MACRO_HINT.sub("; if it is a macro, the file that defines it is not included",
+                           _LINE_NUMBER.sub(replace, message))
+
+
 class Places:
     """Places of findings in a preprocessed source.
 

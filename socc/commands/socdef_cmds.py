@@ -5,7 +5,7 @@ from __future__ import annotations
 import click
 import yaml
 
-from socc.commands._load import load_model
+from socc.commands._load import load_model, takes_source
 from socc.commands._shared import Path, Optional
 
 
@@ -86,3 +86,6 @@ def socdef_init(soc: str, vendor: str, output: Optional[str]):
     Path(out).write_text(tmpl)
     click.echo(f"[INFO] Template written to {out}")
     click.echo(f"       Edit it and run: socc socdef validate {out}")
+
+
+takes_source(socdef_group, "check")

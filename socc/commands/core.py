@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json as _json
 import re
+import shlex
 import sys
 from collections import Counter
 from contextlib import contextmanager
@@ -26,12 +27,22 @@ from socc.commands._shared import (
 _EXIT_CODES = {"error": 3, "warning": 2, "info": 1}
 
 
-# The parser on a label, clang, gcc and socc.cpp on a file
-_LACKS_SOMETHING = r"Label or path .* not found|(?i:no such file)|file not found"
-_SKIP_MISSING_HINT = (
-    "A board for a patched or a vendor kernel needs the .dtsi files and headers of that\n"
-    "kernel: name their directory with --include. Or pass --skip-missing, which checks the\n"
-    "parts that can be read and lists what is missing.")
+def _hint_for_missing(message: str, dts_file: str, include_paths) -> str:
+    """Say how to go on after *message* of the parser or of a preprocessor; often empty."""
+    command = f"  socc check {shlex.quote(dts_file)} --preprocess"
+    given = "".join(f" --include {shlex.quote(directory)}" for directory in include_paths)
+    skip = f"check the rest of the board and list what is missing:\n{command}{given} --skip-missing"
+    if re.search(r"(?i:no such file)|file not found", message):  # clang, gcc, socc.cpp
+        return ("socc looks for included files next to the board, in the kernel source tree that it is\n"
+                "in, and in the directories that you name. To name a kernel source tree and the\n"
+                "directory of the .dtsi file of the SoC:\n"
+                f"{command} --include <linux> --include <linux>/arch/arm64/boot/dts/<vendor>\n"
+                f"If that kernel does not have the file, {skip}")
+    if re.search(r"Label or path .* not found", message):
+        return ("The name is misspelled, or the board is written for another kernel, such as a patched\n"
+                "or a vendor one. Then include the .dtsi files of that kernel (--include DIR), or\n"
+                f"{skip}")
+    return ""
 
 
 def _compute_exit_code(violations: list, strict: bool = False) -> int:
@@ -191,7 +202,7 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
                     "(useful in scripts; equivalent to --preprocess for raw input)."))
 @click.option("--include", "include_paths", multiple=True, metavar="DIR",
               help=("Add DIR to the cpp include search path (can be repeated). "
-                    "Example: --include /path/to/linux/include"))
+                    "A kernel source tree is enough for its headers: --include /path/to/linux"))
 @click.option("--skip-missing", is_flag=True, default=False,
               help=("Leave out &label blocks whose label, and #include files that, the "
                     "source tree does not have, and check the rest. The report then says "
@@ -204,7 +215,24 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
           skip_rules, color, demo, netlist_csv, constraints_file, watch, no_cache,
           rules_dirs, git_since, strict, dt_binding,
           do_preprocess, no_preprocess, do_yes, include_paths, skip_missing, output_path):
-    """Check a device tree for SoC consistency violations."""
+    """Check a device tree for SoC consistency violations.
+
+    DTS_FILE is a .dtb, preprocessed source, or with --preprocess the source
+    as it is in the kernel.
+
+    \b
+    Examples:
+        socc check board.dtb
+        socc check linux/arch/arm64/boot/dts/rockchip/rk3588-rock-5b.dts --preprocess
+        socc check my-board.dts --preprocess --include linux
+
+    \b
+    Exit codes:
+      0  No errors (with --strict: no warnings either).
+      1  The file could not be read, or a rule failed.
+      2  Warnings, with --strict only. Also wrong options.
+      3  Errors.
+    """
     import os, time, hashlib
 
     cfg = load_config()
@@ -316,9 +344,8 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                         if not include_paths:
                             click.echo(
                                 click.style(
-                                    "Note: no --include paths given; dt-bindings macros\n"
-                                    "  may not resolve without a kernel include tree.\n"
-                                    "  Add --include /path/to/linux/include to fix this.",
+                                    "Note: no --include given. If the board is not inside a kernel\n"
+                                    "  source tree, name one: --include /path/to/linux",
                                     fg="yellow",
                                 ),
                                 err=True,
@@ -356,8 +383,9 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     click.echo(str(e), err=True)
                 else:
                     click.echo(f"Error: failed to parse device tree: {e}", err=True)
-                if not skip_missing and re.search(_LACKS_SOMETHING, str(e)):
-                    click.echo(_SKIP_MISSING_HINT, err=True)
+                hint = "" if skip_missing else _hint_for_missing(str(e), dts_file, include_paths)
+                if hint:
+                    click.echo(hint, err=True)
                 return 1
 
         extra_metadata: dict = {}
@@ -444,7 +472,8 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
         violations = suppress.apply(violations, source_text)
         violations = filter_by_severity(violations, resolved_min_severity)
         if missing:  # after the filters: no option may turn this into a clean pass
-            click.echo(f"Note: {missing.note()}", err=True)
+            if output_path or resolved_format != "text":  # the text report says it at its top
+                click.echo(f"Note: {missing.note()}", err=True)
             violations = [missing.violation(), *violations]
             violations[0].source_file = sf
 

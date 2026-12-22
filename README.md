@@ -90,6 +90,7 @@ Summary: 2 error(s), 0 warning(s), 0 info
   - [socc socdef — constraint files](#socc-socdef--constraint-files)
 - [Supported SoCs](#supported-socs)
 - [CI / CD integration](#ci--cd-integration)
+- [Use from Python](#use-from-python)
 - [Changelog](#changelog)
 - [Rules reference](#rules-reference)
 - [Architecture](#architecture)
@@ -154,12 +155,18 @@ Three things need an extra package: `soc-consistency[viz]` for `socc viz topolog
 ## Quick start
 
 ```bash
-# Run all rules against a DTS file that went through cpp
+# A compiled tree, for example from the running board: /sys/firmware/fdt
+socc check board.dtb
+
+# A board in a kernel source tree, and one outside of it
+socc check linux/arch/arm64/boot/dts/rockchip/rk3588-rock-5b.dts --preprocess
+socc check board.dts --preprocess --include linux --include linux/arch/arm64/boot/dts/rockchip
+
+# Source that went through cpp; the SoC is detected, or named with --soc
 socc check board.dts --soc rk3588
 
-# Kernel source with #include, and a compiled tree
-socc check board.dts --preprocess --include linux/include
-socc check board.dtb
+# What a finding means
+socc explain PIN-203
 
 # Fix misspelled status / repeated compatible strings, list advice for the rest
 socc fix board.dts --soc rk3588 -o board.patch
@@ -230,7 +237,7 @@ socc check board.dts --soc rk3588 \
 | `--strict` | Exit non-zero for warnings too (default: only errors block CI) |
 | `--format` | Output: `text` (default) \| `json` \| `sarif` \| `annotations` |
 | `--preprocess` | Expand `#include` and macros, or decompile a `.dtb`, first |
-| `--include DIR` | Header directory for `--preprocess` (can be repeated); a kernel tree has two, `include` and `scripts/dtc/include-prefixes` |
+| `--include DIR` | Where `--preprocess` looks for included files (can be repeated). For a kernel source tree, or a directory in one, its header directories are added; the tree that the board itself is in is found without the option |
 | `--skip-missing` | Check a board for a patched or vendor kernel without the labels and files that this source tree lacks; the report lists them and says that it is incomplete |
 | `--netlist` | Cross-check against a CSV netlist |
 | `--constraints` | Compare with limits from a YAML file, see [docs/rules.md](docs/rules.md) |
@@ -284,10 +291,10 @@ socc analyze COMMAND [OPTIONS] DTS_FILE
 | `socc analyze irq` | `socc check-irq` | IRQ collision and reserved-PPI checker |
 | `socc analyze gc` | `socc gc` | Lists disabled nodes that nothing in use refers to |
 
-`deps`, `bounds` and `gc` (like `fix`, `diff`, `explain` and `smart-diff`) take
-preprocessed source or a `.dtb`; for raw kernel source add
-`--preprocess --include <linux>/include`.  The `audit`, `generate`, `sim` and `viz`
-commands take preprocessed source or a `.dtb`.
+These, and the `audit`, `generate`, `sim`, `viz` and `socdef` commands that read a board, take
+a `.dtb` or preprocessed source.  For source with `#include` add `--preprocess` and
+`--include`, as for `socc check`.  Only `audit matrix`, `audit overlay` and `sim trace` do
+not have these options.
 
 #### socc analyze gc
 
@@ -342,7 +349,7 @@ socc analyze irq board.dts
 #### socc analyze memory
 
 Translates every `reg` through `ranges` to a CPU address and reports enabled
-nodes that collide.  Like `analyze irq`, it accepts a preprocessed DTS or a DTB:
+nodes that collide:
 
 | Rule | Description |
 |------|-------------|
@@ -497,11 +504,54 @@ Use `--strict` when you want warnings to block CI too:
 |-----------|-------------------|---------------------|
 | `0` | Clean or warnings/info only | Clean |
 | `1` | The file cannot be read, or a rule failed | The same |
-| `2` | — | Warnings present |
+| `2` | Wrong options | Warnings present, or wrong options |
 | `3` | Errors present | Errors present |
 
 A ready-made GitHub Actions workflow with [OIDC Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
 is included at [`.github/workflows/publish.yml`](.github/workflows/publish.yml).
+
+---
+
+## Use from Python
+
+`socc.api.check_source()` checks a device tree held in memory. It runs no other program,
+reads no configuration and writes no file.
+
+```python
+from pathlib import Path
+from socc.api import SourceError, check_source
+
+try:
+    result = check_source(Path("board.dtb").read_bytes(), "board.dtb")
+except SourceError as error:  # not a device tree, or something is missing
+    print(error, error.missing_labels, error.missing_includes, error.missing_macros)
+else:
+    for finding in result["findings"]:
+        print(finding["severity"], finding["code"], finding["message"])
+```
+
+| Parameter | Meaning |
+|-----------|---------|
+| `data` | Content of a `.dts` or `.dtb` file, as `bytes` |
+| `filename` | Its name, for messages and to detect the SoC (default `board.dts`) |
+| `soc` | A name that `--soc` accepts, or `auto` (default) |
+| `include` | Function `(name, including_file, kind)` that returns `(path, text)` of an included file, or `None`; `kind` is `"` or `<`. Without it, source with `#include` is refused |
+| `skip_missing` | As `--skip-missing` |
+
+| Key of the result | Value |
+|-------------------|-------|
+| `findings` | List of dicts: `code`, `severity` (`error`, `warning`, `info`), `rule` (name), `message`, `impact`, `suggestion`, `location` (node), and `file`, `line`, `source` (text of the line), which are `None` if unknown |
+| `summary` | Number of findings per severity |
+| `failed_rules` | Codes of rules that crashed; if there are any, the result is incomplete |
+| `soc`, `tested` | The SoC (`unknown` if not detected), and whether socc was tested on its mainline boards |
+| `note` | What the check left out, as text for the user; often empty |
+| `incomplete`, `missing_labels`, `missing_includes`, `missing_macros` | With `skip_missing`: whether something is missing, and the names |
+| `missing` | The same as a list of dicts: `kind` (`include`, `block`, `reference`, `macro`), `name`, `file`, `line` |
+| `vendor_tree`, `vendor_blocks` | Whether the tree is written for a vendor kernel, and the compatible strings that show it |
+| `overlay` | Whether it is an overlay |
+| `compatible`, `nodes` | `compatible` of the root node, and the number of nodes |
+| `rules` | Number of rules that ran: `common`, and `soc` for those of the vendor |
+| `socc`, `file` | Version of socc, and `filename` |
 
 ---
 

@@ -362,7 +362,8 @@ def input_options(command):
     """Add the options of ``socc check`` for source that still needs cpp."""
     command = click.option(
         "--include", "include_paths", multiple=True, metavar="DIR",
-        help="Add DIR to the cpp include search path (can be repeated).")(command)
+        help="Add DIR, or the headers of the kernel source tree DIR, to the include search path "
+             "(can be repeated).")(command)
     return click.option(
         "--preprocess", "do_preprocess", is_flag=True,
         help="Run cpp first, for source with #include or macros. "

@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import List, Optional, Sequence
 
 
 # ── Exception ─────────────────────────────────────────────────────────────────
@@ -66,6 +66,11 @@ _MACRO_RE = re.compile(
 )
 
 
+HOW_TO_PREPROCESS = (
+    "Run with --preprocess to expand it. If the board is not inside a kernel source tree, "
+    "also name one:\n  --preprocess --include <linux>")
+
+
 def detect_unpreprocessed(content: str, path: str = "") -> Optional[str]:
     """Return a diagnostic message if *content* appears to contain CPP tokens.
 
@@ -92,15 +97,9 @@ def detect_unpreprocessed(content: str, path: str = "") -> Optional[str]:
         m = pattern.search(cleaned)
         if m:
             path_hint = f" in {path!r}" if path else ""
-            cpp_cmd = ("cpp -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp "
-                       f"-I <linux>/include {path or '<file>'}")
             return (
                 f"This DTS appears unpreprocessed{path_hint} — "
-                f"found {label} at line {_line_of(m.start())}.\n"
-                f"Run with --preprocess to let socc invoke cpp automatically, or "
-                f"preprocess manually:\n"
-                f"  {cpp_cmd} > preprocessed.dts\n"
-                f"  socc check preprocessed.dts"
+                f"found {label} at line {_line_of(m.start())}.\n{HOW_TO_PREPROCESS}"
             )
 
     m = _MACRO_RE.search(cleaned)
@@ -108,8 +107,7 @@ def detect_unpreprocessed(content: str, path: str = "") -> Optional[str]:
         path_hint = f" in {path!r}" if path else ""
         return (
             f"This DTS appears unpreprocessed{path_hint} — "
-            f"found unexpanded macro {m.group()!r} at line {_line_of(m.start())}.\n"
-            f"Run with --preprocess to let socc invoke cpp automatically."
+            f"found unexpanded macro {m.group()!r} at line {_line_of(m.start())}.\n{HOW_TO_PREPROCESS}"
         )
 
     return None
@@ -186,6 +184,20 @@ def _find_cpp() -> Optional[str]:
 
 # ── Preprocess dispatcher ────────────────────────────────────────────────────
 
+def include_path(path: str, include_dirs: Optional[Sequence] = None) -> List[str]:
+    """Directories to search for the files that *path* includes: its own, *include_dirs*,
+    and the header directories of the kernel source trees that one of these is in."""
+    given = [str(Path(path).parent), *map(str, include_dirs or ())]
+    found = list(given)
+    for directory in given:
+        start = Path(directory).resolve()
+        for root in (start, *start.parents):
+            if (root / "include" / "dt-bindings").is_dir() and (root / "arch").is_dir():
+                found += [str(root / "include"), str(root / "scripts" / "dtc" / "include-prefixes")]
+                break
+    return list(dict.fromkeys(found))
+
+
 def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:
     """Preprocess *path* and return the resulting DTS text.
 
@@ -222,12 +234,12 @@ def _dtb_to_dts(path: str) -> str:
 
 def _cpp_preprocess(path: str, include_dirs: Optional[list] = None) -> str:
     cpp_exe = _find_cpp()
-    if not cpp_exe:
+    # A compiler takes "-x.dts" for an option, and options from the file "x.dts" if it is
+    # given "@x.dts"; clang does so for "dir/@x.dts" too, as it passes on the last part
+    if not cpp_exe or path[:1] in ("-", "@") or Path(path).name[:1] == "@":
         return _python_preprocess(path, include_dirs or [])
-    # Include the source file's directory so relative #include paths work.
-    # Then add any user-supplied include directories (e.g. kernel dt-bindings).
-    src_dir = str(Path(path).parent)
-    include_flags = [f"-I{src_dir}"] + [f"-I{d}" for d in (include_dirs or [])]
+    include_flags = [f"-I{os.path.join('.', d) if d[:1] == '@' else d}"
+                     for d in include_path(path, include_dirs)]
     # Always pass -E so that clang/gcc stop at the preprocessor stage.
     # For the standalone `cpp` binary -E is redundant but harmless.
     result = subprocess.run(
@@ -247,7 +259,7 @@ def _cpp_preprocess(path: str, include_dirs: Optional[list] = None) -> str:
 
 def _finder(path: str, include_dirs: list):
     """Return the function by which socc.cpp finds the files *path* includes."""
-    dirs = [Path(path).parent, *map(Path, include_dirs)]
+    dirs = [Path(directory) for directory in include_path(path, include_dirs)]
 
     def include(name: str, current: str, kind: str):
         for directory in ([Path(current).parent] if kind == '"' else []) + dirs:
@@ -267,6 +279,27 @@ def _python_preprocess(path: str, include_dirs: list) -> str:
         return Preprocessor(_finder(path, include_dirs)).run(path, text).text
     except PreprocessError as exc:
         raise UnpreprocessedDTSError(f"preprocessing failed: {exc}") from None
+
+
+def in_source_lines(error: SyntaxError, path: str, include_dirs: Optional[Sequence] = None) -> SyntaxError:
+    """Return *error*, found in the preprocessed text of *path*, with the file and line
+    that the user can look up.  ``cpp -P`` does not tell them, so parse once more what
+    socc's own preprocessor returns, which does."""
+    from socc.cpp import PreprocessError, Preprocessor
+    from socc.parser.dts_parser import parse_dts
+    from socc.places import original_lines
+
+    dirs = list(include_dirs or ())
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        expanded = Preprocessor(_finder(path, dirs)).run(path, text)
+    except (OSError, PreprocessError, RecursionError):
+        return error
+    try:
+        parse_dts(expanded.text, path=path, include_dirs=dirs)
+    except SyntaxError as exc:
+        return type(error)(original_lines(str(exc), expanded.origin))
+    return error
 
 
 def parse_without_missing(path: str, include_dirs: Sequence[str] = (), preprocess: bool = True):

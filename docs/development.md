@@ -52,6 +52,7 @@ All tests must pass before submitting a change.
 ```
 socc/               Source package
   cli.py            Click CLI, commands in commands/
+  api.py            check_source(): the check of a tree in memory, see README
   __main__.py       Entry point for python -m socc
   parser/
     dts_parser.py   Tokenizer + recursive-descent parser
@@ -103,28 +104,29 @@ checks.
 ### 2. Implement BaseRule
 
 ```python
-from socc.rules.base import BaseRule, CheckContext
+from typing import List
+
 from socc.model import SoC, Violation
+from socc.rules.base import BaseRule, CheckContext
 
-class PD007MyNewRule(BaseRule):
-    rule_id  = "PD-007"
-    name     = "My new power rule"
-    severity = "error"
-    soc_types = ["rk3588"]
 
-    def check(self, model: SoC, context: CheckContext) -> list[Violation]:
-        violations = []
-        for name, reg in model.power_tree.nodes.items():
-            if some_condition(reg):
-                violations.append(Violation(
-                    code       = self.rule_id,
-                    severity   = self.severity,
-                    message    = f"Regulator {name} has a problem",
-                    impact     = "Device will not power up",
-                    suggestion = "Fix the regulator configuration",
-                    location   = f"/regulators/{name}",
-                ))
-        return violations
+class PD099RailWithoutVoltage(BaseRule):
+    code = "PD-099"  # must not be in use, see `socc rules`
+    name = "Rail Without Voltage"
+    description = "A regulator must state its voltage."
+    severity = "warning"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        return [
+            self._create_violation(
+                message=f"Regulator {name} does not state its voltage.",
+                impact="Linux cannot tell a consumer what it gets.",
+                suggestion="Add regulator-min-microvolt and regulator-max-microvolt.",
+                location=name,  # the label, name or path of a node
+            )
+            for name, regulator in model.power_tree.nodes.items()
+            if regulator.voltage_max is None
+        ]
 ```
 
 ### 3. Register the rule
@@ -132,34 +134,33 @@ class PD007MyNewRule(BaseRule):
 In `socc/rules/rockchip/__init__.py`:
 
 ```python
-from .power_rules import PD007MyNewRule
+from .power_rules import PD099RailWithoutVoltage
 
 def register_rockchip_rules(registry, soc_name):
     ...
-    registry.register(PD007MyNewRule(), soc_name)
+    registry.register(PD099RailWithoutVoltage(), soc_name)
 ```
+
+A rule of your own needs no change to socc: put the file in a directory, add
+`def register(registry): registry.register(PD099RailWithoutVoltage())`, and run
+`socc check board.dtb --rules-dir DIR`.
 
 ### 4. Write a test
 
 ```python
-def test_pd007_my_new_rule():
-    from socc.rules.rockchip.power_rules import PD007MyNewRule
-    from socc.model import SoC
-    from socc.rules.base import CheckContext
+from socc.api import check_source
 
-    rule = PD007MyNewRule()
-    ctx  = CheckContext(soc_name="rk3588")
+BOARD = """/dts-v1/;
+/ { compatible = "x,board", "rockchip,rk3588";
+    rail: rail { compatible = "regulator-fixed"; regulator-name = "rail"; %s }; };
+"""
 
-    # Case: no violation
-    model = SoC(name="rk3588")
-    assert rule.check(model, ctx) == []
+def codes(properties):
+    return [f["code"] for f in check_source((BOARD % properties).encode())["findings"]]
 
-    # Case: violation triggered
-    model2 = SoC(name="rk3588")
-    # ... configure model2 to trigger the rule ...
-    violations = rule.check(model2, ctx)
-    assert len(violations) == 1
-    assert violations[0].code == "PD-007"
+def test_pd099_rail_without_voltage():
+    assert "PD-099" in codes("")
+    assert "PD-099" not in codes("regulator-min-microvolt = <1>; regulator-max-microvolt = <1>;")
 ```
 
 Two more things, which tests insist on:

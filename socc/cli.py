@@ -54,12 +54,13 @@ def cli():
 
     \b
     Quick start:
-        socc check board.dts --soc rk3588
-        socc check board.dts --demo
-        socc --help
+        socc check board.dtb
+        socc check board.dts --preprocess --include path/to/linux
+        socc check --demo            # a built-in sample
+        socc explain PIN-203         # what a finding means
 
     \b
-    Command groups (new in 1.1):
+    Command groups:
         audit     DTS bindings, BOM, kernel config, AMP, matrix
         analyze   Memory map, dependency graph, bounds, IRQ, GC
         generate  QEMU scripts, C headers, diagrams, reports

@@ -4,13 +4,33 @@ from __future__ import annotations
 
 from typing import Optional
 
-from socc.commands._shared import load_board
+import click
 
-_HOW_TO_PREPROCESS = """\
-{file} contains #include, #define or macros. Preprocess it first, or pass the .dtb:
-  cpp -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp -I <linux>/include {file} > board.dts"""
+from socc.commands._shared import input_options, load_board
+from socc.preprocess import HOW_TO_PREPROCESS
+
+_META = "socc.input_options"
+
+
+def takes_source(group: click.Group, *names: str) -> None:
+    """Give these commands ``--preprocess`` and ``--include``; :func:`load_model` reads them."""
+    def store(ctx, param, value):
+        ctx.meta.setdefault(_META, {})[param.name] = value
+
+    for name in names:
+        options = input_options(click.Command(None)).params
+        for option in options:
+            option.expose_value = False
+            option.callback = store
+        # before --help, which click adds by itself
+        group.commands[name].params += options
 
 
 def load_model(dts_file: str, soc: Optional[str] = None):
-    """:func:`load_board` for a command that has no ``--preprocess`` option."""
-    return load_board(dts_file, soc, raw_source_hint=_HOW_TO_PREPROCESS.format(file=dts_file))
+    """:func:`load_board` with the options that :func:`takes_source` added."""
+    context = click.get_current_context(silent=True)
+    given = context.meta.get(_META, {}) if context else {}
+    return load_board(
+        dts_file, soc, given.get("do_preprocess", False), given.get("include_paths", ()),
+        raw_source_hint=f"{dts_file} contains #include, #define or macros. Preprocess it first, "
+                        f"or pass the .dtb.\n{HOW_TO_PREPROCESS}")

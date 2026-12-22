@@ -34,7 +34,7 @@ def _code_fingerprint() -> str:
     """
     package = Path(__file__).resolve().parent
     digest = hashlib.sha1(__version__.encode())  # noqa: S324
-    for path in sorted([*package.rglob("*.py"), *package.rglob("*.yaml")]):
+    for path in sorted([*package.rglob("*.py"), *package.rglob("*.yaml"), *package.rglob("*.json")]):
         digest.update(str(path.relative_to(package)).encode() + b"\0")
         digest.update(path.read_bytes())
     return digest.hexdigest()

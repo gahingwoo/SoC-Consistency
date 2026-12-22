@@ -7,7 +7,7 @@ import click
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, Checker, Path, Optional,
 )
-from socc.commands._load import load_model
+from socc.commands._load import load_model, takes_source
 
 
 @click.group("audit")
@@ -429,3 +429,6 @@ def audit_sku(dts_files: tuple, soc: Optional[str], output_format: str,
 
     if diff.conflict_count > 0:
         raise SystemExit(1)
+
+
+takes_source(audit_group, "bindings", "bom", "kernel", "amp", "cross-check", "netlist", "sku")

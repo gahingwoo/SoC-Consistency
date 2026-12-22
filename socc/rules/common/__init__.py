@@ -168,9 +168,10 @@ class GEN402UndefinedName(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         if model.is_partial:
             return []
+        undefined = set(model.undefined)
         users = {name: node for node in model.nodes.values()
                  for value in node.properties.values()
-                 for name in _flatten(value) if name in model.undefined}
+                 for name in _flatten(value) if name in undefined}
         return [self._create_violation(
             message=f"{'Label' if name.startswith('&') else 'Macro'} {name} is not defined"
                     + (f" (used in {users[name].path})." if name in users else "."),
