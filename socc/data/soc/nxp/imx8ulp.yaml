@@ -56,6 +56,19 @@ security_blocks:
     - "fsl,sec-v4.0-job-ring"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/interrupt-controller@2d400000 0 82"
+    nodes:
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@1000", "/soc@0/bus@29000000/crypto@292e0000/jr@2000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@1000", "/soc@0/bus@29000000/crypto@292e0000/jr@3000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@1000", "/soc@0/bus@29000000/crypto@292e0000/jr@4000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@2000", "/soc@0/bus@29000000/crypto@292e0000/jr@3000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@2000", "/soc@0/bus@29000000/crypto@292e0000/jr@4000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@3000", "/soc@0/bus@29000000/crypto@292e0000/jr@4000"]
+
 # Over the 2 mainline boards arch/arm64/boot/dts/freescale/imx8ulp-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

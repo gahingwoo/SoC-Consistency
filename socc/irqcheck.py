@@ -206,6 +206,17 @@ def _interrupt_lines(soc: SoC, node: IRNode) -> List[_Line]:
                      and line.cells[0] not in _GIC_TYPES)]
 
 
+# Two cells that are the bank and the number in it, without flags: serial@7e201000 with
+# <2 25> and i2c@7e804000 with <2 21> in bcm2835-common.dtsi (binding
+# interrupt-controller/brcm,bcm2835-armctrl-ic.yaml, armctrl_xlate() in
+# drivers/irqchip/irq-bcm2835.c).
+_BANK_AND_NUMBER = {"brcm,bcm2835-armctrl-ic", "brcm,bcm2836-armctrl-ic"}
+
+
+def _has_banks(controller: Optional[IRNode]) -> bool:
+    return controller is not None and bool(_BANK_AND_NUMBER & set(iter_compatibles(controller)))
+
+
 def _line_key(soc: SoC, node: IRNode, line: _Line) -> Tuple:
     """Identity of a line: (domain, type, number, partition or bank)."""
     cells, controller = line.cells, line.controller
@@ -225,6 +236,8 @@ def _line_key(soc: SoC, node: IRNode, line: _Line) -> Tuple:
                 target = soc.resolve(cells[3])
                 partition = target.path if target is not None else cells[3]
         return domain, cells[0], cells[1], partition
+    if _has_banks(controller):
+        return domain, None, tuple(cells), None
     return domain, None, tuple(cells[:-1]) if len(cells) > 2 else cells[0], None
 
 
@@ -251,6 +264,7 @@ def _describe(soc: SoC, key: Tuple) -> str:
 # the mainline (v7.4) sources that need it.
 
 _LEVEL_HIGH, _LEVEL_LOW = 4, 8
+_SYSTEMATIC = "all instances of this device share their lines"
 
 
 def _off_soc(node: IRNode) -> bool:
@@ -328,7 +342,7 @@ class _Sharing:
             # dma-controller@591f0000 and @599f0000 (imx8-ss-audio.dtsi)
             return "a filler for unused channels"
         if self._is_systematic(x, y, key[0], claims):
-            return "all instances of this device share their lines"
+            return _SYSTEMATIC
         if self.suspect_in_dtsi(a, b, key) is False:
             return "the mainline .dtsi of the SoC puts both on this line"
         return None
@@ -462,27 +476,51 @@ class _Sharing:
         return cached
 
 
+def _block_pair(a: IRQClaim, b: IRQClaim) -> FrozenSet[FrozenSet[int]]:
+    return frozenset(frozenset(_blocks(claim.node)) for claim in (a, b))
+
+
 def shared_in_dtsi(soc: SoC) -> List[Dict[str, Any]]:
     """Lines that a SoC .dtsi gives to nodes which nothing else relates.
 
     For scripts/gen_soc_data.py.  Disabled nodes count: a board may enable them.
     ``suspect`` marks a pair of instances of one device whose other instances
     have a line of their own, like gpt5 and gpt6 in imx8mp.dtsi; the generator
-    clears it if a second .dtsi has the same.
+    clears it if a second .dtsi has the same.  The other protocols of the same blocks
+    are marked too: i2c@898000 and spi@b98000 next to i2c@898000 and i2c@b98000 in
+    hamoa.dtsi.  Pairs of a device whose instances all share are listed as well: if a board
+    gets the interrupt of i2c@2000000 in fsl-ls1088a.dtsi wrong, i2c@2020000 and
+    i2c@2030000 still share theirs.
     """
     sharing = _Sharing(soc)
     sharing.dtsi_is_known = True
     rows = []
     for key, claims in _collect(soc, list(soc.nodes.values()), enabled_only=False).items():
-        pairs = [(a, b) for i, a in enumerate(claims) for b in claims[i + 1:]
-                 if sharing.reason(a, b, key, claims) is None]
+        reasons = [(a, b, sharing.reason(a, b, key, claims))
+                   for i, a in enumerate(claims) for b in claims[i + 1:]]
+        pairs = [(a, b) for a, b, reason in reasons if reason in (None, _SYSTEMATIC)]
+        exceptions = {_block_pair(a, b) for a, b, reason in reasons
+                      if reason is None and sharing.is_exception(a.node, b.node)}
         for suspect in (False, True):
             nodes = [[a.node_path, b.node_path] for a, b in pairs
-                     if sharing.is_exception(a.node, b.node) == suspect]
+                     if (_block_pair(a, b) in exceptions) == suspect]
             if nodes:
                 rows.append({"line": _dtsi_line(key), "nodes": nodes,
                              **({"suspect": True} if suspect else {})})
     return rows
+
+
+def lines_of_twins(soc: SoC) -> Set[Tuple[str, str]]:
+    """(interrupt number, node name without address) for every line that at least two
+    nodes of that name have, e.g. ("36", "gpio") in fsl-ls1088a.dtsi.
+
+    For scripts/gen_soc_data.py, which looks there for the sharing of another SoC.
+    """
+    twins = set()
+    for key, claims in _collect(soc, list(soc.nodes.values()), enabled_only=False).items():
+        names = [claim.node_name.partition("@")[0] for claim in claims]
+        twins |= {(_dtsi_line(key).split()[-1], name) for name in names if names.count(name) > 1}
+    return twins
 
 
 # ── Main analysis ─────────────────────────────────────────────────────────────
@@ -501,12 +539,13 @@ def _collect(soc: SoC, nodes: List[IRNode],
                 own.repeated = True  # channels of dma-controller@33000000 in imx8mm.dtsi
                 continue
             irq_type, cells = key[1], line.cells
-            number = key[2] if isinstance(key[2], int) else cells[-2]
+            banks = _has_banks(line.controller)
+            number = key[2] if isinstance(key[2], int) else cells[-1 if banks else -2]
             claims[key].append(IRQClaim(
                 node_name=node.name, node_path=node.path,
                 irq_type=GIC_SPI if irq_type is None else irq_type,
                 irq_num=number,
-                flags=0 if len(cells) == 1 else cells[2] if irq_type is not None else cells[-1],
+                flags=0 if len(cells) == 1 or banks else cells[2] if irq_type is not None else cells[-1],
                 global_irq=(16 if _is_per_cpu(irq_type) else 32) + number,
                 node=node))
     return claims
@@ -621,6 +660,33 @@ def _routing_issues(soc: SoC, node: IRNode) -> Iterator[IRQIssue]:
                     nodes=nodes, irq_key=f"#interrupt-cells of {controller.name}")
 
 
+def _chips_on_one_pin(key: str, chips: List[IRQClaim]) -> Tuple[str, str]:
+    """What is wrong with external chips on one line, as far as the tree tells."""
+    claimed = f"Interrupt {key} is claimed by {len(chips)} external chips"
+    triggers = {chip.flags for chip in chips}
+    if len(triggers - {0}) > 1:
+        # irq_create_fwspec_mapping() in kernel/irq/irqdomain.c: "type mismatch, failed to map"
+        return (f"{claimed} with different trigger types. Linux sets up a line for one type, "
+                f"so all but the first chip get no interrupt.",
+                "Correct the pin of one chip. If the outputs are wired together, give all of "
+                "them the same active-low trigger, IRQ_TYPE_LEVEL_LOW.")
+    if triggers <= {1, 2, 3}:
+        # __setup_irq() in kernel/irq/manage.c accepts it if all have IRQF_SHARED, which
+        # drivers/iio/light/opt3001.c for example does not pass.  The board may mean it:
+        # imx8mp-hummingboard-iiot.dts has "IRQ shared between accelerometer, light-sensor
+        # and Tamper input".  Not every GPIO controller has level interrupts:
+        # gpio_irq_type() in drivers/gpio/gpio-davinci.c (TI K3) refuses them.
+        return (f"{claimed} as an edge-triggered interrupt. While one chip holds the line, "
+                f"another one makes no edge and its interrupt can be lost. The request fails if "
+                f"a driver does not allow sharing.",
+                "Correct the pin of one chip. If the active-low outputs are wired together on "
+                "purpose, use IRQ_TYPE_LEVEL_LOW in all of them. A GPIO controller without level "
+                "interrupts cannot share the pin reliably.")
+    return (f"{claimed}, but only active-low level interrupts with the same flags can share a pin.",
+            "Correct the pin of one chip, or use IRQ_TYPE_LEVEL_LOW in all of them "
+            "if the outputs are wired together.")
+
+
 def check_irq(soc: SoC) -> IRQReport:
     """Run IRQ collision & routing analysis on a SoC model."""
     nodes = list((soc.nodes or soc.devices).values())
@@ -656,14 +722,7 @@ def check_irq(soc: SoC) -> IRQReport:
         )
         suggestion = "Correct the interrupt of the device that uses the wrong line."
         if all(_off_soc(c.node) for c in strangers):
-            description = (
-                f"Interrupt {key} is claimed by {len(strangers)} external chips, but only "
-                f"active-low level interrupts with the same flags can share a pin."
-            )
-            suggestion = (
-                "Correct the pin of one chip, or use IRQ_TYPE_LEVEL_LOW in all of them "
-                "if the outputs are wired together."
-            )
+            description, suggestion = _chips_on_one_pin(key, strangers)
             wrong = next((w for i, a in enumerate(strangers) for b in strangers[i + 1:]
                           for w in [sharing.wrong_pin(a, b, line)] if w is not None), None)
             if wrong is not None:

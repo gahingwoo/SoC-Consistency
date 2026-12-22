@@ -52,6 +52,68 @@ security_blocks:
     - "fsl,imx95-ocotp"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/interrupt-controller@48000000 0 323"
+    nodes:
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@49132000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@49152000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@49172000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@49192000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@491b2000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@491d2000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@491f2000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@49112000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@49152000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@49172000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@49192000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@491b2000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@491d2000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@491f2000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@49132000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@49172000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@49192000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@491b2000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@491d2000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@491f2000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@49152000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@49172000", "/soc/bus@49000000/pmu@49192000"]
+      - ["/soc/bus@49000000/pmu@49172000", "/soc/bus@49000000/pmu@491b2000"]
+      - ["/soc/bus@49000000/pmu@49172000", "/soc/bus@49000000/pmu@491d2000"]
+      - ["/soc/bus@49000000/pmu@49172000", "/soc/bus@49000000/pmu@491f2000"]
+      - ["/soc/bus@49000000/pmu@49172000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@49172000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@49172000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@49192000", "/soc/bus@49000000/pmu@491b2000"]
+      - ["/soc/bus@49000000/pmu@49192000", "/soc/bus@49000000/pmu@491d2000"]
+      - ["/soc/bus@49000000/pmu@49192000", "/soc/bus@49000000/pmu@491f2000"]
+      - ["/soc/bus@49000000/pmu@49192000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@49192000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@49192000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@491b2000", "/soc/bus@49000000/pmu@491d2000"]
+      - ["/soc/bus@49000000/pmu@491b2000", "/soc/bus@49000000/pmu@491f2000"]
+      - ["/soc/bus@49000000/pmu@491b2000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@491b2000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@491b2000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@491d2000", "/soc/bus@49000000/pmu@491f2000"]
+      - ["/soc/bus@49000000/pmu@491d2000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@491d2000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@491d2000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@491f2000", "/soc/bus@49000000/pmu@49212000"]
+      - ["/soc/bus@49000000/pmu@491f2000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@491f2000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@49212000", "/soc/bus@49000000/pmu@49232000"]
+      - ["/soc/bus@49000000/pmu@49212000", "/soc/bus@49000000/pmu@49252000"]
+      - ["/soc/bus@49000000/pmu@49232000", "/soc/bus@49000000/pmu@49252000"]
+
 # Over the 28 mainline boards arch/arm64/boot/dts/freescale/imx95-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

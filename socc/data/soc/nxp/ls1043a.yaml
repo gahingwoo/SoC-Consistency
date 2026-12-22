@@ -34,6 +34,11 @@ shared_interrupts:
   - line: "/interrupt-controller@1400000 0 45"
     nodes:
       - ["/soc/qman@1880000", "/soc/bman@1890000"]
+      - ["/soc/qman@1880000", "/soc/fman@1a00000"]
+      - ["/soc/bman@1890000", "/soc/fman@1a00000"]
+  - line: "/interrupt-controller@1400000 0 44"
+    nodes:
+      - ["/soc/fman@1a00000", "/soc/ptp-timer@1afe000"]
 
 # Over the 3 mainline boards arch/arm64/boot/dts/freescale/fsl-ls1043a-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,

@@ -31,6 +31,10 @@ from socc.suppress import SuppressFilter
 TESTED_SOCS = frozenset(_DATA_FILE) | {
     "px30", "rk3308", "rk3326", "rk3328", "rk3368", "rk3399", "rk3528", "rk3562", "rk3566",
     "rk3568", "rk3576", "rk3588"}
+# The same for `analyze memory` and `analyze irq`.  Now these are all of TESTED_SOCS;
+# tests/test_analyze_mainline.py fails if a SoC gets data without a survey of its boards.
+# Take out a SoC here if the two cannot be relied on for its boards.
+ANALYZE_TESTED_SOCS = TESTED_SOCS
 _DTB_MAGIC = b"\xd0\x0d\xfe\xed"
 _LINE_NUMBER = re.compile(r"\bline (\d+)")
 # The parser speaks to users of the command line here

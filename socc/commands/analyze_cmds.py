@@ -15,6 +15,15 @@ def analyze_group():
     """Static analysis: memory map, dependency graph, bounds, IRQ, GC."""
 
 
+def _note_untested(soc_name: str) -> None:
+    """Say so on stderr if nobody has compared the findings with real boards of the SoC."""
+    from socc.api import ANALYZE_TESTED_SOCS
+    if soc_name not in ANALYZE_TESTED_SOCS:
+        click.echo("Note: " + ("the SoC is not known" if soc_name == "unknown" else
+                               f"this analysis was not tested on mainline boards with {soc_name}")
+                   + "; a finding may be a mistake of socc.", err=True)
+
+
 # ── analyze memory ────────────────────────────────────────────────────────────
 
 @analyze_group.command("memory")
@@ -28,6 +37,7 @@ def analyze_memory(dts_file: str, color: bool, output: Optional[str],
 
     Accepts DTS source or a DTB.  Addresses are translated through
     ranges; only enabled nodes are compared.  Exits with 1 on an overlap.
+    A note on stderr says if it was not tested on boards of the SoC.
 
     \b
     Error classes: MM-001 through MM-005 (duplicate, containment,
@@ -36,6 +46,7 @@ def analyze_memory(dts_file: str, color: bool, output: Optional[str],
     """
     from socc.memmap import check_memory as _check_memory, render_memmap_report
     soc_model = load_board(dts_file, None, do_preprocess, include_paths)
+    _note_untested(soc_model.name)
     report = _check_memory(soc_model)
     text = render_memmap_report(report, use_color=color and output is None)
     if output:
@@ -127,6 +138,7 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str,
 
     Accepts DTS source or a DTB.  Lines that are shared by design are
     listed with the reason.  Exits with 1 on a CRITICAL or ERROR finding.
+    A note on stderr says if it was not tested on boards of the SoC.
 
     \b
     Checks: IRQ-C01 (collision), IRQ-C02 (reserved PPI),
@@ -134,6 +146,7 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str,
     """
     from socc.irqcheck import check_irq, render_irq_text, render_irq_json
     model = load_board(dts_file, soc, do_preprocess, include_paths)
+    _note_untested(model.name)
     report = check_irq(model)
     text = (render_irq_json(report) if fmt == "json"
             else render_irq_text(report, use_color=color and output is None))

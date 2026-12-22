@@ -23,6 +23,23 @@ security_blocks:
     - "fsl,sec-v5.0-job-ring"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/interrupt-controller@6000000 0 36"
+    nodes:
+      - ["/soc/gpio@2300000", "/soc/gpio@2310000"]
+  - line: "/interrupt-controller@6000000 0 37"
+    nodes:
+      - ["/soc/gpio@2320000", "/soc/gpio@2330000"]
+  - line: "/interrupt-controller@6000000 0 34"
+    nodes:
+      - ["/soc/i2c@2000000", "/soc/i2c@2010000"]
+  - line: "/interrupt-controller@6000000 0 35"
+    nodes:
+      - ["/soc/i2c@2020000", "/soc/i2c@2030000"]
+
 # Over the 3 mainline boards arch/arm64/boot/dts/freescale/fsl-ls2088a-*, fsl-ls2081a-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

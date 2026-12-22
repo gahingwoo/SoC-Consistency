@@ -18,12 +18,54 @@ security_blocks:
 # it does not relate otherwise. `suspect`: one device type, whose other instances
 # have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
 shared_interrupts:
+  - line: "/soc/interrupt-controller@40041000 0 121"
+    nodes:
+      - ["/soc/serial@7e201000", "/soc/serial@7e201400"]
+      - ["/soc/serial@7e201000", "/soc/serial@7e201600"]
+      - ["/soc/serial@7e201000", "/soc/serial@7e201800"]
+      - ["/soc/serial@7e201000", "/soc/serial@7e201a00"]
+      - ["/soc/serial@7e201400", "/soc/serial@7e201800"]
+      - ["/soc/serial@7e201400", "/soc/serial@7e201a00"]
+      - ["/soc/serial@7e201600", "/soc/serial@7e201800"]
+      - ["/soc/serial@7e201600", "/soc/serial@7e201a00"]
+  - line: "/soc/interrupt-controller@40041000 0 118"
+    nodes:
+      - ["/soc/spi@7e204000", "/soc/spi@7e204600"]
+      - ["/soc/spi@7e204000", "/soc/spi@7e204800"]
+      - ["/soc/spi@7e204000", "/soc/spi@7e204a00"]
+      - ["/soc/spi@7e204000", "/soc/spi@7e204c00"]
+      - ["/soc/spi@7e204600", "/soc/spi@7e204800"]
+      - ["/soc/spi@7e204600", "/soc/spi@7e204a00"]
+      - ["/soc/spi@7e204600", "/soc/spi@7e204c00"]
+      - ["/soc/spi@7e204800", "/soc/spi@7e204c00"]
+      - ["/soc/spi@7e204a00", "/soc/spi@7e204c00"]
+  - line: "/soc/interrupt-controller@40041000 0 117"
+    nodes:
+      - ["/soc/i2c@7e205000", "/soc/i2c@7e804000"]
+      - ["/soc/i2c@7e205000", "/soc/i2c@7e205600"]
+      - ["/soc/i2c@7e205000", "/soc/i2c@7e205800"]
+      - ["/soc/i2c@7e205000", "/soc/i2c@7e205a00"]
+      - ["/soc/i2c@7e205000", "/soc/i2c@7e205c00"]
+      - ["/soc/i2c@7e804000", "/soc/i2c@7e205600"]
+      - ["/soc/i2c@7e804000", "/soc/i2c@7e205800"]
+      - ["/soc/i2c@7e804000", "/soc/i2c@7e205a00"]
+      - ["/soc/i2c@7e804000", "/soc/i2c@7e205c00"]
+      - ["/soc/i2c@7e205600", "/soc/i2c@7e205800"]
+      - ["/soc/i2c@7e205600", "/soc/i2c@7e205a00"]
+      - ["/soc/i2c@7e205600", "/soc/i2c@7e205c00"]
+      - ["/soc/i2c@7e205800", "/soc/i2c@7e205c00"]
+      - ["/soc/i2c@7e205a00", "/soc/i2c@7e205c00"]
   - line: "/soc/interrupt-controller@40041000 0 126"
     nodes:
       - ["/soc/mmc@7e300000", "/emmc2-bus@fe000000/mmc@7e340000"]
   - line: "/soc/interrupt-controller@40041000 0 110"
     nodes:
       - ["/soc/pixelvalve@7e207000", "/soc/pixelvalve@7e216000"]
+
+# Register windows (CPU address) that the dtsi gives to two devices under one
+# reg-name, or twice to one device (analyze memory, MM-001)
+shared_windows:
+  - {base: 0xfef20000, size: 0x100, nodes: ["/soc/hdmi@7ef00700", "/soc/hdmi@7ef05700"]}
 
 # Over the 3 mainline boards arch/arm64/boot/dts/broadcom/bcm2711-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,

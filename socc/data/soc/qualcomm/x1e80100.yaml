@@ -65,24 +65,27 @@ security_blocks:
 # have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
 shared_interrupts:
   - line: "/soc@0/interrupt-controller@17000000 0 461"
-    nodes:
-      - ["/soc@0/geniqup@8c0000/i2c@898000", "/soc@0/geniqup@bc0000/spi@b98000"]
-      - ["/soc@0/geniqup@8c0000/spi@898000", "/soc@0/geniqup@bc0000/i2c@b98000"]
-  - line: "/soc@0/interrupt-controller@17000000 0 461"
+    suspect: true
     nodes:
       - ["/soc@0/geniqup@8c0000/i2c@898000", "/soc@0/geniqup@bc0000/i2c@b98000"]
+      - ["/soc@0/geniqup@8c0000/i2c@898000", "/soc@0/geniqup@bc0000/spi@b98000"]
+      - ["/soc@0/geniqup@8c0000/spi@898000", "/soc@0/geniqup@bc0000/i2c@b98000"]
       - ["/soc@0/geniqup@8c0000/spi@898000", "/soc@0/geniqup@bc0000/spi@b98000"]
   - line: "/soc@0/interrupt-controller@17000000 0 462"
-    nodes:
-      - ["/soc@0/geniqup@8c0000/i2c@89c000", "/soc@0/geniqup@bc0000/spi@b9c000"]
-      - ["/soc@0/geniqup@8c0000/spi@89c000", "/soc@0/geniqup@bc0000/i2c@b9c000"]
-  - line: "/soc@0/interrupt-controller@17000000 0 462"
+    suspect: true
     nodes:
       - ["/soc@0/geniqup@8c0000/i2c@89c000", "/soc@0/geniqup@bc0000/i2c@b9c000"]
+      - ["/soc@0/geniqup@8c0000/i2c@89c000", "/soc@0/geniqup@bc0000/spi@b9c000"]
+      - ["/soc@0/geniqup@8c0000/spi@89c000", "/soc@0/geniqup@bc0000/i2c@b9c000"]
       - ["/soc@0/geniqup@8c0000/spi@89c000", "/soc@0/geniqup@bc0000/spi@b9c000"]
   - line: "/soc@0/interrupt-controller@17000000 0 0"
     nodes:
       - ["/soc@0/watchdog@17410000", "/soc@0/watchdog@1c840000"]
+  - line: "/soc@0/interrupt-controller@17000000 0 581"
+    nodes:
+      - ["/soc@0/pmu@240b3400", "/soc@0/pmu@240b5400"]
+      - ["/soc@0/pmu@240b3400", "/soc@0/pmu@240b6400"]
+      - ["/soc@0/pmu@240b5400", "/soc@0/pmu@240b6400"]
 
 # Over the 22 mainline boards arch/arm64/boot/dts/qcom/x1e80100-*, x1e78100-*, x1e001de-*, x1p64100-*, hamoa-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
