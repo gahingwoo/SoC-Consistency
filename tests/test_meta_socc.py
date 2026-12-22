@@ -48,7 +48,6 @@ def run_task(**variables):
     text = (LAYER / "classes" / "socc.bbclass").read_text(encoding="utf-8")
     body = re.search(r"^python do_socc_check\(\) \{\n(.*?)^\}", text, re.S | re.M).group(1)
     data = FakeData(re.findall(r'^(SOCC_\w+)\s*\?\?= "([^"]*)"', text, re.M))
-    data["SOCC_BIN"] = shutil.which("socc", path=str(Path(sys.executable).parent))
     data.update(variables)
     bb = FakeBB()
     code = "def task(d, bb):\n" + textwrap.indent(textwrap.dedent(body), "    ")
@@ -64,10 +63,15 @@ def dts(tmp_path):
     include.mkdir()
     (include / "soc.dtsi").write_text('#define NAME "x"\n/ { compatible = "rockchip,rk3588"; };\n')
 
+    program = tmp_path / "socc"  # the native recipe installs one
+    program.write_text(f'#!/bin/sh\nPYTHONPATH="{ROOT}" exec "{sys.executable}" -m socc "$@"\n')
+    program.chmod(0o755)
+
     def write(text, **variables):
         path = tmp_path / "board.dts"
         path.write_text(text)
-        return dict(SOCC_DTS_FILE=str(path), SOCC_INCLUDE_DIRS=f"{include} /no/such/dir", **variables)
+        return {"SOCC_BIN": str(program), "SOCC_DTS_FILE": str(path),
+                "SOCC_INCLUDE_DIRS": f"{include} /no/such/dir", **variables}
     return write
 
 
