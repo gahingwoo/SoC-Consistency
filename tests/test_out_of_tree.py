@@ -118,6 +118,31 @@ def test_missing_dtsi_is_no_missing_controller():
         assert result["tested"] and codes(result) == ["SE-002"], soc
 
 
+# As in rk3399-nanopi4-common.dtsi of FriendlyElec's 6.1 kernel; dtc 1.8.1 builds it
+POWER_KEY = "/ { k { p { a; }; }; }; / { /delete-node/ k; %s k { p { x = <1>; x = <2>; }; }; };"
+
+
+@pytest.mark.parametrize("body,valid", [
+    (POWER_KEY % "", True),
+    (POWER_KEY.replace("p { a; };", "") % "", False),
+    ("/ { k { p { x = <1>; x = <2>; }; }; };", False),
+    (POWER_KEY % "k { }; }; / { /delete-node/ k;", True),  # deleted twice
+    ("/ { l: k { q { }; }; }; /delete-node/ &l; / { k { x = <1>; x = <2>; }; };", True),
+])
+def test_property_twice_in_a_node_that_replaces_a_deleted_one(body, valid):
+    if valid:
+        assert check(body)["nodes"]
+    else:
+        with pytest.raises(SourceError, match="defined twice"):
+            check(body)
+
+
+def test_property_twice_in_a_missing_block():
+    # mt7981a-comfast-cf-e393ax.dts of OpenWrt: valid if &spi0 exists
+    body = "&spi0 { #address-cells = <1>; #address-cells = <1>; };"
+    assert check(body, skip_missing=True)["missing_labels"] == ["spi0"]
+
+
 def test_unreadable_source_stays_an_error():
     with pytest.raises(SourceError, match="gone.h"):
         check('#include "gone.h"\n/ { a { FOO(1) }; };', skip_missing=True)

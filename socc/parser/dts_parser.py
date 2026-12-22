@@ -355,6 +355,7 @@ class DTSParser:
         self._labels: Dict[str, Dict[str, Any]] = {}  # label -> live node
         self._complete = False  # /dts-v1/ without /plugin/: nothing may stay open
         self._suspects: List[Tuple[Dict[str, Any], str]] = []  # see _check_duplicates
+        self._merged: Set[int] = set()  # id of nodes that revive a deleted one
         self._relabelled: Set[str] = set()  # labels seen on a second node
         self._omittable = False
 
@@ -546,9 +547,29 @@ class DTSParser:
         if existing is not None:
             self._merge_node(existing, child, in_tree)
         else:
+            self._revive(parent.get("deleted", {}).get(child["name"]), child)
             parent["children"].append(child)
             if in_tree:
                 self._index_labels(child)
+
+    def _revive(self, deleted: Optional[Dict[str, Any]], node: Dict[str, Any]) -> None:
+        """Note which nodes dtc merges into deleted ones, see _check_duplicates().
+
+        dtc only marks a deleted node, so gpio-keys in rk3399-nanopi4-common.dtsi of
+        FriendlyElec's kernel, deleted and defined anew, may set debounce-interval
+        twice in a child that the deleted node had as well.
+        """
+        if deleted is None:
+            return
+        self._merged.add(id(node))
+        before = self._ever_below(deleted)
+        for child in node["children"]:
+            self._revive(before.get(child["name"]), child)
+
+    @staticmethod
+    def _ever_below(node: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+        """Children of *node* by name, deleted ones included."""
+        return {**node.get("deleted", {}), **{c["name"]: c for c in node["children"]}}
 
     def _index_labels(self, node: Dict[str, Any]) -> None:
         for each in _walk(node):
@@ -594,6 +615,10 @@ class DTSParser:
         if child is None:
             return
         parent["children"] = [c for c in parent["children"] if c is not child]
+        earlier = parent.setdefault("deleted", {}).get(name)
+        parent["deleted"][name] = child
+        if earlier is not None:
+            child["deleted"] = {**self._ever_below(earlier), **child.get("deleted", {})}
         for node in _walk(child):
             for label in node["labels"]:
                 if self._labels.get(label) is node:
@@ -641,13 +666,16 @@ class DTSParser:
         """Reject what dtc rejects once all blocks are merged.
 
         A property or child may be defined twice in one body only if that body
-        overrides a node that exists; a label may name one node only.
+        overrides a node that exists or has existed; a label may name one node only.
+        The body of a missing node overrides one that is not in this tree.
         """
         if not self._suspects and not self._relabelled:
             return
         live = {id(node): node for node in _walk(self._root)}
+        merged = self._merged.union(
+            id(node) for block in self._detached.values() for node in _walk(block))
         for node, message in self._suspects:
-            if id(node) in live:
+            if id(node) in live and id(node) not in merged:
                 raise DTSSyntaxError(message)
         for label in sorted(self._relabelled):
             nodes = [node for node in live.values() if label in node.get("labels", ())]
