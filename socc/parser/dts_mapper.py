@@ -1,6 +1,8 @@
 """Map a DTS nested-dict tree to the SoC data model."""
 
+import re
 from typing import Dict, Any, Optional, List
+
 from socc.model import (
     SoC,
     Regulator,
@@ -25,39 +27,32 @@ def _get_int_prop(props: Dict[str, Any], key: str, default: int = 0) -> int:
         return default
 
 
-def _decode_u32_string(value: Any) -> Any:
-    """Undo dtc's guess that a 32-bit cell is text.
+# dtc prints some of these as text; see _cells_from_text().
+_NUMERIC_PROPERTY_RE = re.compile(
+    r"reg|ranges|interrupts|interrupts-extended|interrupt-map"
+    r"|.*-(microvolt|microamp|microwatt|microamp-hours|hz|frequency|rate|rates|kBps|mask)|.*-speed")
+_CONTROL_CHARACTER_RE = re.compile(r"[\x01-\x1f]")
 
-    When decompiling, dtc prints ``<800000>`` (bytes 00 0c 35 00) as
-    ``"", "\\f5"``.  Return the integer cell, or *value* if it is not such a
-    guess (e.g. an unexpanded macro, which parses as a one-element list).
+
+def _cells_from_text(name: str, value: Any) -> Any:
+    """Undo dtc's guess that cells are text.
+
+    A binary has no types, so dtc decompiles ``<800000>`` (bytes 00 0c 35 00)
+    to ``"", "\\f5"`` and the reg of timer@40224000 in s32g2.dtsi to
+    ``"@\"@", "", ...``.  Return the cells if the property is a number or if the
+    text has control characters; otherwise return *value*, e.g. for the empty
+    names in ``gpio-line-names``.  Unexpanded macros (``<BASE SIZE>``) are
+    identifiers and stay as they are.
     """
     parts = [value] if isinstance(value, str) else value
     if (not isinstance(parts, list) or not all(isinstance(p, str) for p in parts)
-            or (isinstance(value, list) and len(value) < 2)):
-        return value
-    raw = b"".join(p.encode("latin-1", "replace") + b"\0" for p in parts)
-    return [int.from_bytes(raw, "big")] if len(raw) == 4 else value
-
-
-# Properties made of 32-bit cells that the address and interrupt code decodes.
-_CELL_PROPERTIES = frozenset({
-    "reg", "ranges", "interrupts", "interrupts-extended", "interrupt-map",
-})
-
-
-def _decode_cells_string(value: Any) -> Any:
-    """Undo dtc's guess that a list of cells is text, for any number of cells.
-
-    dtc prints the reg of timer@40224000 in freescale/s32g2.dtsi,
-    ``<0x40224000 0x1000>`` in part, as ``"@\"@", "", "", ...``.  Unexpanded
-    macros (``<BASE SIZE>``) are identifiers and stay as they are.
-    """
-    parts = [value] if isinstance(value, str) else value
-    if (not isinstance(parts, list) or not all(isinstance(p, str) for p in parts)
+            or (isinstance(value, list) and len(value) < 2)
             or all(p.isidentifier() or p.startswith("&") for p in parts)):
         return value
-    raw = b"".join(p.encode("latin-1", "replace") + b"\0" for p in parts)
+    text = "\0".join(parts) + "\0"
+    if not (_NUMERIC_PROPERTY_RE.fullmatch(name) or _CONTROL_CHARACTER_RE.search(text)):
+        return value
+    raw = text.encode("latin-1", "replace")
     if len(raw) % 4:
         return value
     return [int.from_bytes(raw[i:i + 4], "big") for i in range(0, len(raw), 4)]
@@ -80,8 +75,8 @@ class DTSMapper:
     
     def map(self) -> SoC:
         """Map the DTS tree to a SoC model."""
-        # pass 0: restore voltages of a decompiled DTB
-        self._normalise_cells(self.dts_tree)
+        # pass 0: restore the numbers of a decompiled DTB
+        self._restore_cells(self.dts_tree)
 
         # pass 1: collect all nodes and build phandle map
         self._collect_phandles(self.dts_tree)
@@ -125,15 +120,13 @@ class DTSMapper:
         
         return soc
 
-    def _normalise_cells(self, node: Dict[str, Any]) -> None:
+    def _restore_cells(self, node: Dict[str, Any]) -> None:
         props = node.get("properties", {})
         for name, value in props.items():
-            if name.endswith("-microvolt"):
-                props[name] = _decode_u32_string(value)
-            elif name in _CELL_PROPERTIES:
-                props[name] = _decode_cells_string(value)
+            if value is not True:
+                props[name] = _cells_from_text(name, value)
         for child in node.get("children", []):
-            self._normalise_cells(child)
+            self._restore_cells(child)
 
     def _index_nodes(self, soc: SoC) -> None:
         """Fill ``soc.nodes`` / ``labels`` / ``phandles`` from the whole tree.
