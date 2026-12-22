@@ -82,7 +82,8 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
     registry = _registry()
     violations = Checker(registry).check(model, soc)
     failed = list(registry.failed_rules)
-    places = {id(v): _place(v, model, expanded, filename) for v in violations}
+    lines = expanded.text.split("\n")
+    places = {id(v): _place(v, model, expanded, lines, filename) for v in violations}
     for violation in violations:
         place = places[id(violation)]
         # suppression comments count by the line of the file they stand in
@@ -90,7 +91,7 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
     violations = SuppressFilter.empty().apply(violations, source)
 
     common = len(registry.get_rules_for_soc("unknown"))
-    findings = [_finding(v, places.get(id(v)), expanded) for v in violations]
+    findings = [_finding(v, places.get(id(v))) for v in violations]
     return {
         "socc": __version__,
         "file": filename,
@@ -163,24 +164,24 @@ def _node_at(location: str, model: SoC) -> Optional[IRNode]:
     return same[0] if name and len(same) == 1 else None
 
 
-def _place(violation: Violation, model: SoC, expanded: Result,
+def _place(violation: Violation, model: SoC, expanded: Result, lines: List[str],
            filename: str) -> Optional[Place]:
     """Where to look for *violation*: in the checked file if any of its nodes
     is there, for that is the file its reader works on."""
     if not expanded.origin:  # a .dtb has no source lines
         return None
     nodes = [_node_at(n, model) for n in [violation.location or "", *violation.affected_nodes]]
-    places = [p for p in (_line_of(n, model, expanded, filename) for n in nodes if n) if p]
+    places = [p for p in (_line_of(n, model, expanded, lines, filename) for n in nodes if n) if p]
     return next((p for p in places if p[0] == filename), places[0] if places else None)
 
 
-def _line_of(node: IRNode, model: SoC, expanded: Result, filename: str) -> Optional[Place]:
+def _line_of(node: IRNode, model: SoC, expanded: Result, lines: List[str],
+             filename: str) -> Optional[Place]:
     """File, line and text of *node*.
 
     A board file changes most nodes as ``&label { ... }``, so its last such
     block is preferred to the line of the SoC file that made the node.
     """
-    lines = expanded.text.split("\n")
     labels = [label for label, path in model.labels.items() if path == node.path]
     if labels:
         block = re.compile(r"\s*(?:\w+\s*:\s*)*&(?:%s)\s*\{" % "|".join(map(re.escape, labels)))
@@ -195,8 +196,7 @@ def _line_of(node: IRNode, model: SoC, expanded: Result, filename: str) -> Optio
     return path, line, lines[number - 1]
 
 
-def _finding(violation: Violation, place: Optional[Place],
-             expanded: Result) -> Dict[str, Any]:
+def _finding(violation: Violation, place: Optional[Place]) -> Dict[str, Any]:
     return {
         "code": violation.code,
         "severity": violation.severity,
