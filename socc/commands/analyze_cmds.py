@@ -86,20 +86,23 @@ def analyze_deps(dts_file: str, fan_out_limit: int,
 
 @analyze_group.command("bounds")
 @click.argument("dts_file", type=click.Path(exists=True))
-@click.option("--soc", default="rk3588", show_default=True,
-              help="Target SoC name (used to look up hardware limits).")
+@click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), default=None, metavar="SOC",
+              help="Target SoC (default: auto-detect from the file name or the board).")
 @click.option("--format", "fmt", default="text", type=click.Choice(["text", "json"]),
               show_default=True)
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
-def analyze_bounds(dts_file: str, soc: str, fmt: str, color: bool, output: str):
+@input_options
+def analyze_bounds(dts_file: str, soc: str, fmt: str, color: bool, output: str,
+                   do_preprocess: bool, include_paths: tuple):
     """Detect copy-paste hardware bounds violations.
 
-    Checks GPIO pin indices, DMA channel numbers, and PWM channel
-    indices against the physical limits of the target SoC.
+    Checks GPIO pin indices, DMA request lines and PWM channel indices of
+    enabled nodes against the size of the controller they name.  The report
+    lists the controllers whose size is not known.
     """
     from socc.bounds import check_bounds, render_bounds_text, render_bounds_json
-    model = parse_dts_file(dts_file, soc)
+    model = load_board(dts_file, soc, do_preprocess, include_paths)
     report = check_bounds(model)
     text = (render_bounds_json(report) if fmt == "json"
             else render_bounds_text(report, use_color=color and output is None))
