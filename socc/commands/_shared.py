@@ -21,7 +21,8 @@ from socc.config import load_config, filter_by_severity, SAMPLE_CONFIG
 
 # ── SoC name lists ─────────────────────────────────────────────────────────
 
-ROCKCHIP_SOCS = ["rk3588", "rk3576", "rk3568", "rk3566", "rk3399", "rk3328", "rk3528", "rk3308"]
+ROCKCHIP_SOCS = ["rk3588", "rk3576", "rk3568", "rk3566", "rk3399", "rk3328", "rk3528", "rk3308",
+                 "px30", "rk3326", "rk3368", "rk3562"]
 ALLWINNER_SOCS = sorted(ALLWINNER_SOC_NAMES)
 AMLOGIC_SOCS = sorted(AMLOGIC_SOC_NAMES)
 QUALCOMM_SOCS = sorted(QUALCOMM_SOC_NAMES)
@@ -190,9 +191,13 @@ def auto_detect_soc(filename: str) -> str:
     if "t7" in fn or "a311d2" in fn:
         return "amlogic-t7"
 
-    for chip in ["rk3528", "rk3308"]:
+    for chip in ["rk3528", "rk3308", "px30", "rk3326", "rk3368", "rk3562"]:
         if chip in fn:
             return chip
+    if "rk3318" in fn:  # rk3318-a95x-z2.dts includes rk3328.dtsi
+        return "rk3328"
+    if "rk3582" in fn:  # rk3582-radxa-e5xc.dtsi includes rk3588s.dtsi
+        return "rk3588"
 
     for chip in ["imx8mp", "imx8mq", "imx8mm", "imx8mn", "imx8ulp", "imx93", "imx95"]:
         if chip in fn:

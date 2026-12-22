@@ -15,6 +15,7 @@ class RuleRegistry:
         self._rules: Dict[str, BaseRule] = {}  # rule code -> rule object
         self._soc_rules: Dict[str, List[BaseRule]] = {}  # SoC name -> rule list
         self._registrars: Dict[str, Callable] = {}  # SoC name -> registrar function
+        self.failed_rules: List[str] = []  # codes that raised in the last execute_all
 
     def register(self, rule: BaseRule, soc_name: str = "common") -> None:
         """Register a single rule.
@@ -89,12 +90,14 @@ class RuleRegistry:
 
         all_violations: List[Violation] = []
         rules = self.get_rules_for_soc(soc_name)
+        self.failed_rules = []
 
         for rule in rules:
             try:
                 violations = rule.check(model, context)
                 all_violations.extend(violations)
             except Exception as e:
+                self.failed_rules.append(rule.code)
                 # log rule failure to stderr and continue (stdout may carry
                 # machine-readable JSON/SARIF output)
                 print(

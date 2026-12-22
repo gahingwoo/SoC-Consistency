@@ -150,6 +150,11 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
 @click.option("--netlist", "netlist_csv", type=click.Path(exists=True), default=None,
               metavar="CSV",
               help="Path to an EDA pin-assignment CSV for netlist cross-checking.")
+@click.option("--constraints", "constraints_file",
+              type=click.Path(exists=True, dir_okay=False), default=None, metavar="YAML",
+              help="Board specification for rules that compare the DTS with external "
+                   "limits (PD-002, PD-004, CK-103, PIN-202, BUS-40x, MEM-30x, IRQ-50x); "
+                   "see docs/rules.md.")
 @click.option("--watch", is_flag=True,
               help="Re-run whenever the DTS file changes (Ctrl-C to quit).")
 @click.option("--no-cache", is_flag=True, default=False,
@@ -180,7 +185,7 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
               help="Write the report to PATH instead of stdout "
                    "(status messages stay on stderr).")
 def check(dts_file, soc, output_format, min_severity, ignore_rule,
-          skip_rules, color, demo, netlist_csv, watch, no_cache,
+          skip_rules, color, demo, netlist_csv, constraints_file, watch, no_cache,
           rules_dirs, git_since, strict, dt_binding,
           do_preprocess, no_preprocess, do_yes, include_paths, output_path):
     """Check a device tree for SoC consistency violations."""
@@ -328,6 +333,18 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
             except Exception as e:
                 click.echo(f"Warning: could not load netlist CSV: {e}", err=True)
 
+        if constraints_file:
+            import yaml
+            try:
+                constraints = yaml.safe_load(Path(constraints_file).read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+                click.echo(f"Error: could not read constraints: {e}", err=True)
+                return 1
+            if not isinstance(constraints, dict):
+                click.echo("Error: the constraints file must be a YAML mapping.", err=True)
+                return 1
+            extra_metadata["constraints"] = constraints
+
         # ── try violation result cache (content-hash keyed) ───────────────
         # The key covers the active rule set plus every option that can
         # change the produced violations (--netlist, --preprocess,
@@ -341,6 +358,9 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
             except OSError:
                 netlist_digest = "unreadable"
             key_parts.append(f"netlist={Path(netlist_csv).resolve()}:{netlist_digest}")
+        if constraints_file:
+            key_parts.append("constraints=" + hashlib.sha1(  # noqa: S324
+                Path(constraints_file).read_bytes()).hexdigest())
         key_parts.append(f"preprocess={bool(do_preprocess)}")
         for rules_dir in rules_dirs:
             for plugin in sorted(Path(rules_dir).glob("*.py")):
@@ -368,7 +388,7 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
             checker    = Checker(registry)
             violations = checker.check(model, soc_name, extra_metadata=extra_metadata,
                                        source_file=sf)
-            if not no_cache and sf:
+            if not no_cache and sf and not registry.failed_rules:
                 from socc.cache import set_cached_violations
                 set_cached_violations(sf, soc_name, rules_hash, violations)
         else:
@@ -398,7 +418,13 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
         if dt_binding and not demo and dts_file:
             _run_dt_validate(dts_file, use_color=use_color)
 
-        return _compute_exit_code(violations, strict=strict)
+        exit_code = _compute_exit_code(violations, strict=strict)
+        if registry.failed_rules and exit_code == 0:
+            click.echo(
+                f"Error: the check is incomplete, these rules failed: "
+                f"{', '.join(registry.failed_rules)}", err=True)
+            return 1
+        return exit_code
 
     if watch:
         if not dts_file:
