@@ -19,6 +19,11 @@ from .iommu_rules import register_iommu_rules
 from .bus_rules import register_common_bus_rules
 from .interrupt_rules import register_common_interrupt_rules
 from .memory_rules import register_common_memory_rules
+from .i2c_rules import register_i2c_rules
+from .pad_rules import register_pad_rules
+# These started as Rockchip rules, but nothing in them is specific to Rockchip
+from ..rockchip.gpio_rules import BND001GpioOutOfRange, BND002DmaOutOfRange, BND003PwmOutOfRange
+from ..rockchip.power_rules import PD010PowerDomainNotFound, PD012InvertedVoltageRange
 
 
 def _is_connected(node, referenced, phandles) -> bool:
@@ -143,6 +148,11 @@ def register_common_rules(registry, soc_name: str = "common") -> None:
     register_common_bus_rules(registry, soc_name)
     register_common_interrupt_rules(registry, soc_name)
     register_common_memory_rules(registry, soc_name)
+    register_i2c_rules(registry, soc_name)
+    register_pad_rules(registry, soc_name)
+    for rule in (PD010PowerDomainNotFound, PD012InvertedVoltageRange,
+                 BND001GpioOutOfRange, BND002DmaOutOfRange, BND003PwmOutOfRange):
+        registry.register(rule(), soc_name)
 
 
 __all__ = [
