@@ -423,16 +423,26 @@ topology, and common pitfalls of each family.
 | Vendor | SoC families | Notes |
 |--------|-------------|-------|
 | Rockchip | PX30, RK3308, RK3326, RK3328, RK3368, RK3399, RK3528, RK3562, RK3566, RK3568, RK3576, **RK3588**, RK3588S | GPIO banks, power domains, CRU |
-| Allwinner | H2+, H3, H5, A64, H6, H616, H618, A523, A527, D1 | AXP PMIC supplies, IO bank voltages |
-| Amlogic | GXBB, GXL, GXM, AXG, G12A, G12B, SM1, S4, A1, A4, A5, C3, T7 | Clock and pin controllers, AO domain |
-| NXP | i.MX8M Plus, i.MX8M Mini, i.MX8M Nano, i.MX8M Quad, i.MX8ULP, i.MX93, i.MX95 | CCM, IOMUXC (or SCMI firmware), power gating |
-| Qualcomm | SC7180, SC7280, SC8280XP, SDM845, SM8150, SM8250, SM8350, SM8450, QCS6490, QCS9100, MSM8996, MSM8998 | GCC, TLMM, RPM / RPMh power domains |
+| Allwinner | H2+, H3, H5, A64, A100, A133, H6, H616, H618, A523, A527, D1 | AXP PMIC supplies, IO bank voltages |
+| Amlogic | GXBB, GXL, GXM, AXG, G12A, G12B, SM1, S4, S6, S7, S7D, A1, A4, A5, A9, C3, T7 | Clock and pin controllers, AO domain |
+| NXP | i.MX8M Plus, i.MX8M Mini, i.MX8M Nano, i.MX8M Quad, i.MX8ULP, i.MX8QM/QP, i.MX8QXP/DXP/DX, i.MX8DXL, i.MX91, i.MX93, i.MX94, i.MX95, i.MX952 | CCM, IOMUXC (or SCMI / SCU firmware), power gating |
+| Qualcomm | SC7180, SC7280, SC8280XP, SDM845, SM8150, SM8250, SM8350, SM8450, SM8550, SM8650, QCS6490, QCS8300, QCS9100, X1E80100, X1P42100, Glymur, Eliza, Nord, Shikra, SM4450, SM6115/SM4250, SM6150/QCS615, QCM2290, SDM630/636/660, SAR2130P, SDX75, QDU1000/QRU1000, QCS404, MSM8916, MSM8939, MSM8996, MSM8998, IPQ5018, IPQ5210, IPQ5332, IPQ5424, IPQ6018, IPQ8074, IPQ9574, IPQ9650 | GCC, TLMM, RPM / RPMh power domains |
+| TI | AM62x, AM62A, AM62D, AM62L, AM62P, AM64x, AM65x, J7200, J721E, J721S2/AM68, J722S/AM67, J742S2, J784S4/AM69 | common rules |
+| MediaTek | MT2712, MT6755, MT6779, MT6795, MT6797, MT7622, MT7981B, MT7986, MT7988A, MT8167, MT8173, MT8183, MT8186, MT8188 (Genio 510/700), MT8192, MT8195 (Genio 1200), MT8365, MT8516 | common rules |
+| NVIDIA | Tegra132, Tegra186, Tegra194, Tegra210, Tegra234, Tegra264 | common rules |
+| Broadcom | BCM2711, BCM2712, BCM2837 (Raspberry Pi 2 to 5) | common rules |
+| CIX | Sky1 | common rules |
+| NXP | Layerscape LS1012A, LS1028A, LS1043A, LS1046A, LS1088A, LS2080A, LS2088A/LS2081A, LX2160A; S32G2, S32G3, S32N79, S32V234 | common rules |
 | Generic | any ARM/ARM64 | GIC, GPIO, DMA, PWM, IRQ rules |
+
+Every mainline board with one of these SoCs is checked in the tests, from source and
+compiled.  "Common rules" are those that need no vendor pack: supplies, power domains, pads
+and I2C addresses used twice, register addresses, thermal zones, IOMMUs, GPIO numbers.
 
 `--soc` also accepts `sun55i-a733` and `meson-sc2`, for which mainline has no board and
 the data is unverified.
 
-A new SoC needs a data file and an entry in the rule pack of its vendor.
+A new SoC needs a data file and, if its vendor has one, an entry in the rule pack.
 `socc bootstrap` writes a stub of the file from a mainline `.dtsi`; see
 [docs/development.md](docs/development.md#adding-a-new-soc).
 
