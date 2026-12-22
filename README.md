@@ -212,7 +212,7 @@ socc check board.dts --soc rk3588 \
 | `--strict` | Exit non-zero for warnings too (default: only errors block CI) |
 | `--format` | Output: `text` (default) \| `json` \| `sarif` \| `annotations` |
 | `--preprocess` | Expand `#include` and macros, or decompile a `.dtb`, first |
-| `--include DIR` | Header directory for `--preprocess` (can be repeated) |
+| `--include DIR` | Header directory for `--preprocess` (can be repeated); a kernel tree has two, `include` and `scripts/dtc/include-prefixes` |
 | `--netlist` | Cross-check against a CSV netlist |
 | `--constraints` | Compare with limits from a YAML file, see [docs/rules.md](docs/rules.md) |
 | `--ignore-rule` | Suppress a rule code (can be repeated) |
