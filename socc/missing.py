@@ -130,6 +130,7 @@ def parse_incomplete(text: str, origin: Sequence[Tuple[str, int]],
         missing.references = named(dangling)
         tree["missing_refs"] = {*blocks, *dangling}
         tree["missing_includes"] = list(includes)
+        tree["dangling"], tree["macros"] = {}, {}  # listed here, not by GEN-402
     return dts_to_soc(tree, soc_name), missing
 
 

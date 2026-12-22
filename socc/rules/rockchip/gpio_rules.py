@@ -86,11 +86,12 @@ def _pin_states(node) -> List[Any]:
     """Values of pinctrl-0, pinctrl-1, ... that Linux can select, i.e. those with a name.
 
     rk3568-boardcon-sbc-v4.dts (Rockchip's 6.12 kernel) sets pinctrl-0 of &spi2 and one
-    name; pinctrl-1 of the .dtsi stays, but nothing selects it.
+    name; pinctrl-1 of the .dtsi stays, but nothing selects it.  Without any name
+    only pinctrl-0 is taken as meant (&i2s3_2ch in rk3588-evb5-lp4.dtsi, 6.1 kernel).
     """
-    names = _flatten(node.properties.get("pinctrl-names", []))
+    named = len(_flatten(node.properties.get("pinctrl-names", []))) or 1
     return [v for p, v in node.properties.items()
-            if p.startswith("pinctrl-") and p[8:].isdigit() and (not names or int(p[8:]) < len(names))]
+            if p.startswith("pinctrl-") and p[8:].isdigit() and int(p[8:]) < named]
 
 
 def _pads(model: SoC, node) -> set:

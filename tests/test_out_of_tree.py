@@ -265,6 +265,8 @@ def misnamed(body, soc="rockchip,px30"):
     # mt8195.dtsi: two fuse cells in one word
     "/ { usb3-tx-imp@184,1 { reg = <0x184 0x1>; bits = <0 5>; }; };",
     # mt7622.dtsi
+    # s4_s905y4_ap222_linux-nand.dts of Khadas: the boot loader fills it in
+    "/ { partition@3 { reg = <0 0>; }; };",
     '/ { interrupt-controller@10300000 { compatible = "arm,gic-400"; reg = <0x10310000 0x1000>; }; };',
 ])
 def test_other_ways_to_name_an_address(body):
@@ -398,6 +400,7 @@ def test_pin_state_without_a_name_is_never_selected():
     body = """/ { pinctrl { g: g { rockchip,pins = <1 9 0 &n>; }; h: h { rockchip,pins = <1 8 0 &n>; }; n: n { }; };
       a { compatible = "a,a"; pinctrl-0 = <&g>; };
       b { compatible = "a,b"; pinctrl-names = "default"%s; pinctrl-0 = <&h>; pinctrl-1 = <&g>; }; };"""
+    assert "PIN-203" not in found(body.replace('pinctrl-names = "default"%s;', ""), "rockchip,rk3568")
     assert "PIN-203" not in found(body % "", "rockchip,rk3568")
     assert "PIN-203" in found(body % ', "high_speed"', "rockchip,rk3568")
 
@@ -519,6 +522,7 @@ def test_name_that_nothing_defines():
     for source in ("/dts-v1/;\n/plugin/;\n" + body, body):
         assert "GEN-402" not in codes(check_source(source.encode(), "x.dts"))
     assert "GEN-402" not in codes(check(body + "&gone { };", skip_missing=True))
+    assert "GEN-402" not in codes(check('#include "clk.h"\n' + body, skip_missing=True))
 
 
 def test_unconnected_node():

@@ -161,8 +161,8 @@ class GEN402UndefinedName(BaseRule):
     severity = "warning"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        if model.is_partial or model.missing_refs:
-            return []  # SE-002 lists them
+        if model.is_partial:
+            return []
         users = {name: node for node in model.nodes.values()
                  for value in node.properties.values()
                  for name in _flatten(value) if name in model.undefined}
