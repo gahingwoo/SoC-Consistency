@@ -235,7 +235,8 @@ INJECTED = [
     # clocks and pins behind SCMI: each protocol counts for itself
     (IMX95, "&scmi_clk { status = \"disabled\"; };", ["IMX-101"], ["SCMI clock protocol"]),
     (IMX95, "&scmi_iomuxc { status = \"disabled\"; };", ["IMX-301"], ["SCMI pin control protocol"]),
-    (IMX95, "/ { firmware { scmi { status = \"disabled\"; }; }; };", ["IMX-101", "IMX-301"], ["No i.MX CCM"]),
+    (IMX95, "/ { firmware { scmi { status = \"disabled\"; }; }; };", ["IMX-101", "IMX-301", "REF-102"],
+     ["No i.MX CCM"]),  # REF-102: the power domains of 12 devices are behind it as well
     (IMX95, TRIP % ("a55-thermal", "trip1", "temperature = <126000>;"), ["THM-001"],
      ["a55-thermal", "126°C", "above 125°C"]),
     (IMX95, "&lpuart1 { /delete-property/ pinctrl-0; };", ["PIN-301"], ["serial@44380000"]),

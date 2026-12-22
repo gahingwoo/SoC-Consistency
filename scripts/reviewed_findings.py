@@ -243,6 +243,52 @@ CHECK = [
     # sdx75.dtsi: interconnects = <&system_noc MASTER_SDCC_1 &mc_virt SLAVE_EBI1>, ... without
     # the tags that #interconnect-cells = <2> needs; every other node of the file has them
     ("sdx75-idp.dts", "REF-101", "mmc@8804000"),
+    # Enabled, but what it needs is not:
+    # imx8mm-tqma8mqml.dtsi leaves reg_usdhc2_vqmmc to the board, as imx8mm-tqma8mqml-mba8mx.dts
+    # shows; the board enables &usdhc2 only
+    ("imx8mm-phg.dts", "REF-102", "mmc@30b50000"),
+    # msm8998-clamshell.dtsi: &mmcc { status = "disabled"; }, the board: &venus { status = "okay"; }
+    ("msm8998-lenovo-miix-630.dts", "REF-102", "video-codec@cc00000"),
+    # The board disables vreg_lvs1a_1p8, which feeds cam_vio_vreg of msm8998-sony-xperia-yoshino.dtsi
+    ("msm8998-sony-xperia-yoshino-lilac.dts", "REF-102", "cam-vio-vreg"),
+    # rk3566-bigtreetech-cb2.dtsi, pwm-fan: pwms = <&pwm7 0 50000 0>, and nothing enables &pwm7
+    ("rk3566-bigtreetech-*.dts", "REF-102", "pwm-fan"),
+    # adc-keys-0 { io-channels = <&saradc 1>; }, and nothing enables &saradc
+    ("rk3588-firefly-itx-3588j.dts", "REF-102", "adc-keys-0"),
+    # &usb_1_qmpphy { status = "disabled"; } but still in phys of &usb_1_dwc3 (sm8150.dtsi)
+    ("sa8155p-adp.dts", "REF-102", "usb@a600000"),
+    # &usb_host0_xhci is enabled with u2phy0_host, of which the board enables the port only,
+    # not the PHY itself (&usb2phy0)
+    ("rk3566-box-demo.dts", "REF-102", "usb@fd000000"),
+    # &usb_2_hsphy uses the repeater in smb2370_l_e2.  The board enables the repeater, but not
+    # the PMIC around it, which smb2370.dtsi disables
+    ("glymur-lenovo-yoga-slim7x.dts", "REF-102", "phy@88e0000"),
+    # &dsi0 { status = "okay"; }, and nothing enables &mipi_tx0
+    ("mt6795-sony-xperia-m5.dts", "REF-102", "dsi@1401b000"),
+    # &wifi { status = "okay"; }: its reset line is one of the watchdog, which stays disabled
+    ("mt7986[ab]-rfb.dts", "REF-102", "wifi@18000000"),
+    # Sound cards with a part that is disabled: &i2s0_8ch in rk3566-lubancat-1.dts,
+    # rk3566-radxa-cm3-io.dts and rk3568-lubancat-2.dts, &i2s2 in rk3399-orangepi.dts, &sai6 in
+    # rk3576-khadas-edge-2l.dts, &i2s0_8ch in rk3588s-evb1-v10.dts
+    *((board, "REF-102", "simple-audio-card,cpu") for board in (
+        "rk3566-lubancat-1.dts", "rk3566-radxa-cm3-io.dts", "rk3568-lubancat-2.dts", "rk3399-orangepi.dts",
+        "rk3576-khadas-edge-2l.dts", "rk3588s-evb1-v10.dts")),
+    # The boards disable the wm8904 codec and &sai5 of imx8mn-var-som.dtsi, but not the card
+    ("imx8mn-rve-gateway.dts", "REF-102", "simple-audio-card,codec"),
+    ("imx8mn-dimonoff-gateway-evk.dts", "REF-102", "simple-audio-card,*"),
+    # dai-link-4 of the card reads &hdmi_tx, which the board does not enable
+    ("meson-gxm-rbox-pro.dts", "REF-102", "codec-0"),
+    # The card has links to &lpass_codec, which only other boards enable
+    ("apq8016-schneider-hmibsc.dts", "REF-102", "codec"),
+    # sc7280-idp.dtsi, dai-link@1: sound-dai = <&mdss_dp>; the boards leave DisplayPort off
+    ("sc7280-*.dts", "REF-102", "codec"),
+    # &tsadc or &tmu is disabled, so Linux has no thermal zones: rk3588-base.dtsi and others
+    # leave it to the board, fsl-ls1028a-tqmls1028a.dtsi switches it off
+    ("fsl-ls1028a-tqmls1028a-*.dts", "REF-102", "ddr-thermal"),
+    *((board, "REF-102", "cpu-thermal") for board in (
+        "rk3368-lion-haikou.dts", "rk3368-orion-r68-meta.dts", "rk3399-evb.dts", "rk3566-tinker-board-3*.dts")),
+    *((board, "REF-102", "package-thermal") for board in (
+        "rk3588-evb2-v10.dts", "rk3588-firefly-itx-3588j.dts", "rk3588s-radxa-cm5-io.dts")),
 ]
 
 # socc analyze memory and irq: (boards, code, node names)

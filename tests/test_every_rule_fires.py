@@ -93,6 +93,7 @@ FAULTS = [
      " interrupt-parent = <&gpio0>; interrupts = <1 2>; }; };"),
     ("REF-101", RK3588, "&uart2 { resets = <&cru>, <&cru 5>; };"),
     ("REF-101", AM625, "&main_i2c1 { interrupts = <0 162>; };"),
+    ("REF-102", IMX8MP, '&reg_usdhc2_vmmc { status = "disabled"; };'),
     ("SEC-201", RK3588, "/ { reserved-memory { op: optee@8400000 { reg = <0 0x8400000 0 0x200000>;"
      " no-map; }; }; }; &gpu { memory-region = <&op>; };"),
     ("SEC-202", RK3588, '/ { crypto@fe370000 { compatible = "rockchip,rk3588-crypto";'

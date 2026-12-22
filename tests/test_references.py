@@ -1,4 +1,4 @@
-"""REF-101: faults that a board author makes, and
+"""REF-101 and REF-102: faults that a board author makes, and
 the valid forms next to them, which must stay silent.
 
 Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang or gcc.
@@ -7,6 +7,7 @@ Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang o
 import json
 import subprocess
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -18,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.api import check_source  # noqa: E402
 
-NEW = {"REF-101"}
+NEW = {"REF-101", "REF-102"}
 EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
@@ -124,6 +125,74 @@ def test_one_digit_too_few_names_provider_and_counts():
     assert "0 cells" in message and "#clock-cells of clk@2 is 1" in message
 
 
+# ── REF-102 ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("nodes, severity", [
+    ('mmc@9 { reg = <9 1>; compatible = "a,b"; vmmc-supply = <&off>; };', "error"),
+    ('dev@9 { reg = <9 1>; compatible = "a,b"; vdd-supply = <&off>; };', "warning"),
+    ('r { compatible = "regulator-fixed"; regulator-name = "r"; vin-supply = <&off>; };', "error"),
+    ('x: x@8 { reg = <8 1>; compatible = "x,x"; #power-domain-cells = <0>; status = "disabled"; };'
+     ' dev@9 { reg = <9 1>; compatible = "a,b"; power-domains = <&x>; };', "error"),
+    ('x: x@8 { reg = <8 1>; compatible = "x,x"; #reset-cells = <0>; status = "disabled"; };'
+     ' dev@9 { reg = <9 1>; compatible = "a,b"; resets = <&x>; };', "warning"),
+    ('x: x@8 { reg = <8 1>; compatible = "x,x"; #clock-cells = <0>; status = "disabled"; };'
+     ' dev@9 { reg = <9 1>; compatible = "a,b"; clocks = <&x>; };', "warning"),
+    ('x: x@8 { reg = <8 1>; compatible = "x,x"; #pwm-cells = <1>; status = "disabled"; };'
+     ' fan { compatible = "pwm-fan"; pwms = <&x 0>; };', "error"),
+    ('x: x@8 { reg = <8 1>; compatible = "x,x"; #phy-cells = <0>; status = "disabled"; };'
+     ' usb@9 { reg = <9 1>; compatible = "a,b"; phys = <&x>; };', "warning"),
+    ('x: x@8 { reg = <8 1>; compatible = "x,x"; gpio-controller; #gpio-cells = <2>; status = "disabled"; };'
+     ' keys { compatible = "gpio-keys"; k { gpios = <&x 0 0>; }; };', "warning"),
+    ('x: x@8 { reg = <8 1>; compatible = "x,x"; interrupt-controller; #interrupt-cells = <1>;'
+     ' status = "disabled"; };'
+     ' dev@9 { reg = <9 1>; compatible = "a,b"; interrupts-extended = <&x 3>; };', "warning"),
+    ('x: seq { compatible = "mmc-pwrseq-simple"; status = "disabled"; };'
+     ' mmc@9 { reg = <9 1>; compatible = "a,b"; mmc-pwrseq = <&x>; };', "error"),
+    # The port of a PHY alone: the USB core goes on without (usb/core/phy.c)
+    ('usb@9 { reg = <9 1>; compatible = "a,b"; phys = <&port>; };', "info"),
+    ('sata@9 { reg = <9 1>; compatible = "a,b"; phys = <&port>; };', "warning"),
+])
+def test_disabled_provider(nodes, severity):
+    assert [(f["code"], f["severity"]) for f in both(tree(nodes))] == [("REF-102", severity)]
+
+
+GONE = ('x: x@8 { reg = <8 1>; compatible = "x,x"; #iommu-cells = <0>; #dma-cells = <0>; #clock-cells = <0>;'
+        ' #phy-cells = <0>; #reset-cells = <0>; status = "%s"; };')
+
+
+@pytest.mark.parametrize("nodes", [
+    DEVICE % "vdd-supply = <&on>;",
+    DEVICE % 'vdd-supply = <&off>; status = "disabled";',
+    # Devices work without these: iommu/of_iommu.c, i2c-qcom-geni.c
+    GONE % "disabled" + DEVICE % "iommus = <&x>;",
+    GONE % "disabled" + DEVICE % 'dmas = <&x>; dma-names = "tx";',
+    # vop@fdd90000 of rk3588-base.dtsi: one of several clocks, made by a PHY
+    GONE % "disabled" + DEVICE % "clocks = <&clk 1>, <&x>;",
+    # Works, but belongs to other software; or Linux enables it if it is there
+    GONE % "reserved" + DEVICE % "resets = <&x>;",
+    GONE % "fail-needs-probe" + DEVICE % "resets = <&x>;",
+    # gmu@3d6a000 in sa8540p-ride.dts: only the disabled GPU needs it
+    GONE % "disabled" + 'gmu: gmu@9 { reg = <9 1>; compatible = "a,b"; resets = <&x>; };'
+    ' gpu@a { reg = <10 1>; compatible = "a,c"; gmu = <&gmu>; qcom,gmu = <&gmu>; status = "disabled"; };',
+])
+def test_provider_that_is_not_needed(nodes):
+    assert codes(tree(nodes)) == []
+
+
+def test_one_finding_for_all_users_of_a_provider():
+    text = tree("".join(f'd@{n:x} {{ reg = <{n} 1>; compatible = "a,b"; vdd-supply = <&off>; }};'
+                        for n in range(16, 40)))
+    (found,) = both(text)
+    assert "and 19 more" in found["message"]
+
+
+def test_overlay_does_not_tell_what_is_enabled():
+    text = ('/dts-v1/; /plugin/; / { fragment@0 { target-path = "/"; __overlay__ {'
+            ' off: r { compatible = "regulator-fixed"; regulator-name = "r"; status = "disabled"; };'
+            ' mmc@1 { compatible = "a,b"; reg = <1>; vmmc-supply = <&off>; }; }; }; };')
+    assert not [f for f in findings(text.encode(), "x.dtso") if f["code"] == "REF-102"]
+
+
 # ── all of them ──────────────────────────────────────────────────────────────
 
 def test_mainline_has_only_reviewed_findings():
@@ -132,3 +201,17 @@ def test_mainline_has_only_reviewed_findings():
             for row in board_rows]
     assert not [row for row in rows if row.split()[1] in NEW - {"REF-101", "REF-102", "REF-103"}]
     assert not EXPECTED["unreviewed"]
+
+
+def test_time_is_linear():
+    """Many users of many disabled providers, and long lists."""
+    def seconds(count):
+        text = tree("".join(
+            f'r{n}: r{n} {{ compatible = "regulator-fixed"; regulator-name = "r{n}"; status = "disabled"; }};'
+            f' d{n} {{ compatible = "a,b"; vdd-supply = <&r{n}>; clocks = {", ".join(["<&clk 1>"] * 8)};'
+            f' clock-names = "a", "b"; reset-gpios = <&gp {n} 0>; }};' for n in range(count)))
+        start = time.perf_counter()
+        assert len(findings(text.encode())) == count
+        return time.perf_counter() - start
+    small, large = seconds(500), seconds(4000)
+    assert large < 8 * small * 3

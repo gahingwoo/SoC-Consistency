@@ -1502,6 +1502,9 @@
   ]
  },
  "check": {
+  "apq8016-schneider-hmibsc.dts": [
+   "warning REF-102 /soc@0/sound@7702000/primary-dai-link/codec"
+  ],
   "bcm2712-d-rpi-5-b.dts": [
    "error MM-006 /cpus/cpu@1",
    "error MM-006 /cpus/cpu@2",
@@ -1515,8 +1518,17 @@
   "eliza-cqs-evk.dts": [
    "warning PD-007 /regulator-0v9"
   ],
+  "fsl-ls1028a-tqmls1028a-mbls1028a-ind.dts": [
+   "warning REF-102 /thermal-zones/ddr-thermal"
+  ],
+  "fsl-ls1028a-tqmls1028a-mbls1028a.dts": [
+   "warning REF-102 /thermal-zones/ddr-thermal"
+  ],
   "fsl-ls1046a-qds.dts": [
    "error MM-006 /soc/memory-controller@1530000/board-control@2,0/mdio-mux@54/mdio@1"
+  ],
+  "glymur-lenovo-yoga-slim7x.dts": [
+   "warning REF-102 /soc@0/phy@88e0000"
   ],
   "hamoa-advantech-som-db5830.dts": [
    "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
@@ -1566,6 +1578,9 @@
   ],
   "imx8mm-mx8menlo.dts": [
    "warning PWR-101 /regulator-ethphy"
+  ],
+  "imx8mm-phg.dts": [
+   "error REF-102 /soc@0/bus@30800000/mmc@30b50000"
   ],
   "imx8mm-prt8mm.dts": [
    "warning IMX-201 /soc"
@@ -1625,14 +1640,17 @@
    "warning PWR-101 /regulator-camera"
   ],
   "imx8mn-dimonoff-gateway-evk.dts": [
-   "error PIN-203 /soc@0/bus@30800000/i2c@30a30000/adc@48"
+   "error PIN-203 /soc@0/bus@30800000/i2c@30a30000/adc@48",
+   "warning REF-102 /sound/simple-audio-card,codec",
+   "warning REF-102 /sound/simple-audio-card,cpu"
   ],
   "imx8mn-rve-gateway.dts": [
    "error PIN-203 /gpio-keys",
    "error PIN-203 /rotary-encoder",
    "error PIN-203 /rotary-encoder",
    "error PIN-203 /soc@0/bus@30800000/spba-bus@30800000/spi@30820000",
-   "error PIN-203 /soc@0/bus@30800000/spba-bus@30800000/spi@30830000"
+   "error PIN-203 /soc@0/bus@30800000/spba-bus@30800000/spi@30830000",
+   "warning REF-102 /sound/simple-audio-card,codec"
   ],
   "imx8mp-ab2.dts": [
    "warning PWR-101 /regulator-ab2-ana-pwr"
@@ -2250,7 +2268,8 @@
   ],
   "meson-gxm-rbox-pro.dts": [
    "error MM-006 /soc/sram@c8000000/scp-sram@0",
-   "error MM-006 /soc/sram@c8000000/scp-sram@200"
+   "error MM-006 /soc/sram@c8000000/scp-sram@200",
+   "warning REF-102 /sound/dai-link-4/codec-0"
   ],
   "meson-gxm-s912-libretech-pc.dts": [
    "error MM-006 /soc/sram@c8000000/scp-sram@0",
@@ -2421,6 +2440,10 @@
   "msm8996-sony-xperia-tone-keyaki.dts": [
    "error PIN-301 /soc@0/serial@75b0000"
   ],
+  "msm8998-lenovo-miix-630.dts": [
+   "error REF-102 /soc@0/video-codec@cc00000",
+   "warning REF-102 /soc@0/video-codec@cc00000"
+  ],
   "msm8998-oneplus-cheeseburger.dts": [
    "error MM-006 /reserved-memory/memory@8cc00000",
    "error MM-006 /reserved-memory/memory@93c00000",
@@ -2441,6 +2464,9 @@
    "error MM-006 /reserved-memory/memory@95600000",
    "error MM-006 /reserved-memory/memory@95700000"
   ],
+  "msm8998-sony-xperia-yoshino-lilac.dts": [
+   "error REF-102 /cam-vio-vreg"
+  ],
   "mt6779-evb.dts": [
    "error MM-006 /cpus/cpu@1",
    "error MM-006 /cpus/cpu@2",
@@ -2454,7 +2480,8 @@
    "error PIN-301 /soc/serial@11002000"
   ],
   "mt6795-sony-xperia-m5.dts": [
-   "error PIN-203 /soc/mmc@11250000"
+   "error PIN-203 /soc/mmc@11250000",
+   "warning REF-102 /soc/dsi@1401b000"
   ],
   "mt6797-evb.dts": [
    "error MM-006 /interrupt-controller@10200620"
@@ -2466,10 +2493,12 @@
    "error PIN-301 /soc/spi@1100a000"
   ],
   "mt7986a-rfb.dts": [
-   "error MM-006 /soc/ethernet@15100000/mdio-bus/switch@0"
+   "error MM-006 /soc/ethernet@15100000/mdio-bus/switch@0",
+   "warning REF-102 /soc/wifi@18000000"
   ],
   "mt7986b-rfb.dts": [
-   "error MM-006 /soc/ethernet@15100000/mdio-bus/switch@0"
+   "error MM-006 /soc/ethernet@15100000/mdio-bus/switch@0",
+   "warning REF-102 /soc/wifi@18000000"
   ],
   "mt8183-evb.dts": [
    "error PIN-301 /soc/serial@11002000"
@@ -2606,10 +2635,12 @@
   ],
   "rk3368-lion-haikou.dts": [
    "error PIN-301 /serial@ff1b0000",
-   "warning PWR-102 /i2c@ff650000/pmic@1b"
+   "warning PWR-102 /i2c@ff650000/pmic@1b",
+   "warning REF-102 /thermal-zones/cpu-thermal"
   ],
   "rk3368-orion-r68-meta.dts": [
-   "error PIN-203 /serial@ff690000"
+   "error PIN-203 /serial@ff690000",
+   "warning REF-102 /thermal-zones/cpu-thermal"
   ],
   "rk3368-px5-evb.dts": [
    "warning PWR-102 /i2c@ff650000/pmic@1b"
@@ -2620,7 +2651,8 @@
    "warning PWR-101 /regulator-vcc5v0-typec"
   ],
   "rk3399-evb.dts": [
-   "warning PD-007 /regulator-vdd-center"
+   "warning PD-007 /regulator-vdd-center",
+   "warning REF-102 /thermal-zones/cpu-thermal"
   ],
   "rk3399-ficus.dts": [
    "warning PWR-101 /regulator-vcc5v0-host"
@@ -2664,7 +2696,8 @@
    "warning PWR-101 /regulator-vcc3v0-sd"
   ],
   "rk3399-orangepi.dts": [
-   "warning PWR-101 /regulator-vcc5v0-host"
+   "warning PWR-101 /regulator-vcc5v0-host",
+   "warning REF-102 /hdmi-sound/simple-audio-card,cpu"
   ],
   "rk3399-pinephone-pro.dts": [
    "warning PD-007 /i2c@ff3c0000/regulator@40",
@@ -2742,15 +2775,21 @@
    "warning PWR-101 /regulator-vcc-wifi"
   ],
   "rk3566-bigtreetech-cb2-manta.dts": [
+   "error REF-102 /pwm-fan",
    "warning PWR-101 /regulator-vcc5v0-usb2b",
    "warning PWR-101 /regulator-vcc5v0-usb2t"
   ],
   "rk3566-bigtreetech-pi2.dts": [
+   "error REF-102 /pwm-fan",
    "warning PWR-101 /regulator-vcc5v0-usb2b",
    "warning PWR-101 /regulator-vcc5v0-usb2t"
   ],
   "rk3566-box-demo.dts": [
-   "error PIN-203 /spdif@fe460000"
+   "error PIN-203 /spdif@fe460000",
+   "warning REF-102 /usb@fd000000"
+  ],
+  "rk3566-lubancat-1.dts": [
+   "warning REF-102 /hdmi-sound/simple-audio-card,cpu"
   ],
   "rk3566-powkiddy-rgb10max3.dts": [
    "warning PWR-101 /regulator-vcc-wifi"
@@ -2767,11 +2806,20 @@
   "rk3566-quartz64-b.dts": [
    "warning PWR-101 /regulator-vcc5v0-usb30-host"
   ],
+  "rk3566-radxa-cm3-io.dts": [
+   "warning REF-102 /hdmi-sound/simple-audio-card,cpu"
+  ],
   "rk3566-roc-pc.dts": [
    "error PIN-203 /serial@fe650000/bluetooth",
    "error PIN-203 /serial@fe650000/bluetooth",
    "error PIN-203 /serial@fe650000/bluetooth",
    "warning PWR-101 /regulator-vcc5v0-usb30-host"
+  ],
+  "rk3566-tinker-board-3.dts": [
+   "warning REF-102 /thermal-zones/cpu-thermal"
+  ],
+  "rk3566-tinker-board-3s.dts": [
+   "warning REF-102 /thermal-zones/cpu-thermal"
   ],
   "rk3568-9tripod-x3568-v4.dts": [
    "error PIN-203 /pdm@fe440000",
@@ -2785,6 +2833,9 @@
    "error PIN-203 /pdm@fe440000",
    "error PIN-203 /spdif@fe460000"
   ],
+  "rk3568-lubancat-2.dts": [
+   "warning REF-102 /hdmi-sound/simple-audio-card,cpu"
+  ],
   "rk3568-qnap-ts233.dts": [
    "warning PWR-101 /regulator-vcc5v0-host"
   ],
@@ -2793,6 +2844,9 @@
   ],
   "rk3568-roc-pc.dts": [
    "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "rk3576-khadas-edge-2l.dts": [
+   "warning REF-102 /hdmi-sound/simple-audio-card,cpu"
   ],
   "rk3576-roc-pc.dts": [
    "warning PWR-101 /regulator-vcc5v0-device-s0"
@@ -2820,10 +2874,13 @@
    "warning PWR-101 /regulator-vcc5v0-host"
   ],
   "rk3588-evb2-v10.dts": [
-   "warning PWR-101 /vcc5v0-host"
+   "warning PWR-101 /vcc5v0-host",
+   "warning REF-102 /thermal-zones/package-thermal"
   ],
   "rk3588-firefly-itx-3588j.dts": [
-   "warning PWR-101 /regulator-vcc5v0-host"
+   "error REF-102 /adc-keys-0",
+   "warning PWR-101 /regulator-vcc5v0-host",
+   "warning REF-102 /thermal-zones/package-thermal"
   ],
   "rk3588-lubancat-5io.dts": [
    "warning PWR-101 /regulator-vcc5v0-usb20-hub",
@@ -2853,7 +2910,8 @@
    "warning PWR-101 /regulator-vcc5v0-host"
   ],
   "rk3588s-evb1-v10.dts": [
-   "warning PWR-101 /regulator-vcc5v0-host"
+   "warning PWR-101 /regulator-vcc5v0-host",
+   "warning REF-102 /analog-sound/simple-audio-card,cpu"
   ],
   "rk3588s-khadas-edge2.dts": [
    "warning PWR-101 /regulator-vcc5v0-host"
@@ -2861,14 +2919,29 @@
   "rk3588s-odroid-m2.dts": [
    "warning PWR-101 /regulator-5v0-vcc-sys"
   ],
+  "rk3588s-radxa-cm5-io.dts": [
+   "warning REF-102 /thermal-zones/package-thermal"
+  ],
   "rk3588s-rock-5a.dts": [
    "warning PWR-101 /regulator-vcc5v0-host"
+  ],
+  "sa8155p-adp.dts": [
+   "warning REF-102 /soc@0/usb@a6f8800/usb@a600000"
   ],
   "sar2130p-qar2130p.dts": [
    "error MM-006 /reserved-memory/ipa-gsi@8a3a0000"
   ],
   "sc7180-acer-aspire1.dts": [
    "warning PD-007 /bridge-1p2-regulator"
+  ],
+  "sc7280-crd-r3.dts": [
+   "warning REF-102 /sound/dai-link@1/codec"
+  ],
+  "sc7280-idp.dts": [
+   "warning REF-102 /sound/dai-link@1/codec"
+  ],
+  "sc7280-idp2.dts": [
+   "warning REF-102 /sound/dai-link@1/codec"
   ],
   "sda660-inforce-ifc6560.dts": [
    "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",

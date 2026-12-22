@@ -105,7 +105,7 @@ def _sensor_has_interrupt(model: SoC, zone_name: str) -> bool:
         for sensor, _ in sensors)
 
 
-def _sensor_is_on_die(model: SoC, zone_name: str, data: Dict[str, Any]) -> bool:
+def sensor_is_on_die(model: SoC, zone_name: str, data: Dict[str, Any]) -> bool:
     """False if the zone reads a sensor of another chip or a board thermistor.
 
     Basis: sm8250.dtsi, cpu0-thermal reads <&tsens0 1>, a register block of the
@@ -140,7 +140,7 @@ def on_die_trips(model: SoC, data: Dict[str, Any]) -> Iterator[Tuple[ThermalZone
     look at the same trips.
     """
     for zone_name, zone in model.thermal_zones.items():
-        if _sensor_is_on_die(model, zone_name, data):
+        if sensor_is_on_die(model, zone_name, data):
             for trip in zone.trips:
                 yield zone, trip
 
@@ -321,7 +321,7 @@ class THM002MissingCriticalTrip(BaseRule):
                 continue
             has_critical = any(t.trip_type == "critical" for t in zone.trips)
             only_notifies = all(t.trip_type == "hot" for t in zone.trips)
-            if not has_critical and not only_notifies and _sensor_is_on_die(model, zone_name, data):
+            if not has_critical and not only_notifies and sensor_is_on_die(model, zone_name, data):
                 max_temp = zone.max_trip_temp
                 highest = data.get("max_trip", {}).get("millicelsius")  # what THM-001 accepts
                 proposed = (f"<{highest}>;  // the highest of its mainline boards" if highest

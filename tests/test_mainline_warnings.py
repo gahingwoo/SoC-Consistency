@@ -284,6 +284,10 @@ def new_findings(results):
 @pytest.mark.parametrize("board,dts,codes,words", INJECTED)
 def test_injected_fault_is_reported(board, dts, codes, words, new_findings):
     for found in new_findings[board, dts]:
+        # What uses a node that was switched off is found as well, by REF-102 and only then
+        users = [row for row in found if row[1] == "REF-102"]
+        assert bool(users) == ('status = "disabled"' in dts), found
+        found = [row for row in found if row not in users]
         assert sorted((severity, code) for severity, code, _, _ in found) == [
             ("warning", code) for code in codes], found
         text = "\n".join(message for *_, message in found)

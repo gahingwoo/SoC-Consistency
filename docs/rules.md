@@ -91,6 +91,7 @@ report begins with SE-002, which lists them.
 | GEN-401    | I   | General     | <a id="gen-401"></a>Device node without registers or any reference            |
 | GEN-402    | W   | General     | <a id="gen-402"></a>Property uses a label or macro that nothing defines       |
 | REF-101    | E   | References  | Entry with a cell too few or too many for its provider    |
+| REF-102    | W   | References  | Enabled device uses a disabled regulator, clock, PHY, ... |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
 | PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
 | AW-001     | E   | Allwinner   | <a id="aw-001"></a>AXP PMIC supply missing                                   |
@@ -560,6 +561,30 @@ for an argument, or an argument for a phandle.  `interrupts` must be a multiple 
 
 In a compiled tree a missing cell shows where the next entry begins in the middle.  It cannot
 be told from the numbers if the misread phandle happens to be a provider too.
+
+---
+
+#### <a id="ref-102"></a>REF-102 — Disabled provider
+
+**Severity**: warning, error or info | **Applies to**: all SoCs
+
+An enabled device uses a regulator, clock, reset, power domain, PHY, PWM, GPIO, interrupt
+controller, ADC, mailbox, NVMEM cell, `mmc-pwrseq`, backlight or sound component whose node or
+parent is disabled, or a thermal zone reads a disabled on-die sensor.  Linux never registers
+the resource, and a driver that asks for it does not probe, even where the resource is
+optional.  One finding per provider lists all its users.
+
+- **error** if the kernel asks for it in any case: `vmmc-supply` and `vqmmc-supply` of an MMC
+  host, `mmc-pwrseq`, `vin-supply` and the GPIO of a fixed regulator, a single power domain,
+  the PWM of `pwm-fan` or `pwm-backlight`, the channel of `adc-keys`, the interrupt of an I2C
+  or SPI device;
+- **warning** for all others, as the driver may not use the property;
+- **info** for a USB controller if only the port of its PHY is disabled: Linux goes on and
+  leaves the PHY as it is.
+
+Not reported, because a device works without them or can: `iommus`, `dmas`, `cooling-device`,
+`phy-handle`, a clock next to others that work, and clocks made by a PHY.  Nor devices that only
+disabled ones refer to, and `status = "fail-needs-probe"`.
 
 ---
 

@@ -4,15 +4,24 @@ What Linux does with them is read from drivers/ of c912c0c963de, the mainline co
 socc's data; each rule names the functions.
 """
 
-from typing import Any, Iterator, List, Optional
+import re
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
 
+from socc import dt
 from socc.model import SoC, IRNode, Violation
 from socc.model.soc import _flatten
-from socc.refs import specifier_cells
+from socc.refs import references, specifier_cells
 from socc.rules._vendor_tree import is_vendor_tree
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
+from .thermal_rules import sensor_is_on_die
+
 _NO_DEVICES = ("/aliases", "/__symbols__", "/__overrides__", "/__fixups__", "/chosen")
+
+
+def _listed(names: List[str], limit: int = 5) -> str:
+    more = len(names) - limit
+    return ", ".join(names[:limit]) + (f" and {more} more" if more > 0 else "")
 
 
 def _enabled_nodes(model: SoC) -> Iterator[IRNode]:
@@ -157,6 +166,261 @@ class REF101SpecifierLength(BaseRule):
                 f"{controller.name} is {size}")
 
 
+# ── REF-102 ──────────────────────────────────────────────────────────────────
+
+
+class _Use(NamedTuple):
+    device: IRNode
+    prop: str
+    kind: str
+
+
+_BY_NAME = {
+    "power-domains": "#power-domain-cells", "resets": "#reset-cells", "clocks": "#clock-cells",
+    "phys": "#phy-cells", "pwms": "#pwm-cells", "io-channels": "#io-channel-cells",
+    "mboxes": "#mbox-cells", "nvmem-cells": "#nvmem-cell-cells", "mmc-pwrseq": None,
+    "backlight": None, "extcon": None,
+}
+_GPIO = re.compile(r"(.*-)?gpios?")
+
+# kind -> what the consumer gets, with the function that decides it
+_IMPACT = {
+    # regulator_get*() return -EPROBE_DEFER if the node exists and no regulator is registered
+    # for it, also regulator_get_optional(): of_regulator_dev_lookup(), regulator/of_regulator.c
+    "supply": "The regulator is never registered, so a driver that asks for it is deferred for ever.",
+    # genpd_dev_pm_attach() before the probe of the driver; __genpd_dev_pm_attach() ends in
+    # driver_deferred_probe_check_state(), which returns an error in any case
+    "power-domains": "Linux cannot attach the power domain, and does not probe a device without it.",
+    # __reset_control_get_from_provider() in reset/core.c: -EPROBE_DEFER, also if optional
+    "resets": "The reset line never appears, so a driver that asks for it is deferred for ever.",
+    # of_clk_get_hw_from_clkspec() in clk/clk.c: -ENOENT; before that -EPROBE_DEFER
+    "clocks": "The clocks never appear; a driver that needs one does not probe.",
+    # _of_phy_get_with_args() in phy/phy-core.c: -EPROBE_DEFER without a provider, -ENODEV if
+    # only the port is disabled
+    "phys": "The PHY never appears, so a driver that asks for it does not probe.",
+    "phy-port": "Linux leaves the PHY as the boot loader set it up, or as it is after reset.",
+    # fwnode_to_pwmchip() in pwm/core.c: -EPROBE_DEFER
+    "pwms": "The PWM never appears, so the driver is deferred for ever.",
+    # of_find_gpio() in gpio/gpiolib-of.c: -EPROBE_DEFER without a chip for the node
+    "gpios": "The GPIO never appears, so a driver that asks for it is deferred for ever.",
+    # of_irq_get() in of/irq.c: -EPROBE_DEFER without a domain for the controller
+    "interrupts": "The interrupt cannot be requested; a driver that needs it does not probe.",
+    # iio/inkern.c, mailbox/mailbox.c, nvmem/core.c, extcon/extcon.c: -EPROBE_DEFER
+    "io-channels": "The ADC channel never appears, so the driver is deferred for ever.",
+    "mboxes": "The mailbox never appears, so the driver is deferred for ever.",
+    "nvmem-cells": "The cell cannot be read, so a driver that asks for it is deferred for ever.",
+    "extcon": "The connector state never appears, so a driver that asks for it is deferred for ever.",
+    # mmc_pwrseq_alloc() in mmc/core/pwrseq.c, called by mmc_of_parse(): -EPROBE_DEFER
+    "mmc-pwrseq": "The host is deferred for ever, so its card or Wi-Fi chip is not found.",
+    # of_find_backlight() in video/backlight/backlight.c: -EPROBE_DEFER
+    "backlight": "The backlight never appears, so the panel is deferred for ever.",
+    # snd_soc_get_dlc() in sound/soc/soc-core.c: -EPROBE_DEFER if no component is registered
+    "sound-dai": "Linux registers a sound card only as a whole, so there is no sound from this one.",
+    # The driver of the sensor registers the zone: thermal/thermal_of.c
+    "thermal-sensors": "Linux does not register the zone: no temperature, no throttling and no "
+                       "shutdown by Linux when it gets too hot.",
+}
+
+
+def _is_fixed_regulator(node: IRNode) -> bool:
+    return any(c in ("regulator-fixed", "regulator-gpio", "pwm-regulator") for c in iter_compatibles(node))
+
+
+class REF102DisabledProvider(BaseRule):
+    """REF-102: an enabled device uses a disabled provider.
+
+    fw_devlink ignores a disabled supplier (of_link_to_phandle() in drivers/of/property.c),
+    so the subsystem decides, see _IMPACT.  An error if the subsystem or a generic driver
+    asks for the resource in any case; otherwise a warning, as the driver may not use it.
+
+    Not looked at, because a device works without them:
+      * iommus: of_iommu_xlate() in drivers/iommu/of_iommu.c returns -ENODEV, and the device
+        uses addresses as they are (usb@4c100000 on the imx95 boards);
+      * dmas: spi-geni-qcom.c and i2c-qcom-geni.c ask for them only if the FIFO is off, and
+        the UART drivers go on without (gpi_dma0 stays off on the x1e80100 boards);
+      * cooling-device: a disabled GPU gives off no heat;
+      * phy-handle: U-Boot chooses the PHYs of fsl-ls1046a-qds.dts.
+    Nor
+      * a clock if the device has another provider that works, or if a PHY makes it:
+        vop@fdd90000 of rk3588-base.dtsi can use the PLL of a HDMI PHY, which is off on
+        boards without that port;
+      * a device that only disabled ones refer to: gmu@3d6a000 in sa8540p-ride.dts;
+      * "fail-needs-probe": Linux enables the one that is fitted
+        (drivers/platform/chrome/chromeos_of_hw_prober.c).
+    """
+
+    code = "REF-102"
+    name = "Disabled Provider"
+    description = "An enabled device needs a regulator, clock, reset, PHY, GPIO or the like of a disabled node."
+    severity = "warning"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        if model.is_partial:
+            return []  # the other part may enable it
+        uses: Dict[str, List[_Use]] = {}
+        for node in _enabled_nodes(model):
+            for provider, use in self._uses(model, node):
+                found = uses.setdefault(provider.path, [])
+                if use not in found[-3:]:
+                    found.append(use)
+        if not uses:
+            return []
+        idle = self._idle(model)
+        violations: List[Violation] = []
+        for path, users in uses.items():
+            by_kind: Dict[str, List[_Use]] = {}
+            for use in users:
+                if use.device.path not in idle:
+                    by_kind.setdefault(use.kind, []).append(use)
+            for kind, of_kind in by_kind.items():
+                violations.append(self._report(model, model.nodes[path], kind, of_kind))
+        return violations
+
+    def _report(self, model: SoC, provider: IRNode, kind: str, uses: List[_Use]) -> Violation:
+        off = provider
+        while not self._is_off(off):
+            off = off.parent
+        names = list(dict.fromkeys(f"{use.device.path} ({use.prop})" for use in uses))
+        severity = ("info" if kind == "phy-port" and all(_is_usb(u.device) for u in uses)
+                    else "error" if any(self._is_certain(model, use) for use in uses) else "warning")
+        return self._create_violation(
+            message=(f"{provider.path} is disabled"
+                     + (f" with {off.path}" if off is not provider else "")
+                     + f", but {'an enabled node uses' if len(names) == 1 else 'enabled nodes use'} it: "
+                     + _listed(names) + "."),
+            impact=_IMPACT[kind],
+            suggestion=(f"If the board has {off.name}, set its status to \"okay\"; if not, disable "
+                        f"what uses it as well, or correct {uses[0].prop} there."),
+            location=uses[0].device.path,
+            affected_nodes=[provider.path, *dict.fromkeys(use.device.path for use in uses)],
+            severity=severity,
+        )
+
+    @staticmethod
+    def _is_off(node: IRNode) -> bool:
+        status = _flatten(node.properties.get("status", "okay"))
+        return bool(status) and status[0] not in ("okay", "ok", "reserved", "fail-needs-probe")
+
+    def _off(self, node: Optional[IRNode]) -> bool:
+        while node is not None:
+            if self._is_off(node):
+                return True
+            node = node.parent
+        return False
+
+    def _uses(self, model: SoC, node: IRNode) -> Iterator[Tuple[IRNode, _Use]]:
+        """(disabled provider, use) for the properties of an enabled node."""
+        compatibles = iter_compatibles(node)
+        for prop, value in node.properties.items():
+            if value is True:
+                continue
+            if prop in ("interrupts", "interrupts-extended"):
+                if compatibles:
+                    controllers = [irq.controller for irq in dt.interrupts(model, node)]
+                    # Without all of them; a wake-up line of its own is optional
+                    if controllers and all(self._off(c) for c in controllers):
+                        yield controllers[0], _Use(node, prop, "interrupts")
+                continue
+            if prop.endswith("-supply"):
+                kind, cells_prop = "supply", None
+            elif prop == "sound-dai":
+                kind, cells_prop = prop, "#sound-dai-cells"
+            elif prop == "thermal-sensors":
+                kind, cells_prop = prop, "#thermal-sensor-cells"
+            elif prop in _BY_NAME:
+                kind, cells_prop = prop, _BY_NAME[prop]
+            elif _GPIO.fullmatch(prop) and "gpio-hog" not in node.properties:
+                kind, cells_prop = "gpios", "#gpio-cells"
+            else:
+                continue
+            if not compatibles and kind != "thermal-sensors" and (
+                    kind not in ("gpios", "pwms", "sound-dai") or not _is_part_of_a_device(node)):
+                continue
+            targets = [target for _, target, _ in model.phandle_args(value, cells_prop)]
+            off = [target for target in targets if target is not None and self._off(target)
+                   # A node that is no provider is the wrong one: REF-101 and others
+                   and (cells_prop in target.properties or kind == "nvmem-cells" or cells_prop is None)]
+            if not off:
+                continue
+            if kind == "clocks" and not self._needs_clocks(node, targets, off):
+                continue
+            if kind == "thermal-sensors" and not sensor_is_on_die(model, node.name, {}):
+                continue  # pm8010.dtsi: the PMIC is not on every board
+            for target in off:
+                port = kind == "phys" and "compatible" not in target.properties and not self._off(target.parent)
+                yield target, _Use(node, prop, "phy-port" if port else kind)
+
+    @staticmethod
+    def _needs_clocks(node: IRNode, targets: List[Optional[IRNode]], off: List[IRNode]) -> bool:
+        if "#clock-cells" in node.properties:
+            # A controller lists every possible parent, among them PHYs and other
+            # controllers; without the oscillator there is nothing to start from
+            return any(set(iter_compatibles(t)) & {"fixed-clock", "fixed-factor-clock"} for t in off)
+        if len(off) < len(targets) or node.parent.name == "cpus":
+            return False
+        if any("#phy-cells" in t.properties for t in off):
+            return False
+        # devm_clk_bulk_get_optional() in pinctrl/qcom/pinctrl-lpass-lpi.c; the audio DSP
+        # that makes these clocks is off on sm8250-hdk.dts and others
+        return not any(c.endswith("-lpass-lpi-pinctrl") for c in iter_compatibles(node))
+
+    @staticmethod
+    def _is_certain(model: SoC, use: _Use) -> bool:
+        """True if the kernel asks for the resource whatever the device is."""
+        node, kind = use.device, use.kind
+        compatibles = iter_compatibles(node)
+        if kind == "supply":
+            # mmc_regulator_get_supply() in mmc/core/regulator.c; reg_fixed_voltage_probe()
+            # and regulator_register() in regulator/
+            return (re.match(r"(mmc|sdhci|sdio)(@|$)", node.name) is not None
+                    and use.prop in ("vmmc-supply", "vqmmc-supply")
+                    or use.prop == "vin-supply" and _is_fixed_regulator(node))
+        if kind == "power-domains":
+            # only a single domain is attached by the core, and only to devices on a bus
+            return node.parent.name != "cpus" and len([1 for _ in model.phandle_args(
+                node.properties["power-domains"], "#power-domain-cells")]) == 1
+        if kind == "pwms":
+            return any(c.startswith("pwm-") for c in compatibles)
+        if kind == "gpios":
+            return _is_fixed_regulator(node)
+        if kind == "interrupts":
+            # i2c_device_probe() and spi_probe() stop at -EPROBE_DEFER
+            return dt.bus_of(node) in ("i2c", "spi")
+        return kind == "mmc-pwrseq" or kind == "io-channels" and "adc-keys" in compatibles
+
+    @staticmethod
+    def _idle(model: SoC) -> Set[str]:
+        """Nodes that others refer to, but no enabled one."""
+        by_enabled, by_any = set(), set()
+        for node in model.nodes.values():
+            if node.path in _NO_DEVICES:
+                continue
+            enabled = model.is_enabled(node)
+            for _, ref in references(model, node):
+                if ref.path is not None and not ref.path.startswith(f"{node.path}/"):
+                    by_any.add(ref.path)
+                    if enabled:
+                        by_enabled.add(ref.path)
+        return by_any - by_enabled
+
+
+def _is_part_of_a_device(node: IRNode) -> bool:
+    """True for a key of gpio-keys or a link of a sound card, which its driver reads.
+    /soc/wifi_pwm_conf/pwm_channel1_conf in Amlogic's kernel belongs to no device."""
+    while node.parent is not None:
+        if "compatible" in node.properties:
+            return "simple-bus" not in iter_compatibles(node)
+        node = node.parent
+    return False
+
+
+def _is_usb(node: IRNode) -> bool:
+    """usb_phy_roothub_add_phy() in drivers/usb/core/phy.c, dwc2_lowlevel_hw_init() in
+    usb/dwc2/platform.c and dwc3_core_get_phy() in usb/dwc3/core.c go on after -ENODEV."""
+    return re.match(r"(usb|dwc3)(@|$)", node.name) is not None
+
+
 def register_reference_rules(registry, soc_name: str = "common") -> None:
     """Register the rules on references."""
     registry.register(REF101SpecifierLength(), soc_name)
+    registry.register(REF102DisabledProvider(), soc_name)

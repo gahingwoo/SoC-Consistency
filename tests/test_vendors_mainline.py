@@ -222,8 +222,10 @@ def test_injected_faults_are_found(soc, injected):
             match = next((f for f in left if f[0] == code and node in (None, f[1])), None)
             assert match, f"{code} at {node} is not found: {found}"
             left = [f for f in left if f != match]
-        # SEC-201 repeats DMA-001 on boards with an OP-TEE region
-        assert [f for f in left if f[0] != "SEC-201"] == []
+        # SEC-201 repeats DMA-001 on boards with an OP-TEE region; REF-102 names the devices
+        # that lose their clocks with the disabled controller of IMX-101
+        follows = {"SEC-201"} | ({"REF-102"} if "IMX-101" in {code for code, _ in expected} else set())
+        assert [f for f in left if f[0] not in follows] == []
 
 
 # ── data ─────────────────────────────────────────────────────────────────────
