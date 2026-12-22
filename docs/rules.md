@@ -23,76 +23,76 @@ descriptions.
 | PD-012     | E   | Power       | Regulator minimum voltage above its maximum               |
 | PD-002     | E   | Power       | Regulator not listed in the `--constraints` file          |
 | PD-003     | E   | Power       | Circular dependency in regulator supply chain             |
-| PD-004     | W   | Power       | Regulator output voltage outside allowed range            |
-| PD-005     | W   | Power       | Regulator feeds more nodes than on any mainline board     |
-| PD-006     | I   | Power       | Regulator defined but not consumed by any device          |
+| PD-004     | W   | Power       | <a id="pd-004"></a>Regulator output voltage outside allowed range            |
+| PD-005     | W   | Power       | <a id="pd-005"></a>Regulator feeds more nodes than on any mainline board     |
+| PD-006     | I   | Power       | <a id="pd-006"></a>Regulator defined but not consumed by any device          |
 | PD-007     | W   | Power       | IO rail fed by a core rail, or core rail without input    |
 | PD-008     | W   | Power       | PMIC channel current over-committed                       |
-| PD-009     | E   | Power       | `power-domain-names` and `power-domains` differ in length |
+| PD-009     | E   | Power       | <a id="pd-009"></a>`power-domain-names` and `power-domains` differ in length |
 | CK-101     | E   | Clock       | Cycle detected in clock tree                              |
-| CK-102     | W   | Clock       | Clock consumer references unknown provider                |
+| CK-102     | W   | Clock       | <a id="ck-102"></a>Clock consumer references unknown provider                |
 | CK-103     | W   | Clock       | Clock frequency outside SoC specification                 |
-| CK-104     | I   | Clock       | Clock provider has no consumers                           |
+| CK-104     | I   | Clock       | <a id="ck-104"></a>Clock provider has no consumers                           |
 | CK-105     | E   | Clock       | Clock divider value is invalid                            |
 | CK-106     | W   | Clock       | Two devices assign different rates to one clock           |
-| CK-107     | W   | Clock       | Rate-critical device without `assigned-clock-rates`       |
+| CK-107     | W   | Clock       | <a id="ck-107"></a>Rate-critical device without `assigned-clock-rates`       |
 | PIN-201    | E   | GPIO        | GPIO pin claimed by more than one device                  |
 | PIN-202    | E   | GPIO        | GPIO voltage domain mismatch                              |
 | PIN-203    | E   | GPIO        | Pad selected by two enabled devices (Rockchip)            |
 | PIN-204    | E   | GPIO        | Pinctrl group names a pad that does not exist (Rockchip)  |
 | PIN-301    | E   | GPIO        | Bus controller enabled without `pinctrl-0` binding        |
 | MEM-301    | E   | Memory      | Memory region address or size overlap                     |
-| MEM-302    | W   | Memory      | Memory timing constraint violated                         |
-| MEM-303    | W   | Memory      | Memory capacity allocation exceeds physical RAM           |
-| MM-006     | E   | Memory      | Unit address of a node differs from its `reg`             |
-| BUS-401    | E   | Bus         | Register windows of two enabled devices overlap           |
-| BUS-402    | W   | Bus         | Bus clock frequency mismatch between nodes                |
-| BUS-403    | W   | Bus         | Slave response timeout too high                           |
+| MEM-302    | W   | Memory      | <a id="mem-302"></a>Memory timing constraint violated                         |
+| MEM-303    | W   | Memory      | <a id="mem-303"></a>Memory capacity allocation exceeds physical RAM           |
+| MM-006     | E   | Memory      | <a id="mm-006"></a>Unit address of a node differs from its `reg`             |
+| BUS-401    | E   | Bus         | <a id="bus-401"></a>Register windows of two enabled devices overlap           |
+| BUS-402    | W   | Bus         | <a id="bus-402"></a>Bus clock frequency mismatch between nodes                |
+| BUS-403    | W   | Bus         | <a id="bus-403"></a>Slave response timeout too high                           |
 | BUS-404    | E   | Bus         | Two enabled devices share an I2C address (Rockchip)       |
 | IRQ-501    | E   | Interrupt   | Interrupt line assigned to more than one device           |
-| IRQ-502    | W   | Interrupt   | Interrupt priority inverted for critical device           |
+| IRQ-502    | W   | Interrupt   | <a id="irq-502"></a>Interrupt priority inverted for critical device           |
 | THM-001    | E   | Thermal     | On-die trip above every mainline board, or at Tj_MAX      |
 | THM-002    | E   | Thermal     | On-die thermal zone has no `critical` trip point          |
 | THM-003    | W   | Thermal     | Passive zone not polled, sensor has no interrupt          |
-| THM-004    | E   | Thermal     | Thermal zone without `thermal-sensors`                    |
-| BW-101     | W   | Bandwidth   | Sum of high-BW peripheral budgets saturates DDR           |
-| BW-102     | I   | Bandwidth   | High-BW peripheral enabled without QoS configuration      |
+| THM-004    | E   | Thermal     | <a id="thm-004"></a>Thermal zone without `thermal-sensors`                    |
+| BW-101     | W   | Bandwidth   | <a id="bw-101"></a>Sum of high-BW peripheral budgets saturates DDR           |
+| BW-102     | I   | Bandwidth   | <a id="bw-102"></a>High-BW peripheral enabled without QoS configuration      |
 | SEC-201    | E   | Security    | DMA master may access secure memory carveout              |
 | SEC-202    | W   | Security    | Security block enabled that mainline reserves             |
-| SEC-203    | I   | Security    | Debug/trace components enabled (one finding per board)    |
+| SEC-203    | I   | Security    | <a id="sec-203"></a>Debug/trace components enabled (one finding per board)    |
 | NET-601    | E   | Netlist     | DTS pinmux assignment differs from EDA netlist            |
 | NET-602    | W   | Netlist     | Netlist pin has no matching DTS pinctrl entry             |
 | COMP-101   | W   | Compat      | Deprecated vendor BSP compatible string                   |
-| GEN-401    | I   | General     | Node defined but never referenced                         |
+| GEN-401    | I   | General     | <a id="gen-401"></a>Node defined but never referenced                         |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
 | PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
-| AW-001     | E   | Allwinner   | AXP PMIC supply missing                                   |
+| AW-001     | E   | Allwinner   | <a id="aw-001"></a>AXP PMIC supply missing                                   |
 | AW-002     | W   | Allwinner   | AXP output or CPU supply outside its range                |
-| AW-003     | E   | Allwinner   | Circular dependency in Allwinner power tree               |
-| AW-101     | E   | Allwinner   | CCU clock provider missing                                |
+| AW-003     | E   | Allwinner   | <a id="aw-003"></a>Circular dependency in Allwinner power tree               |
+| AW-101     | E   | Allwinner   | <a id="aw-101"></a>CCU clock provider missing                                |
 | AW-102     | W   | Allwinner   | `assigned-clock-rates` that cannot take effect            |
 | AW-103     | W   | Allwinner   | Always-on device without a clock of the R_CCU             |
-| AW-201     | E   | Allwinner   | `pio` pinctrl node missing                                |
+| AW-201     | E   | Allwinner   | <a id="aw-201"></a>`pio` pinctrl node missing                                |
 | AW-202     | E   | Allwinner   | GPIO bank supply above every mainline board               |
 | AW-203     | W   | Allwinner   | Device selects pads of another function                   |
-| AW-301     | E   | Allwinner   | Two devices use the same IOMMU master ID                  |
+| AW-301     | E   | Allwinner   | <a id="aw-301"></a>Two devices use the same IOMMU master ID                  |
 | ML-001     | E   | Amlogic     | Device in AO domain uses EE supply                        |
-| ML-002     | E   | Amlogic     | `vddao` supply missing                                    |
-| ML-003     | E   | Amlogic     | Circular dependency in Amlogic power tree                 |
-| ML-101     | E   | Amlogic     | Peripheral missing CLKC / AO CLKC clock reference         |
+| ML-002     | E   | Amlogic     | <a id="ml-002"></a>`vddao` supply missing                                    |
+| ML-003     | E   | Amlogic     | <a id="ml-003"></a>Circular dependency in Amlogic power tree                 |
+| ML-101     | E   | Amlogic     | <a id="ml-101"></a>Peripheral missing CLKC / AO CLKC clock reference         |
 | ML-102     | W   | Amlogic     | `assigned-clock-rates` that cannot take effect            |
 | ML-103     | E   | Amlogic     | AO domain device references main CLKC                     |
 | ML-201     | E   | Amlogic     | `periphs-pinctrl` or `aobus-pinctrl` node missing         |
 | ML-202     | E   | Amlogic     | Pad supply above every mainline board                     |
 | ML-203     | E   | Amlogic     | GPIOAO pin configured via `periphs-pinctrl`               |
-| ML-301     | E   | Amlogic     | Secure monitor node missing, but needed by eFuse          |
-| QC-001     | E   | Qualcomm    | RPMh power domain provider missing                        |
-| QC-002     | W   | Qualcomm    | SPMI PMIC bus node missing                                |
+| ML-301     | E   | Amlogic     | <a id="ml-301"></a>Secure monitor node missing, but needed by eFuse          |
+| QC-001     | E   | Qualcomm    | <a id="qc-001"></a>RPMh power domain provider missing                        |
+| QC-002     | W   | Qualcomm    | <a id="qc-002"></a>SPMI PMIC bus node missing                                |
 | QC-003     | E   | Qualcomm    | CX / MX not offered by a power domain provider            |
 | QC-101     | E   | Qualcomm    | GCC clock controller missing                              |
 | QC-102     | W   | Qualcomm    | CPU or GPU OPP above every mainline board                 |
 | QC-103     | W   | Qualcomm    | Remote processor without `firmware-name`                  |
-| QC-201     | E   | Qualcomm    | TLMM GPIO controller missing                              |
+| QC-201     | E   | Qualcomm    | <a id="qc-201"></a>TLMM GPIO controller missing                              |
 | QC-202     | E   | Qualcomm    | TLMM supply above every mainline board                    |
 | QC-203     | I   | Qualcomm    | `stdout-path` names no enabled UART, or no UART at all    |
 | IMX-001    | E   | NXP i.MX   | CPU OPP above every mainline board (i.MX 8MP: 1800 MHz)   |
@@ -104,8 +104,10 @@ descriptions.
 | IMX-301    | E   | NXP i.MX   | Pin controller (IOMUXC or SCMI) missing                   |
 | IMX-302    | E   | NXP i.MX   | GPIO line that the bank does not have                     |
 | DMA-001    | W   | IOMMU      | Device not attached to the IOMMU, unlike on mainline      |
-| DMA-002    | E   | IOMMU      | `iommus` refers to an IOMMU that does not exist           |
+| DMA-002    | E   | IOMMU      | <a id="dma-002"></a>`iommus` refers to an IOMMU that does not exist           |
 | THM-005    | W   | Thermal    | On-die zone has a passive trip but no cooling device      |
+
+| SE-001     | I   | Suppression | <a id="se-001"></a>A `socc-expect` comment names a finding that did not occur |
 
 **Severity key:** E = error, W = warning, I = info
 
@@ -141,9 +143,9 @@ These rules are reported by the dedicated diagnostic subcommands.
 
 | Code    | Sev | Description                                            |
 |---------|-----|--------------------------------------------------------|
-| BND-001 | E   | GPIO pin index exceeds physical bank size              |
-| BND-002 | E   | DMA channel number exceeds controller capacity         |
-| BND-003 | E   | PWM channel index exceeds controller capacity          |
+| BND-001 | E   | <a id="bnd-001"></a>GPIO pin index exceeds physical bank size              |
+| BND-002 | E   | <a id="bnd-002"></a>DMA channel number exceeds controller capacity         |
+| BND-003 | E   | <a id="bnd-003"></a>PWM channel index exceeds controller capacity          |
 
 ### `socc check-irq`
 
@@ -219,7 +221,7 @@ IRQ-501, CK-101 and CK-105 also check the device tree itself.
 
 ### Power Domain (PD-xxx)
 
-#### PD-001 — Power supply not found
+#### <a id="pd-001"></a>PD-001 — Power supply not found
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -230,7 +232,7 @@ tree. `power-domains` references are checked by PD-010.
 
 ---
 
-#### PD-010 — Power domain not found
+#### <a id="pd-010"></a>PD-010 — Power domain not found
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -241,7 +243,7 @@ domain controller, or a domain index the controller does not define.
 
 ---
 
-#### PD-011 — Core supply outside mainline range
+#### <a id="pd-011"></a>PD-011 — Core supply outside mainline range
 
 **Severity**: error | **Applies to**: RK3588, RK3576
 
@@ -253,7 +255,7 @@ range used by every mainline board of the same SoC. The range is generated by
 
 ---
 
-#### PD-012 — Inverted regulator voltage range
+#### <a id="pd-012"></a>PD-012 — Inverted regulator voltage range
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -263,7 +265,7 @@ range used by every mainline board of the same SoC. The range is generated by
 
 ---
 
-#### PD-002 — Regulator not in the constraints file
+#### <a id="pd-002"></a>PD-002 — Regulator not in the constraints file
 
 **Severity**: error | **Applies to**: Rockchip, only with `--constraints`
 
@@ -274,7 +276,7 @@ regulator of the device tree.
 
 ---
 
-#### PD-003 — Regulator circular dependency
+#### <a id="pd-003"></a>PD-003 — Regulator circular dependency
 
 **Severity**: error | **Applies to**: all SoCs
 
@@ -287,7 +289,7 @@ The kernel regulator framework cannot resolve boot order and will deadlock.
 
 ---
 
-#### PD-007 — IO supply before core supply
+#### <a id="pd-007"></a>PD-007 — IO supply before core supply
 
 **Severity**: warning | **Applies to**: all SoCs
 
@@ -301,7 +303,7 @@ The kernel regulator framework cannot resolve boot order and will deadlock.
 
 ---
 
-#### PD-008 — PMIC channel over-committed
+#### <a id="pd-008"></a>PD-008 — PMIC channel over-committed
 
 **Severity**: warning | **Applies to**: all SoCs, only with `--constraints`
 
@@ -316,7 +318,7 @@ current rating on the affected channel.
 
 ### Clock Tree (CK-xxx)
 
-#### CK-101 — Clock tree cycle
+#### <a id="ck-101"></a>CK-101 — Clock tree cycle
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -325,7 +327,7 @@ initialise such a tree.
 
 ---
 
-#### CK-105 — Invalid clock divider
+#### <a id="ck-105"></a>CK-105 — Invalid clock divider
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -334,13 +336,13 @@ negative, or a non-power-of-two where the hardware requires it.
 
 ---
 
-#### CK-103 — Clock frequency out of range
+#### <a id="ck-103"></a>CK-103 — Clock frequency out of range
 
 **Severity**: warning | **Applies to**: Rockchip, only with `--constraints`
 
 A `clock-frequency` in the tree is outside the limits that `clocks` in the file gives.
 
-#### CK-106 — Contention on a clock
+#### <a id="ck-106"></a>CK-106 — Contention on a clock
 
 **Severity**: warning | **Applies to**: Rockchip
 
@@ -353,7 +355,7 @@ more devices on a clock with a single output that is no fixed oscillator.
 
 ### GPIO / Pin-Mux (PIN-xxx)
 
-#### PIN-201 — Duplicate pin definition
+#### <a id="pin-201"></a>PIN-201 — Duplicate pin definition
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -363,7 +365,7 @@ two halves of one USB hub.  Pads in `pinctrl-N` groups are checked by PIN-203.
 
 ---
 
-#### PIN-203 — Pad conflict
+#### <a id="pin-203"></a>PIN-203 — Pad conflict
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -375,7 +377,7 @@ because that group muxes all six outputs and the RK806 has three inputs.
 
 ---
 
-#### PIN-204 — Pad does not exist
+#### <a id="pin-204"></a>PIN-204 — Pad does not exist
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -386,7 +388,7 @@ contains an unexpanded macro.
 
 ---
 
-#### BUS-404 — Duplicate I2C address
+#### <a id="bus-404"></a>BUS-404 — Duplicate I2C address
 
 **Severity**: error | **Applies to**: Rockchip
 
@@ -396,7 +398,7 @@ Two enabled devices on one I2C bus have the same `reg` address.
 
 ---
 
-#### PIN-202 — Voltage domain mismatch
+#### <a id="pin-202"></a>PIN-202 — Voltage domain mismatch
 
 **Severity**: error | **Applies to**: Rockchip, with `--constraints`
 
@@ -405,7 +407,7 @@ of the connected peripheral.
 
 ---
 
-#### PIN-301 — Phantom peripheral
+#### <a id="pin-301"></a>PIN-301 — Phantom peripheral
 
 **Severity**: error | **Applies to**: all SoCs
 
@@ -424,7 +426,7 @@ loader has already set up the pads of these consoles.
 
 ### Memory Map (MEM-xxx)
 
-#### MEM-301 — Addressing error
+#### <a id="mem-301"></a>MEM-301 — Addressing error
 
 **Severity**: error | **Applies to**: Rockchip; others with `--constraints` (see also `analyze memory`)
 
@@ -435,7 +437,7 @@ driver will corrupt the other's register space at `ioremap()` time.
 
 ### Interrupt (IRQ-xxx)
 
-#### IRQ-501 — Duplicate interrupt
+#### <a id="irq-501"></a>IRQ-501 — Duplicate interrupt
 
 **Severity**: error | **Applies to**: Rockchip; others with `--constraints` (see also `analyze irq`)
 
@@ -447,7 +449,7 @@ interrupt.
 
 ### Thermal (THM-xxx)
 
-#### THM-001 — Trip temperature too high
+#### <a id="thm-001"></a>THM-001 — Trip temperature too high
 
 **Severity**: error | **Applies to**: all SoCs
 
@@ -458,7 +460,7 @@ that value are compared with a built-in, unverified Tj_MAX table.  Zones that
 read a PMIC or a board thermistor are not compared.  Of the sensors behind SCMI
 firmware (i.MX95), only those that the SoC dtsi uses count as on-die.
 
-#### THM-002 — Missing critical trip point
+#### <a id="thm-002"></a>THM-002 — Missing critical trip point
 
 **Severity**: error | **Applies to**: all SoCs
 
@@ -471,14 +473,14 @@ and zones that an overlay extends.
 
 ---
 
-#### THM-003 — Passive zone not polled
+#### <a id="thm-003"></a>THM-003 — Passive zone not polled
 
 **Severity**: warning | **Applies to**: all SoCs
 
 `polling-delay-passive = <0>` relies on the interrupt of the sensor.  Reported if a
 sensor of the zone has none.
 
-#### THM-005 — Passive trip without cooling device
+#### <a id="thm-005"></a>THM-005 — Passive trip without cooling device
 
 **Severity**: warning | **Applies to**: all SoCs
 
@@ -498,7 +500,7 @@ mainline nor a datasheet confirms.  Take a finding as a hint, not as a measureme
 
 ### IOMMU and Security (DMA-xxx, SEC-xxx)
 
-#### DMA-001 — Device not attached to the IOMMU
+#### <a id="dma-001"></a>DMA-001 — Device not attached to the IOMMU
 
 **Severity**: warning | **Applies to**: SoCs with an IOMMU
 
@@ -507,7 +509,7 @@ on every mainline board of the SoC.  An enabled one without them is reported.  O
 Rockchip, which has one IOMMU per device, an enabled IOMMU that nobody uses is
 reported.  SoCs without data are judged by the compatible of the device.
 
-#### SEC-201 — DMA access to secure carveout
+#### <a id="sec-201"></a>SEC-201 — DMA access to secure carveout
 
 **Severity**: error or warning | **Applies to**: all ARM SoCs with TrustZone
 
@@ -517,7 +519,7 @@ Warning: the tree has such a carveout and a device is not attached to the IOMMU
 
 **Fix**: use a memory region of its own, or restore `iommus`.
 
-#### SEC-202 — Security block not meant for Linux
+#### <a id="sec-202"></a>SEC-202 — Security block not meant for Linux
 
 **Severity**: warning | **Applies to**: all SoCs
 
@@ -531,14 +533,14 @@ the SoC disables or does not have (`security_blocks` in the data file), e.g.
 
 Requires `--netlist <csv>` on `socc check`.
 
-#### NET-601 — Pinmux netlist mismatch
+#### <a id="net-601"></a>NET-601 — Pinmux netlist mismatch
 
 **Severity**: error
 
 A pin's function declared in the DTS differs from the net name in the EDA
 schematic CSV export.
 
-#### NET-602 — Unclaimed netlist pin
+#### <a id="net-602"></a>NET-602 — Unclaimed netlist pin
 
 **Severity**: warning
 
@@ -549,7 +551,7 @@ The pad may be left floating or in an unintended default state.
 
 ### Compatibility (COMP-xxx)
 
-#### COMP-101 — Deprecated vendor BSP compatible string
+#### <a id="comp-101"></a>COMP-101 — Deprecated vendor BSP compatible string
 
 **Severity**: warning | **Applies to**: all SoCs
 
@@ -564,7 +566,7 @@ second entry alongside the vendor string.
 
 ### Power Management (PWR-xxx)
 
-#### PWR-101 — Always-on peripheral rail
+#### <a id="pwr-101"></a>PWR-101 — Always-on peripheral rail
 
 **Severity**: warning | **Applies to**: all SoCs
 
@@ -574,7 +576,7 @@ pin controller or IO domains, a rail named `vcc-io`), rails with a
 `regulator-state-mem` that decides about suspend, and PMIC outputs whose
 `regulator-name` does not name a peripheral, as the tree does not list all their loads.
 
-#### PWR-102 — PMIC without `wakeup-source`
+#### <a id="pwr-102"></a>PWR-102 — PMIC without `wakeup-source`
 
 **Severity**: warning | **Applies to**: boards with a Rockchip RK801/805/808/809/816/817/818
 
@@ -585,7 +587,7 @@ never sets the property on other PMICs, so they are not reported.
 
 ### Allwinner (AW-xxx)
 
-#### AW-002 — Regulator voltage out of range
+#### <a id="aw-002"></a>AW-002 — Regulator voltage out of range
 
 **Severity**: warning | **Applies to**: all Allwinner SoCs
 
@@ -596,7 +598,7 @@ never sets the property on other PMICs, so they are not reported.
 
 **Fix**: check the schematic, then correct the regulator.
 
-#### AW-102 — Clock rates that cannot take effect
+#### <a id="aw-102"></a>AW-102 — Clock rates that cannot take effect
 
 **Severity**: warning | **Applies to**: all Allwinner SoCs
 
@@ -604,21 +606,21 @@ never sets the property on other PMICs, so they are not reported.
 assign different rates to one clock.  Rates of I2C, SPI and MMC controllers are also
 compared with built-in limits, which are unverified.
 
-#### AW-103 — Always-on device without a clock of the R_CCU
+#### <a id="aw-103"></a>AW-103 — Always-on device without a clock of the R_CCU
 
 **Severity**: warning | **Applies to**: all Allwinner SoCs
 
 A device in the address block of the R_CCU takes its bus clock from the main CCU, or a
 pin controller, RSB or IR receiver there has no clock.  No mainline board does that.
 
-#### AW-203 — Pads of another function
+#### <a id="aw-203"></a>AW-203 — Pads of another function
 
 **Severity**: warning | **Applies to**: all Allwinner SoCs
 
 The pin groups in `pinctrl-0` of a device have more than one `function`, e.g. the pads
 of `mmc0` on a UART.  On all mainline boards they have one.
 
-#### AW-202 — GPIO bank supply too high
+#### <a id="aw-202"></a>AW-202 — GPIO bank supply too high
 
 **Severity**: error | **Applies to**: A64, H5, H6, H616, H618, A523, A527, D1
 
@@ -633,21 +635,21 @@ mainline H3 board describes these supplies, so H3 is not checked.
 
 ### Amlogic (ML-xxx)
 
-#### ML-201 — Pin controller missing
+#### <a id="ml-201"></a>ML-201 — Pin controller missing
 
 **Severity**: error | **Applies to**: all Amlogic SoCs
 
 GXBB, GXL, GXM, AXG, G12A, G12B and SM1 need an enabled `*-periphs-pinctrl` and
 an enabled `*-aobus-pinctrl` node; other SoCs need any Amlogic pin controller.
 
-#### ML-202 — GPIO bank supply too high
+#### <a id="ml-202"></a>ML-202 — GPIO bank supply too high
 
 **Severity**: error | **Applies to**: all Amlogic SoCs
 
 A supply of a pin controller or bank may not exceed the highest `vqmmc-supply` of the
 mainline boards (`max_vqmmc_supply`).  No bank is fixed to 1.8V: GPIOC runs at 3.3V too.
 
-#### ML-001 — AO/EE domain mismatch
+#### <a id="ml-001"></a>ML-001 — AO/EE domain mismatch
 
 **Severity**: error | **Applies to**: all Amlogic SoCs
 
@@ -656,13 +658,13 @@ A device on the bus of the AO clock controller takes a supply from a rail whose
 `VDDGPU`).  The ADC, the only such device with a supply in mainline, uses
 `VDDAO_1V8` or `VDDIO_AO1V8` on every board.
 
-#### ML-102 — Clock rates that cannot take effect
+#### <a id="ml-102"></a>ML-102 — Clock rates that cannot take effect
 
 **Severity**: warning | **Applies to**: all Amlogic SoCs
 
 As AW-102.
 
-#### ML-103 — AO domain clock crossing
+#### <a id="ml-103"></a>ML-103 — AO domain clock crossing
 
 **Severity**: error | **Applies to**: all Amlogic SoCs
 
@@ -670,7 +672,7 @@ The UARTs on the bus of the AO clock controller must reference `ao_clkc`.
 Referencing the main `clkc` makes them lose their clock on suspend.  I2C and PWM
 controllers on that bus run from the main `clkc` in mainline and are not checked.
 
-#### ML-203 — AO device with pins of the other controller
+#### <a id="ml-203"></a>ML-203 — AO device with pins of the other controller
 
 **Severity**: error | **Applies to**: GXBB, GXL, GXM, AXG, G12A, G12B, SM1
 
@@ -681,14 +683,14 @@ A device on the AO bus, other than CEC, takes its `pinctrl-0` group from
 
 ### Qualcomm (QC-xxx)
 
-#### QC-101 — GCC missing
+#### <a id="qc-101"></a>QC-101 — GCC missing
 
 **Severity**: error | **Applies to**: all Qualcomm SoCs
 
 The Global Clock Controller (GCC) is the primary clock provider on Qualcomm
 SoCs.  Without the `gcc` node, every peripheral clock consumer fails to probe.
 
-#### QC-003 — CX / MX not available
+#### <a id="qc-003"></a>QC-003 — CX / MX not available
 
 **Severity**: error | **Applies to**: all Qualcomm SoCs
 
@@ -697,28 +699,28 @@ CX and MX are domains of the RPM(h) power domain provider (`qcom,*-rpmhpd` or
 `#power-domain-cells` and no regulator named `cx` / `vdd_cx` / `vreg_cx` (or
 `mx`) either.
 
-#### QC-102 — Operating point above mainline
+#### <a id="qc-102"></a>QC-102 — Operating point above mainline
 
 **Severity**: warning | **Applies to**: SoCs with `max_opp` in their data file
 
 An `opp-hz` of the CPUs or the GPU is above the highest one on the mainline boards of
 the SoC.  This is what mainline uses, not a datasheet limit.
 
-#### QC-103 — Remote processor without firmware
+#### <a id="qc-103"></a>QC-103 — Remote processor without firmware
 
 **Severity**: warning | **Applies to**: all Qualcomm SoCs
 
 An enabled remote processor (ADSP, CDSP, modem) has no `firmware-name` although every
 mainline board that enables it has one (`remoteprocs_with_firmware`).
 
-#### QC-203 — No debug console
+#### <a id="qc-203"></a>QC-203 — No debug console
 
 **Severity**: info | **Applies to**: all Qualcomm SoCs
 
 `stdout-path` names a UART that is not enabled or does not exist.  A board without
 `stdout-path` is only reported if its tree has no UART at all.
 
-#### QC-202 — TLMM supply too high
+#### <a id="qc-202"></a>QC-202 — TLMM supply too high
 
 **Severity**: error | **Applies to**: all Qualcomm SoCs
 
@@ -729,7 +731,7 @@ boards (`max_vqmmc_supply`), the only pad voltage they state.  It is no datashee
 
 ### NXP i.MX (IMX-xxx)
 
-#### IMX-101 / IMX-301 — Clock or pin controller missing
+#### <a id="imx-101"></a><a id="imx-301"></a>IMX-101 / IMX-301 — Clock or pin controller missing
 
 **Severity**: error | **Applies to**: all i.MX SoCs
 
@@ -737,7 +739,7 @@ There is no enabled CCM / IOMUXC node, and no enabled SCMI clock protocol
 (`protocol@14` with `#clock-cells`) / pin control protocol (`protocol@19`) that
 offers the same through firmware, as on i.MX95.
 
-#### IMX-102 — Reference oscillator missing
+#### <a id="imx-102"></a>IMX-102 — Reference oscillator missing
 
 **Severity**: warning | **Applies to**: all i.MX SoCs
 
@@ -745,7 +747,7 @@ An oscillator that `clock-names` of the CCM lists (`osc_24m`; `osc_25m` and `osc
 i.MX 8MQ) is not an enabled `fixed-clock` of that frequency.  Without such names
 (i.MX 8ULP, i.MX 95) any enabled 24 MHz `fixed-clock` is accepted.
 
-#### IMX-201 — Nothing controls the core voltages
+#### <a id="imx-201"></a>IMX-201 — Nothing controls the core voltages
 
 **Severity**: warning | **Applies to**: all i.MX SoCs
 
@@ -753,7 +755,7 @@ There is no enabled PMIC of any make (a chip with a `regulators` node), no
 `cpu-supply` with an adjustable regulator, and no firmware that controls power or
 performance through SCMI (i.MX 95, i.MX 8ULP).
 
-#### IMX-202 — Core rail missing
+#### <a id="imx-202"></a>IMX-202 — Core rail missing
 
 **Severity**: error | **Applies to**: all i.MX SoCs
 
@@ -762,14 +764,14 @@ BD718x7: no regulator is named after VDD_SOC, or none is named after VDD_ARM, no
 CPU node has a `cpu-supply` and no CPU is in an SCMI performance domain.  Other
 PMICs, such as the PFUZE100, do not tell which output feeds what.
 
-#### IMX-001 — CPU operating point too fast
+#### <a id="imx-001"></a>IMX-001 — CPU operating point too fast
 
 **Severity**: error | **Applies to**: i.MX 8M Mini, Nano, Plus and Quad
 
 An `opp-hz` in the OPP table of the CPUs is above the highest one on the mainline boards
 of the SoC (`max_opp`): 1800 MHz on i.MX 8M Plus and Mini, 1500 MHz on Nano and Quad.
 
-#### IMX-002 — DRAM power sequencing
+#### <a id="imx-002"></a>IMX-002 — DRAM power sequencing
 
 **Severity**: error | **Applies to**: all i.MX SoCs
 
@@ -777,7 +779,7 @@ The DRAM rail (`NVCC_DRAM`, `VCC_DRAM`, `VDD_DDR` in `regulator-name`) takes its
 directly or not, from the SoC core rail (`VDD_SOC`), so it cannot be up before it.  That
 the DRAM rail has to come first at all is attributed to NXP AN13486 and unverified.
 
-#### IMX-302 — GPIO line out of range
+#### <a id="imx-302"></a>IMX-302 — GPIO line out of range
 
 **Severity**: error | **Applies to**: all i.MX SoCs
 

@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Tuple
 
+from socc.cpp import _strip_comments
 from socc.model import IRNode, SoC, Violation
 
 Place = Tuple[str, int, str]  # file, line, text of the line
 
-_OVERRIDE = re.compile(r"\s*(?:\w+\s*:\s*)*&(\w+)\s*\{")
+_OVERRIDE = re.compile(r"\s*(?:\w+\s*:\s*)*&(?:(\w+)|\{([^{}]*)\})\s*\{")
 
 
 class Places:
@@ -20,11 +21,12 @@ class Places:
     """
 
     def __init__(self, model: SoC, lines: List[str], origin: List[Tuple[str, int]],
-                 filename: str):
+                 filename: str, only_overrides: bool = False):
         self._model = model
         self._lines = lines
         self._origin = origin
         self._filename = filename
+        self._only_overrides = only_overrides
         # Tables, as a tree can have thousands of nodes and as many findings
         self._by_name: Dict[str, List[IRNode]] = {}
         for node in model.nodes.values():
@@ -32,11 +34,12 @@ class Places:
         self._labels: Dict[str, List[str]] = {}
         for label, path in model.labels.items():
             self._labels.setdefault(path, []).append(label)
-        self._overrides: Dict[str, int] = {}  # label -> its last `&label {` in *filename*
+        # label, or path of `&{/path} {` -> its last block in *filename*
+        self._overrides: Dict[str, int] = {}
         for number, ((path, _), text) in enumerate(zip(origin, lines), 1):
             match = _OVERRIDE.match(text) if path == filename else None
             if match:
-                self._overrides[match.group(1)] = number
+                self._overrides[match.group(1) or match.group(2)] = number
 
     def place(self, violation: Violation) -> Optional[Place]:
         """Where to look for *violation*: in the checked file if any of its nodes
@@ -61,8 +64,26 @@ class Places:
         A board file changes most nodes as ``&label { ... }``, so its last such
         block is preferred to the line of the SoC file that made the node.
         """
-        number = max((self._overrides.get(label, 0) for label in self._labels.get(node.path, ())),
-                     default=0) or node.source_line or 0
+        names = [node.path, *self._labels.get(node.path, ())]
+        number = max(self._overrides.get(name, 0) for name in names) or (
+            0 if self._only_overrides else node.source_line or 0)
         if not 1 <= number <= len(self._origin):
             return None
         return (*self._origin[number - 1], self._lines[number - 1])
+
+
+def set_lines(violations: List[Violation], model: SoC, source: str, filename: str,
+              preprocessed: bool) -> None:
+    """Set ``line`` of the findings that are about a node in the file *filename*.
+
+    *source* is its text.  If the C preprocessor ran first, the lines of the parsed
+    text are not those of the file, so only the ``&label { ... }`` blocks count, which
+    the preprocessor leaves alone.  Others are looked up by name in socc.suppress.
+    """
+    lines = _strip_comments(source).split("\n")
+    finder = Places(model, lines, [(filename, number) for number in range(1, len(lines) + 1)],
+                    filename, only_overrides=preprocessed)
+    for violation in violations:
+        place = finder.place(violation)
+        if place is not None:
+            violation.line = place[1]

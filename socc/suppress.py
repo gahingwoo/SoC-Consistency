@@ -123,15 +123,17 @@ class SuppressFilter:
         satisfied_expects: set = set()   # (line, code) pairs that were matched
 
         # Fill in missing line numbers by scanning source text for node names.
-        if source_text:
-            _fill_missing_lines(violations, source_text)
+        declared = _fill_missing_lines(violations, source_text) if source_text else {}
 
         for v in violations:
             if self._suppressed_by_file(v):
                 continue
-            if _suppressed_by_inline(v, inline_map):
+            # The finding points to the last `&label {` block of the node; a comment
+            # at the node itself counts as well.
+            at = {v.line, declared.get(_node_name(v))} - {None}
+            if any(_suppressed_by_inline(v, inline_map, line) for line in at):
                 continue
-            if _suppressed_by_expect(v, expect_map, satisfied_expects):
+            if any([_suppressed_by_expect(v, expect_map, satisfied_expects, line) for line in at]):
                 continue
             kept.append(v)
 
@@ -174,11 +176,9 @@ def _build_inline_map(source_text: str) -> dict:
     return result
 
 
-def _suppressed_by_inline(violation, inline_map: dict) -> bool:
+def _suppressed_by_inline(violation, inline_map: dict, line: int) -> bool:
     """Return True if the violation is covered by an inline socc-ignore comment."""
-    if not inline_map or violation.line is None:
-        return False
-    suppressed_codes = inline_map.get(violation.line, set())
+    suppressed_codes = inline_map.get(line, set())
     code = (violation.code or "").upper()
     return code in suppressed_codes or "*" in suppressed_codes
 
@@ -208,12 +208,17 @@ def _build_expect_map(source_text: str) -> dict:
     return result
 
 
-def _fill_missing_lines(violations: list, source_text: str) -> None:
+def _node_name(violation) -> str:
+    return (violation.location or "").rstrip("/").split("/")[-1]
+
+
+def _fill_missing_lines(violations: list, source_text: str) -> dict:
     """Assign ``line`` to violations that have ``line=None``.
 
     Searches *source_text* for the node name extracted from each violation's
     ``location`` field (e.g. ``/i2c@fe2b0000`` → look for ``i2c@fe2b0000 {``).
     Mutates violation objects in-place; has no effect if a line is already set.
+    Returns {node name: line of its last declaration}.
     """
     # Matches node declarations with or without a unit address, optionally
     # preceded by a label:
@@ -233,26 +238,24 @@ def _fill_missing_lines(violations: list, source_text: str) -> None:
     for v in violations:
         if v.line is not None:
             continue
-        loc = (v.location or "").rstrip("/")
-        node_name = loc.split("/")[-1]
+        node_name = _node_name(v)
         if node_name and node_name in node_lines:
             v.line = node_lines[node_name]
+    return node_lines
 
 
 def _suppressed_by_expect(
-    violation, expect_map: dict, satisfied: set
+    violation, expect_map: dict, satisfied: set, line: int
 ) -> bool:
     """Return True if the violation is covered by a socc-expect comment.
 
     Side-effect: records ``(line, code)`` into *satisfied* so that
     :func:`_stale_expect_violations` can detect which expects fired.
     """
-    if not expect_map or violation.line is None:
-        return False
-    expected_codes = expect_map.get(violation.line, set())
+    expected_codes = expect_map.get(line, set())
     code = (violation.code or "").upper()
     if code in expected_codes or "*" in expected_codes:
-        satisfied.add((violation.line, code))
+        satisfied.add((line, code))
         return True
     return False
 

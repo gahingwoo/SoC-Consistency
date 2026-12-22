@@ -18,6 +18,7 @@ Example output::
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import List, Optional
 
@@ -79,7 +80,10 @@ def render_source_snippet(
 
     # ── file:line:col header ─────────────────────────────────────────────────
     arrow = _s("-->", color, fg="blue", bold=True)
-    loc   = f"{source_file}:{line}" + (f":{col}" if col else "")
+    shown = Path(source_file)
+    if Path.cwd() in shown.parents:
+        shown = shown.relative_to(Path.cwd())
+    loc   = f"{shown}:{line}" + (f":{col}" if col else "")
     buf.append(f"  {arrow} {loc}")
     buf.append(f"  {' ' * gutter} {sep}")
 
@@ -93,7 +97,8 @@ def render_source_snippet(
             bar   = _s("|", color, fg=sev_fg, bold=True)
             buf.append(f"  {num_s} {bar} {src}")
 
-            # caret / underline on the following gutter line
+            # caret / underline on the following gutter line; tabs before it are
+            # repeated, so that it stands below the text at any tab width
             stripped = src.lstrip()
             indent   = len(src) - len(stripped)
             if col is not None:
@@ -103,7 +108,8 @@ def render_source_snippet(
                 pad   = indent
                 width = min(len(stripped.rstrip()), 40) or 1
                 caret = _s("~" * width, color, fg=sev_fg, bold=True)
-            buf.append(f"  {' ' * gutter} {bar} {' ' * pad}{caret}")
+            before = re.sub(r"[^\t]", " ", src[:pad]).ljust(pad)
+            buf.append(f"  {' ' * gutter} {bar} {before}{caret}")
         else:
             buf.append(f"  {str(ln_no).rjust(gutter)} {sep} {src}")
 

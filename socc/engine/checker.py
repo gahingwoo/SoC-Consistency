@@ -13,6 +13,8 @@ from socc import __version__
 
 from socc.rules import RuleRegistry, CheckContext
 
+_RULES_URL = "https://github.com/gahingwoo/SoC-Consistency/blob/main/docs/rules.md"
+
 # ── Rule-code prefix → human-readable subsystem name ─────────────────────────
 _DOMAIN_MAP: Dict[str, str] = {
     # common rule packs
@@ -258,14 +260,18 @@ class Checker:
 
         # collect unique rules for the driver
         rules_seen: dict = {}
+        # docs/rules.md has an anchor for every rule of socc, not for those of --rules-dir
+        documented = {rule.code for rule in self.registry.list_all_rules()
+                      if type(rule).__module__.startswith("socc.")} | {"SE-001"}
         for v in violations:
             if v.code not in rules_seen:
                 rules_seen[v.code] = {
                     "id": v.code,
                     "name": v.rule_name or v.code,
                     "shortDescription": {"text": v.message},
-                    "helpUri": f"https://github.com/gahingwoo/SoC-Consistency/blob/main/docs/rules.md#{v.code.lower().replace('-', '')}",
                 }
+                if v.code in documented:
+                    rules_seen[v.code]["helpUri"] = f"{_RULES_URL}#{v.code.lower()}"
 
         results = []
         for v in violations:

@@ -420,6 +420,9 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
         # Suppression runs BEFORE severity filtering so that expected-but-
         # filtered violations don't create spurious SE-001 findings, and
         # injected SE-001 findings are themselves severity-filtered.
+        if source_text is not None and model.nodes and not is_dtb(dts_file):
+            from socc.places import set_lines
+            set_lines(violations, model, source_text, sf, bool(preprocessed))
         violations = suppress.apply(violations, source_text)
         violations = filter_by_severity(violations, resolved_min_severity)
 
@@ -508,10 +511,11 @@ def version():
 
 # ── findings, as ``socc check`` reports them ─────────────────────────────────
 
-def _check_board(path: str, model) -> list:
+def _check_board(path: str, model, preprocessed: bool = False) -> list:
     """Check *model* and drop what .socc.yaml, .socc_ignore or a comment in the
     source suppresses.  Exits 1 if a rule crashed."""
-    from socc.preprocess import is_dtb
+    from socc.places import set_lines
+    from socc.preprocess import detect_unpreprocessed, is_dtb
     from socc.suppress import SuppressFilter
 
     registry = build_registry()
@@ -522,6 +526,9 @@ def _check_board(path: str, model) -> list:
         raise SystemExit(1)
     ignored = set(load_config().get("ignore_rules", []))
     source = None if is_dtb(path) else Path(path).read_text(encoding="utf-8", errors="replace")
+    if source is not None:
+        set_lines(violations, model, source, path,
+                  preprocessed or detect_unpreprocessed(source) is not None)
     return SuppressFilter.load(Path(path).parent).apply(
         [v for v in violations if v.code not in ignored], source)
 
@@ -673,7 +680,7 @@ def diff(before_dts: str, after_dts: str, soc: Optional[str],
 
     def _run(path: str) -> list:
         if not mixed or is_dtb(path):
-            return _check_board(path, load_board(path, soc, do_preprocess, include_paths))
+            return _check_board(path, load_board(path, soc, do_preprocess, include_paths), do_preprocess)
         with _compiled(path, do_preprocess, include_paths) as dtb:
             return _check_board(path, load_board(dtb, soc))
 

@@ -321,6 +321,14 @@ def audit_bom(soc: SoC, bom_entries: List[BOMEntry]) -> List[BOMViolation]:
                for _, node, _ in at_address for c in _get_compatible_list(node)):
             continue
 
+        # The same part at another address: say where, the BOM or the tree is wrong
+        elsewhere = "; ".join(
+            f"{node.path} (address 0x{dt.bus_address(node) or 0:02x}, "
+            f"{_get_compatible_list(node)[0]!r})" for _, node, _ in devices
+            if any(c in expected or _names_part(c, entry.part_number)
+                   for c in _get_compatible_list(node)))
+        advice = "Check the address in the BOM against reg of the node and the schematic."
+
         if chip_info is None:
             violations.append(BOMViolation(
                 ref_des=entry.ref_des,
@@ -333,14 +341,18 @@ def audit_bom(soc: SoC, bom_entries: List[BOMEntry]) -> List[BOMViolation]:
                 address=entry.address,
                 severity="INFO",
                 message=(
+                    f"{entry.ref_des} ({entry.part_number}) is in the BOM at {_where(entry)}, but "
+                    f"the device tree has such a part at another one: {elsewhere}."
+                    if elsewhere else
                     f"{entry.ref_des} ({entry.part_number}): no enabled node of the device "
                     f"tree names this part and it is not in the chip database — not checked."
                 ),
-                suggestion="Compare the part with the DTS compatible string by hand.",
+                suggestion=(advice if elsewhere else
+                            "Compare the part with the DTS compatible string by hand."),
             ))
             continue
 
-        where = "an unstated address" if entry.address is None else f"address 0x{entry.address:02x}"
+        where = _where(entry)
         if entry.address is None or not at_address:
             violations.append(BOMViolation(
                 ref_des=entry.ref_des,
@@ -354,9 +366,11 @@ def audit_bom(soc: SoC, bom_entries: List[BOMEntry]) -> List[BOMViolation]:
                 severity="WARNING",
                 message=(
                     f"{entry.ref_des} ({entry.part_number}, {chip_info.description}) "
-                    f"is in the BOM at {where} but has no enabled device node."
+                    f"is in the BOM at {where} but "
+                    + (f"the device tree has it at another one: {elsewhere}." if elsewhere else
+                       "has no enabled device node.")
                 ),
-                suggestion=(
+                suggestion=advice if elsewhere else (
                     f"Add a node with compatible {chip_info.compatible[0]!r} to the bus the "
                     f"part is on, unless it is meant to be left out."
                 ),
@@ -415,6 +429,10 @@ def audit_bom(soc: SoC, bom_entries: List[BOMEntry]) -> List[BOMViolation]:
     return violations
 
 
+def _where(entry: BOMEntry) -> str:
+    return "an unstated address" if entry.address is None else f"address 0x{entry.address:02x}"
+
+
 def _describe_from_compat(compat: str) -> str:
     """Return a short description for a compatible string by reverse lookup."""
     compat_lower = compat.lower()
@@ -463,6 +481,8 @@ def render_bom_report(
 
     for v in infos:
         lines.append(_sev_style(v.severity, v.message))
+        if v.suggestion:
+            lines.append(f"         Fix        : {v.suggestion}")
 
     lines.append("")
     summary_line = (
