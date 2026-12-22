@@ -1,3 +1,6 @@
+# UNVERIFIED: mainline Linux has no dtsi or board for A733 at commit
+# c912c0c963de8cfd561de2f7711a06eb3a623f6c. No value in this file, addresses included,
+# has been compared with any source, and `socc check` uses none of them.
 soc: a733
 compatible: "allwinner,sun55i-a733"
 description: "Allwinner A733 — sun55i industrial/automotive variant, 4x Cortex-A55"

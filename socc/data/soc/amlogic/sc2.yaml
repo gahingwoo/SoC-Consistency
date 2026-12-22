@@ -1,3 +1,6 @@
+# UNVERIFIED: mainline Linux has no dtsi or board for SC2 (S905X4) at commit
+# c912c0c963de8cfd561de2f7711a06eb3a623f6c. No value in this file, addresses included,
+# has been compared with any source, and `socc check` uses none of them.
 soc: sc2
 compatible: "amlogic,meson-sc2"
 description: "Amlogic Meson SC2 — S905X4/S905W2, 4x Cortex-A55, Mali-G31 MP2"
