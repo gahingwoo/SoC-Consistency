@@ -10,6 +10,7 @@ and never a hard dependency.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 import pickle
@@ -24,15 +25,30 @@ if TYPE_CHECKING:
 _CACHE_DIR = Path.home() / ".cache" / "socc"
 
 
+@functools.lru_cache(maxsize=1)
+def _code_fingerprint() -> str:
+    """Hash of socc's own sources and SoC data.
+
+    The version alone does not change when a rule, the parser or a data file
+    is edited, and a stale entry would hide exactly that change.
+    """
+    package = Path(__file__).resolve().parent
+    digest = hashlib.sha1(__version__.encode())  # noqa: S324
+    for path in sorted([*package.rglob("*.py"), *package.rglob("*.yaml")]):
+        digest.update(str(path.relative_to(package)).encode() + b"\0")
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def _entry_key(file_path: str, soc_name: str) -> str:
     """Compute a cache-entry identifier for *file_path* + *soc_name*."""
     abs_path = os.path.abspath(file_path)
     st       = os.stat(abs_path)
     # sha1 is used here purely as a fast hash for file-system keys;
-    # there is no security relevance.  The socc version is included so
-    # every cache entry is invalidated on upgrade.
+    # there is no security relevance.  The code fingerprint invalidates every
+    # entry when socc itself changes.
     raw = (f"{abs_path}\x00{st.st_mtime_ns}\x00{st.st_size}\x00{soc_name}"
-           f"\x00{__version__}")
+           f"\x00{_code_fingerprint()}")
     return hashlib.sha1(raw.encode()).hexdigest()  # noqa: S324
 
 
@@ -100,9 +116,9 @@ def _result_key(file_path: str, soc_name: str, rules_hash: str) -> str:
         file_hash = hashlib.sha1(content).hexdigest()  # noqa: S324
     except OSError:
         file_hash = "err"
-    # The socc version is part of the key so results are invalidated on upgrade.
+    # Results are invalidated whenever socc itself changes.
     raw = (f"violations\x00{abs_path}\x00{file_hash}\x00{soc_name}"
-           f"\x00{rules_hash}\x00{__version__}")
+           f"\x00{rules_hash}\x00{_code_fingerprint()}")
     return "v_" + hashlib.sha1(raw.encode()).hexdigest()  # noqa: S324
 
 

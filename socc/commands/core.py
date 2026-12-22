@@ -11,6 +11,7 @@ import click
 from socc import __version__
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
+    detect_soc_from_model,
     severity_tag, echo, load_config, filter_by_severity, SAMPLE_CONFIG,
     build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
     suggest_rule_codes,
@@ -302,6 +303,8 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                     echo("Preprocessing…", color=use_color)
                     model = _parse(True)
 
+                if soc_name == "unknown":
+                    soc_name = model.name = detect_soc_from_model(model)
                 echo(f"Loaded device tree (SoC: {soc_name})", color=use_color)
             except FileNotFoundError:
                 click.echo(f"Error: file not found: {dts_file!r}", err=True)
@@ -339,6 +342,9 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                 netlist_digest = "unreadable"
             key_parts.append(f"netlist={Path(netlist_csv).resolve()}:{netlist_digest}")
         key_parts.append(f"preprocess={bool(do_preprocess)}")
+        for rules_dir in rules_dirs:
+            for plugin in sorted(Path(rules_dir).glob("*.py")):
+                key_parts.append(hashlib.sha1(plugin.read_bytes()).hexdigest())  # noqa: S324
         if include_paths:
             key_parts.append("include=" + ",".join(include_paths))
         rules_hash = hashlib.sha1(

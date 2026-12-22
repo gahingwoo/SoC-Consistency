@@ -31,7 +31,7 @@ ALL_SOC_CHOICES = ROCKCHIP_SOCS + ALLWINNER_SOCS + AMLOGIC_SOCS + QUALCOMM_SOCS 
 # Convenience re-exports used in command modules
 __all__ = [
     "ROCKCHIP_SOCS", "ALLWINNER_SOCS", "AMLOGIC_SOCS", "QUALCOMM_SOCS", "NXP_SOCS",
-    "ALL_SOC_CHOICES", "FuzzySoCType", "build_registry", "auto_detect_soc",
+    "ALL_SOC_CHOICES", "FuzzySoCType", "build_registry", "auto_detect_soc", "detect_soc_from_model",
     "severity_tag", "echo", "load_config", "filter_by_severity", "SAMPLE_CONFIG",
     "build_sample_model", "parse_dts_file", "parse_dts_cached",
     "Checker", "Path", "Optional", "click",
@@ -200,6 +200,21 @@ def auto_detect_soc(filename: str) -> str:
     if "imx8m" in fn:
         return "imx8mp"
 
+    return "unknown"
+
+
+def detect_soc_from_model(model) -> str:
+    """Infer the SoC from the root ``compatible`` when the file name is silent.
+
+    Without this a board saved as e.g. ``board.dts`` would skip every vendor
+    rule and still be reported as clean.
+    """
+    root = model.nodes.get("/")
+    compatible = root.properties.get("compatible", []) if root is not None else []
+    for compat in compatible if isinstance(compatible, list) else [compatible]:
+        soc = auto_detect_soc(str(compat).split(",")[-1])
+        if soc != "unknown":
+            return soc
     return "unknown"
 
 
