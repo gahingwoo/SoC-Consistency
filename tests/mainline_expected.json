@@ -1585,8 +1585,12 @@
   "imx8mm-prt8mm.dts": [
    "warning IMX-201 /soc"
   ],
+  "imx8mm-tx8m-1610-moduline-iv-306-d.dts": [
+   "warning REF-103 /soc@0/bus@30800000/ethernet@30be0000"
+  ],
   "imx8mm-tx8m-1610-moduline-mini-111.dts": [
-   "warning PWR-101 /regulator-3v3-communication"
+   "warning PWR-101 /regulator-3v3-communication",
+   "warning REF-103 /soc@0/bus@30800000/ethernet@30be0000"
   ],
   "imx8mm-venice-gw71xx-0x.dts": [
    "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
@@ -2500,6 +2504,9 @@
    "error MM-006 /soc/ethernet@15100000/mdio-bus/switch@0",
    "warning REF-102 /soc/wifi@18000000"
   ],
+  "mt8167-pumpkin.dts": [
+   "warning REF-103 /cpus/cpu@3"
+  ],
   "mt8183-evb.dts": [
    "error PIN-301 /soc/serial@11002000"
   ],
@@ -2524,6 +2531,11 @@
   "mt8195-cherry-tomato-r3.dts": [
    "error PIN-301 /soc/serial@11001100"
   ],
+  "mt8365-evk.dts": [
+   "warning REF-103 /cpus/cpu@1",
+   "warning REF-103 /cpus/cpu@2",
+   "warning REF-103 /cpus/cpu@3"
+  ],
   "mt8370-tungsten-smarc.dts": [
    "warning PWR-101 /regulator-sdcard-en"
   ],
@@ -2537,6 +2549,9 @@
   ],
   "mt8395-radxa-nio-12l.dts": [
    "warning PWR-101 /soc/i2c@11d01000/pmic@34/regulator/ldo5"
+  ],
+  "mt8516-pumpkin.dts": [
+   "warning REF-103 /cpus/cpu@3"
   ],
   "nord-ride.dts": [
    "warning THM-003 /thermal-zones/sdram0-thermal",

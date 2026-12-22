@@ -289,6 +289,12 @@ CHECK = [
         "rk3368-lion-haikou.dts", "rk3368-orion-r68-meta.dts", "rk3399-evb.dts", "rk3566-tinker-board-3*.dts")),
     *((board, "REF-102", "package-thermal") for board in (
         "rk3588-evb2-v10.dts", "rk3588-firefly-itx-3588j.dts", "rk3588s-radxa-cm5-io.dts")),
+    # Fewer clocks than clock-names: "armpll" of cpu@1 to cpu@3 in mt8365.dtsi and of cpu@3 in
+    # mt8516.dtsi and mt8167.dtsi, "enet_out" of &fec1 in imx8mm-tx8m-1610.dtsi
+    ("mt8365-evk.dts", "REF-103", "cpu@[123]"),
+    ("mt8516-pumpkin.dts", "REF-103", "cpu@3"),
+    ("mt8167-pumpkin.dts", "REF-103", "cpu@3"),
+    ("imx8mm-tx8m-1610-*.dts", "REF-103", "ethernet@30be0000"),
 ]
 
 # socc analyze memory and irq: (boards, code, node names)

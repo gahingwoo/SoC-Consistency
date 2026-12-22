@@ -1,4 +1,4 @@
-"""REF-101 and REF-102: faults that a board author makes, and
+"""REF-101, REF-102 and REF-103: faults that a board author makes, and
 the valid forms next to them, which must stay silent.
 
 Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang or gcc.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.api import check_source  # noqa: E402
 
-NEW = {"REF-101", "REF-102"}
+NEW = {"REF-101", "REF-102", "REF-103"}
 EXPECTED = json.loads((ROOT / "tests" / "mainline_expected.json").read_text(encoding="utf-8"))
 
 
@@ -191,6 +191,32 @@ def test_overlay_does_not_tell_what_is_enabled():
             ' off: r { compatible = "regulator-fixed"; regulator-name = "r"; status = "disabled"; };'
             ' mmc@1 { compatible = "a,b"; reg = <1>; vmmc-supply = <&off>; }; }; }; };')
     assert not [f for f in findings(text.encode(), "x.dtso") if f["code"] == "REF-102"]
+
+
+# ── REF-103 ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("props", [
+    'clock-names = "bus";', 'clocks = <&osc>; clock-names = "bus", "core";',
+    'resets = <&clk 1>; reset-names = "a", "b";', 'dma-names = "tx", "rx";',
+])
+def test_name_without_entry(props):
+    assert [(f["code"], f["severity"]) for f in both(tree(DEVICE % props))] == [("REF-103", "warning")]
+
+
+@pytest.mark.parametrize("props", [
+    'clocks = <&osc>, <&clk 1>; clock-names = "bus", "core";',
+    'clocks = <&osc>, <&clk 1>; clock-names = "bus";',
+    'clocks = <&osc>, <0>; clock-names = "bus", "core";',
+    'clock-names;', 'interrupts-extended = <&gic 0 1 4>; interrupt-names = "irq", "wakeup";',
+    'clock-names = "bus"; status = "disabled";',
+])
+def test_name_with_entry(props):
+    assert codes(tree(DEVICE % props)) == []
+
+
+def test_wrong_cells_are_not_reported_as_missing_entries_too():
+    text = tree(DEVICE % 'clocks = <&clk>, <&osc 7>; clock-names = "bus", "core";')
+    assert codes(text) == ["REF-101"]
 
 
 # ── all of them ──────────────────────────────────────────────────────────────

@@ -420,7 +420,85 @@ def _is_usb(node: IRNode) -> bool:
     return re.match(r"(usb|dwc3)(@|$)", node.name) is not None
 
 
+# ── REF-103 ──────────────────────────────────────────────────────────────────
+
+_NAMED = {
+    "clocks": "clock-names", "resets": "reset-names", "phys": "phy-names", "dmas": "dma-names",
+    "pwms": "pwm-names", "mboxes": "mbox-names", "io-channels": "io-channel-names",
+    "nvmem-cells": "nvmem-cell-names",
+}
+
+
+class REF103NameWithoutEntry(BaseRule):
+    """REF-103: clock-names and the like name an entry that does not exist.
+
+    A driver finds a clock by the position of its name in clock-names (of_parse_clkspec()
+    in drivers/clk/clk.c; the other subsystems do the same with
+    of_property_match_string()), then reads the entry at that position.
+
+    Basis: on the 1,234 mainline boards no such property is missing, and seven nodes have
+    fewer entries than names: cpu@1 to cpu@3 in mt8365.dtsi and cpu@3 in mt8516.dtsi, where
+    the third name has no clock, and &fec1 in imx8mm-tx8m-1610.dtsi on two boards, which
+    replaces the five clocks of imx8mm.dtsi by four.  All of them work without, so this is a
+    warning.
+    power-domain-names is checked by PD-009.  Not looked at: interrupt-names, where the
+    last name may stand for an optional interrupt (serial@11000000 in mt7988a.dtsi).
+    """
+
+    code = "REF-103"
+    name = "Name Without Entry"
+    description = "clock-names, reset-names and the like must not have more names than there are entries."
+    severity = "warning"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        violations: List[Violation] = []
+        for node in _enabled_nodes(model):
+            for prop, names_prop in _NAMED.items():
+                names = [n for n in _flatten(node.properties.get(names_prop, []))
+                         if isinstance(n, str) and n]
+                if not names or model.is_below_missing(node):
+                    continue
+                count = self._entries(model, node, prop)
+                if count is None or count >= len(names):
+                    continue
+                missing = names[count:]
+                violations.append(self._create_violation(
+                    message=(f"{node.path}: {names_prop} has {len(names)} name{'s' * (len(names) > 1)}, but "
+                             + (f"{prop} has only {count} entr{'y' if count == 1 else 'ies'}" if count
+                                else f"there is no {prop}")
+                             + f"; nothing belongs to {_listed([repr(n) for n in missing])}."),
+                    impact="The driver finds the name, but no entry for it, and does not get the resource.",
+                    suggestion=f"Add what is missing to {prop}, in the order of {names_prop}.",
+                    location=node.path,
+                    affected_nodes=[node.path],
+                ))
+        return violations
+
+    @staticmethod
+    def _entries(model: SoC, node: IRNode, prop: str) -> Optional[int]:
+        """Number of entries of *prop*, empty ones included; None if it cannot be told."""
+        if prop not in node.properties:
+            return 0
+        cells_prop = specifier_cells(prop)
+        cells = _flatten(node.properties[prop])
+        if broken_specifier(model, node, prop, cells_prop) is not None:
+            return None  # REF-101
+        i = count = 0
+        while i < len(cells):
+            if cells[i] != 0:
+                target = (model.resolve(cells[i]) if type(cells[i]) is int and model.phandles
+                          or isinstance(cells[i], str) and cells[i].startswith("&") else None)
+                if target is None:
+                    return None
+                size = _flatten(target.properties.get(cells_prop, 0))[0]
+                i += size if type(size) is int else 0
+            i += 1
+            count += 1
+        return count
+
+
 def register_reference_rules(registry, soc_name: str = "common") -> None:
     """Register the rules on references."""
     registry.register(REF101SpecifierLength(), soc_name)
     registry.register(REF102DisabledProvider(), soc_name)
+    registry.register(REF103NameWithoutEntry(), soc_name)

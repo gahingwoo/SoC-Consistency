@@ -92,6 +92,7 @@ report begins with SE-002, which lists them.
 | GEN-402    | W   | General     | <a id="gen-402"></a>Property uses a label or macro that nothing defines       |
 | REF-101    | E   | References  | Entry with a cell too few or too many for its provider    |
 | REF-102    | W   | References  | Enabled device uses a disabled regulator, clock, PHY, ... |
+| REF-103    | W   | References  | `clock-names` and the like name an entry that is missing  |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
 | PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
 | AW-001     | E   | Allwinner   | <a id="aw-001"></a>AXP PMIC supply missing                                   |
@@ -585,6 +586,17 @@ optional.  One finding per provider lists all its users.
 Not reported, because a device works without them or can: `iommus`, `dmas`, `cooling-device`,
 `phy-handle`, a clock next to others that work, and clocks made by a PHY.  Nor devices that only
 disabled ones refer to, and `status = "fail-needs-probe"`.
+
+---
+
+#### <a id="ref-103"></a>REF-103 — Name without entry
+
+**Severity**: warning | **Applies to**: all SoCs
+
+`clock-names`, `reset-names`, `phy-names`, `dma-names`, `pwm-names`, `mbox-names`,
+`io-channel-names` or `nvmem-cell-names` has more names than `clocks` and so on have entries, for
+example after `/delete-property/ clocks`.  A driver finds an entry by the position of its name.
+`power-domain-names` is checked by PD-009.
 
 ---
 
