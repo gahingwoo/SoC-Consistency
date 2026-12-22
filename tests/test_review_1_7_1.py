@@ -95,3 +95,14 @@ def test_mmc_controller_without_pins(vendor, compat, props, reported):
     assert (("PIN-301", "/mmc@fe2c0000") in without) == reported
     pins = "pinctrl-0 = <&sd>; }; sd: sd-pins { "
     assert not codes(body % (compat, props, pins), f"{vendor},x", "unknown")
+
+
+# ── supplies ─────────────────────────────────────────────────────────────────
+
+def test_input_of_a_regulator_that_is_no_regulator():
+    """regulator-vcc3v3-pcie30 of rk3588-rock-5b.dts with vin-supply = <&gpio1>."""
+    body = """gpio1: gpio@fec20000 { gpio-controller; #gpio-cells = <2>; };
+              vcc5v0: regulator-vcc5v0 { compatible = "regulator-fixed"; };
+              regulator-vcc3v3 { compatible = "regulator-fixed"; vin-supply = <&%s>; };"""
+    assert codes(body % "gpio1") == [("PD-001", "/regulator-vcc3v3")]
+    assert not codes(body % "vcc5v0")

@@ -42,6 +42,7 @@ class PD001SupplyNotFound(BaseRule):
 
         # Regulators, PMICs and power domains are not in device_supplies.
         paths = {node.path for node in model.devices.values()}
+        regulators = {regulator.path for regulator in model.power_tree.nodes.values()}
         for node in model.nodes.values():
             if node.path in paths or model.is_overlay:
                 continue
@@ -52,14 +53,18 @@ class PD001SupplyNotFound(BaseRule):
                     if target is None:
                         violations.append(
                             self._missing(node.name, str(ref).lstrip("&"), node.path))
+                    elif target.path not in regulators:
+                        violations.append(self._not_a_regulator(
+                            node.name, model.ref_name(ref, target), target.path, node.path))
         return violations
 
-    def _not_a_regulator(self, device: str, supply: str, path: str) -> Violation:
+    def _not_a_regulator(self, device: str, supply: str, path: str,
+                         location: str = "") -> Violation:
         return self._create_violation(
             message=f"Device {device} takes its supply from {supply!r} ({path}), which is not a regulator.",
             impact=f"Device {device} cannot obtain this supply; its driver may fail to probe.",
             suggestion="Point the supply property at a regulator node.",
-            location=f"/{device}",
+            location=location or f"/{device}",
             affected_nodes=[device, supply],
         )
 
