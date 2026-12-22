@@ -296,6 +296,9 @@ class _Sharing:
             (row["line"], frozenset(pair)): row.get("suspect", False)
             for row in mainline_data(soc.name).get("shared_interrupts", [])
             for pair in row["nodes"]}
+        # Those pairs are all there are.  Rockchip has no data, as no line of an
+        # rk*.dtsi needs an entry (see IRQ-501).
+        self.dtsi_is_known = bool(mainline_data(soc.name)) or soc.is_built_on("rockchip")
 
     def reason(self, a: IRQClaim, b: IRQClaim, key: Tuple,
                claims: List[IRQClaim]) -> Optional[str]:
@@ -309,10 +312,9 @@ class _Sharing:
                 "a device and its IOMMU")
         if x.path.startswith(y.path + "/") or y.path.startswith(x.path + "/"):
             return "a PCI host and a device behind it"
-        if self._linked(x, y) or self._linked(y, x):
-            # dsi@1ca0000 has phys = <&dphy> (sun50i-a64.dtsi); display-backend@1e60000
-            # is joined to its frontend by the graph (sun7i-a20.dtsi)
-            return "one device names the other as its PHY, timer or video neighbour"
+        if not self.dtsi_is_known and (self._linked(x, y) or self._linked(y, x)):
+            # display-backend@1e60000 is joined to its frontend by the graph (sun7i-a20.dtsi)
+            return "one device names the other as its timer or video neighbour"
         if self._parts_of_one_device(x, y):
             return "parts of one device"
         if _off_soc(x) and _off_soc(y):
@@ -350,7 +352,7 @@ class _Sharing:
     def _linked(self, a: IRNode, b: IRNode) -> bool:
         # ptimer-handle: fman@1a00000 and ptp-timer@1afe000 (fsl-ls1043a.dtsi)
         return refers_to(self.soc, a, b, {
-            "phys": "#phy-cells", "remote-endpoint": None, "ptimer-handle": None})
+            "remote-endpoint": None, "ptimer-handle": None})
 
     @staticmethod
     def _parts_of_one_device(a: IRNode, b: IRNode) -> bool:
@@ -469,6 +471,7 @@ def shared_in_dtsi(soc: SoC) -> List[Dict[str, Any]]:
     clears it if a second .dtsi has the same.
     """
     sharing = _Sharing(soc)
+    sharing.dtsi_is_known = True
     rows = []
     for key, claims in _collect(soc, list(soc.nodes.values()), enabled_only=False).items():
         pairs = [(a, b) for i, a in enumerate(claims) for b in claims[i + 1:]

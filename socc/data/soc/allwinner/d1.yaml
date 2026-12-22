@@ -37,6 +37,14 @@ security_blocks:
     - "allwinner,sun20i-d1-sid"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/soc/interrupt-controller@10000000 108"
+    nodes:
+      - ["/soc/dsi@5450000", "/soc/phy@5451000"]
+
 # Over the 10 mainline boards arch/riscv/boot/dts/allwinner/sun20i-d1-*, sun20i-d1s-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

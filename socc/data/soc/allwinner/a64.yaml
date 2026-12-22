@@ -81,6 +81,14 @@ security_blocks:
     - "allwinner,sun50i-a64-crypto"
   disabled: []
 
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/soc/interrupt-controller@1c81000 0 89"
+    nodes:
+      - ["/soc/dsi@1ca0000", "/soc/d-phy@1ca1000"]
+
 # Over the 19 mainline boards arch/arm64/boot/dts/allwinner/sun50i-a64-*, sun50i-h64-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

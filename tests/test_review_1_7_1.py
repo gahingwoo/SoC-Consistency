@@ -242,3 +242,25 @@ def test_iommu_master_id_in_a_binary():
         for number, collides in ((0, True), (3, False)):
             found = codes(body % (ref, ref, number), "allwinner,sun50i-h6", "sun50i-h6")
             assert ("AW-301" in {code for code, _ in found}) == collides
+
+
+@pytest.mark.parametrize("compatible,name", [("qcom,sm8250", "sm8250"), ("rockchip,rk3588", "rk3588")])
+def test_device_with_the_interrupt_of_its_phy(compatible, name):
+    """Every USB controller names its PHY, but each of the two has a line of its own."""
+    body = GIC + """
+        usb@fc000000 { compatible = "x,usb"; reg = <0xfc000000 0x1000>; interrupts = <0 %d 4>; phys = <&phy>; };
+        phy: phy@fd5d0000 { compatible = "x,phy"; reg = <0xfd5d0000 0x1000>; interrupts = <0 393 4>;
+                            #phy-cells = <0>; };"""
+    assert [i.rule_id for i in check_irq(tree(body % 393, compatible, name)).issues] == ["IRQ-C01"]
+    assert not check_irq(tree(body % 220, compatible, name)).issues
+
+
+def test_dsi_and_d_phy_of_a64_share_their_line():
+    """sun50i-a64.dtsi, dsi@1ca0000 and d-phy@1ca1000; now from the generated list."""
+    body = """soc { #address-cells = <1>; #size-cells = <1>; ranges; interrupt-parent = <&gic>;
+        gic: interrupt-controller@1c81000 { compatible = "arm,gic-400"; reg = <0x1c81000 0x1000>;
+                                            interrupt-controller; #interrupt-cells = <3>; };
+        dsi@1ca0000 { compatible = "x,dsi"; reg = <0x1ca0000 0x1000>; interrupts = <0 89 4>; };
+        d-phy@1ca1000 { compatible = "x,phy"; reg = <0x1ca1000 0x1000>; interrupts = <0 89 4>; }; };"""
+    report = check_irq(tree(body, "allwinner,sun50i-a64", "sun50i-a64"))
+    assert not report.issues and len(report.shared) == 1
