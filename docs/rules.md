@@ -183,7 +183,7 @@ These rules are reported by the dedicated diagnostic subcommands.
 
 | Code    | Sev      | Description                                                     |
 |---------|----------|-----------------------------------------------------------------|
-| IRQ-C01 | critical | Two unrelated active nodes claim the same interrupt line        |
+| IRQ-C01 | critical | Two unrelated active nodes claim the same interrupt line; a warning for external chips on one edge-triggered pin |
 | IRQ-C02 | E        | Device bound to architecturally reserved PPI (SGI/FIQ/timer)   |
 | IRQ-C03 | E        | `interrupt-parent` points to a missing or disabled controller   |
 | IRQ-C04 | W / E    | Controller without `#interrupt-cells` / `interrupts` does not fit it |
@@ -1049,11 +1049,12 @@ fact if a second, independent `.dtsi` of the vendor has it too, or if the device
 private interrupts of different CPUs; and active-low level
 interrupts of external chips, whose open-drain outputs can be wired together.
 The checker cannot see whether the last ones really are: compare them with the
-schematic.  Chips on one edge-triggered pin are reported even if the board means it: Linux
+schematic.  Chips on one edge-triggered pin are a warning, as the board may mean it: Linux
 accepts that if all drivers allow sharing, but while one chip holds the line, another one
 makes no edge and its interrupt can be lost.  Some GPIO controllers, such as those of TI K3,
 have no level interrupts, so the wiring itself is the problem there.  On Rockchip boards, a chip whose own `pinctrl-0` selects another pin than
-the shared one is reported.  Sharing in a `.dtsi` that looks like a mistake there (one of several
+the shared one is critical.  In the tree of a vendor kernel, a line of a block that no mainline
+board has is listed as "not judged".  Sharing in a `.dtsi` that looks like a mistake there (one of several
 timers of `imx8mp.dtsi`, two pairs of serial engines of `hamoa.dtsi`) is still reported, and the message says that the board
 file is not the cause.
 

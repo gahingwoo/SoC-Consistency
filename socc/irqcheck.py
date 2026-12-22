@@ -10,7 +10,8 @@ controller, the way the DT specification does (inherited ``interrupt-parent``,
      Two or more enabled nodes claim the same line although nothing in the
      device tree says that they share it.  One of them gets ``-EBUSY`` or the
      interrupts of the other.  Lines that are shared by design are listed in
-     ``IRQReport.shared`` with the reason.
+     ``IRQReport.shared`` with the reason.  CRITICAL, but a WARNING for external
+     chips on one edge-triggered pin, which some boards do on purpose.
 
   2. **Reserved PPI (IRQ-C02)**
      A node that is not a per-CPU device of the architecture (timer, PMU, GIC)
@@ -662,13 +663,14 @@ def _routing_issues(soc: SoC, node: IRNode) -> Iterator[IRQIssue]:
                     nodes=nodes, irq_key=f"#interrupt-cells of {controller.name}")
 
 
-def _chips_on_one_pin(key: str, chips: List[IRQClaim]) -> Tuple[str, str]:
-    """What is wrong with external chips on one line, as far as the tree tells."""
+def _chips_on_one_pin(key: str, chips: List[IRQClaim]) -> Tuple[str, str, str]:
+    """Severity and what is wrong with external chips on one line, as far as the tree tells."""
     claimed = f"Interrupt {key} is claimed by {len(chips)} external chips"
     triggers = {chip.flags for chip in chips}
     if len(triggers - {0}) > 1:
         # irq_create_fwspec_mapping() in kernel/irq/irqdomain.c: "type mismatch, failed to map"
-        return (f"{claimed} with different trigger types. Linux sets up a line for one type, "
+        return ("CRITICAL",
+                f"{claimed} with different trigger types. Linux sets up a line for one type, "
                 f"so all but the first chip get no interrupt.",
                 "Correct the pin of one chip. If the outputs are wired together, give all of "
                 "them the same active-low trigger, IRQ_TYPE_LEVEL_LOW.")
@@ -678,13 +680,16 @@ def _chips_on_one_pin(key: str, chips: List[IRQClaim]) -> Tuple[str, str]:
         # imx8mp-hummingboard-iiot.dts has "IRQ shared between accelerometer, light-sensor
         # and Tamper input".  Not every GPIO controller has level interrupts:
         # gpio_irq_type() in drivers/gpio/gpio-davinci.c (TI K3) refuses them.
-        return (f"{claimed} as an edge-triggered interrupt. While one chip holds the line, "
+        # So this is a warning: the tree does not tell a mistake from a choice.
+        return ("WARNING",
+                f"{claimed} as an edge-triggered interrupt. While one chip holds the line, "
                 f"another one makes no edge and its interrupt can be lost. The request fails if "
                 f"a driver does not allow sharing.",
                 "Correct the pin of one chip. If the active-low outputs are wired together on "
                 "purpose, use IRQ_TYPE_LEVEL_LOW in all of them. A GPIO controller without level "
                 "interrupts cannot share the pin reliably.")
-    return (f"{claimed}, but only active-low level interrupts with the same flags can share a pin.",
+    return ("CRITICAL",
+            f"{claimed}, but only active-low level interrupts with the same flags can share a pin.",
             "Correct the pin of one chip, or use IRQ_TYPE_LEVEL_LOW in all of them "
             "if the outputs are wired together.")
 
@@ -741,11 +746,13 @@ def check_irq(soc: SoC) -> IRQReport:
             f"and the device tree does not relate them."
         )
         suggestion = "Correct the interrupt of the device that uses the wrong line."
+        severity = "CRITICAL"
         if all(_off_soc(c.node) for c in strangers):
-            description, suggestion = _chips_on_one_pin(key, strangers)
+            severity, description, suggestion = _chips_on_one_pin(key, strangers)
             wrong = next((w for i, a in enumerate(strangers) for b in strangers[i + 1:]
                           for w in [sharing.wrong_pin(a, b, line)] if w is not None), None)
             if wrong is not None:
+                severity = "CRITICAL"
                 description = (
                     f"Interrupt {key} is claimed by {len(strangers)} external chips, but the "
                     f"pinctrl-0 of {wrong.node_name} selects another pin."
@@ -762,7 +769,7 @@ def check_irq(soc: SoC) -> IRQReport:
                 "compare it with the interrupt table of the SoC manual."
             )
         report.issues.append(IRQIssue(
-            severity="CRITICAL", rule_id="IRQ-C01",
+            severity=severity, rule_id="IRQ-C01",
             description=description, suggestion=suggestion,
             nodes=[(c.node_name, c.node_path) for c in strangers], irq_key=key))
 

@@ -77,3 +77,14 @@ def test_shared_line_of_a_block_that_mainline_does_not_have(tmp_path):
 ])
 def test_shared_line_that_is_judged(tmp_path, body):
     assert [i.rule_id for i in check_irq(load(tmp_path, body)).issues] == ["IRQ-C01"]
+
+
+@pytest.mark.parametrize("flags, severity", [((2, 2), "WARNING"), ((4, 4), "CRITICAL"), ((8, 4), "CRITICAL")])
+def test_only_chips_on_an_edge_triggered_pin_are_a_warning(tmp_path, flags, severity):
+    chips = "".join(f'c@{i} {{ compatible = "x,c{i}"; reg = <{i}>; interrupt-parent = <&gpio>; '
+                    f'interrupts = <7 {flag}>; }};' for i, flag in enumerate(flags, 1))
+    result = check_irq(load(tmp_path, """gpio: gpio@1000 { reg = <0x1000 0x100>; gpio-controller;
+        #gpio-cells = <2>; interrupt-controller; #interrupt-cells = <2>; };
+        i2c@2000 { reg = <0x2000 0x100>; #address-cells = <1>; #size-cells = <0>; %s };""" % chips))
+    assert [(i.rule_id, i.severity) for i in result.issues] == [("IRQ-C01", severity)]
+    assert result.pass_result == (severity == "WARNING")
