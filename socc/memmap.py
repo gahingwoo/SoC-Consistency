@@ -81,7 +81,8 @@ class MemMapReport:
 
     @property
     def pass_result(self) -> bool:
-        return self.fatal_count == 0 and self.error_count == 0
+        # A window that was not decoded was not compared either
+        return self.fatal_count == 0 and self.error_count == 0 and not self.undecoded
 
 
 # ── Address translation ───────────────────────────────────────────────────────
@@ -574,7 +575,7 @@ def render_memmap_report(report: MemMapReport, use_color: bool = True) -> str:
         )
     lines.append("")
 
-    if not report.issues:
+    if not report.issues and not report.undecoded:
         lines.append(f"{C['GREEN']}[✓] No memory map conflicts detected.{C['RESET']}")
     else:
         for issue in report.issues:

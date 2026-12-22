@@ -346,3 +346,11 @@ def test_reg_that_dtc_prints_as_text(tmp_path):
                     " timer@40224000 { reg = <0x40224000 0x3000>; }; };")
     model = parse_dts_file(str(compile_dts(path)), preprocess=True)
     assert cpu_regions(model.nodes["/timer@40224000"]) == [(0x40224000, 0x3000)]
+
+
+def test_reg_that_does_not_fit_the_cells_is_no_pass(tmp_path):
+    dts = tmp_path / "board.dts"
+    dts.write_text("""/dts-v1/; / { #address-cells = <2>; #size-cells = <2>;
+        uart@1000 { compatible = "a,b"; reg = <0 0x1000 0x100>; }; };""")
+    report = check_memory(parse_dts_file(str(dts), "rk3576"))
+    assert report.undecoded == ["/uart@1000"] and not report.pass_result
