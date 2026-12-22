@@ -5,21 +5,24 @@ bindings described in a Device Tree are physically safe and correctly linked.
 
 Rules
 ─────
-THM-001  Critical trip temperature exceeds Tj_MAX for the SoC
-THM-002  Thermal zone has no critical trip point (unsafe – no last resort shutdown)
+THM-001  Trip of an on-die sensor above what mainline uses, or at Tj_MAX
+THM-002  On-die thermal zone has no critical trip point (no last resort shutdown)
 THM-003  Passive cooling zone has polling-delay-passive = 0 (throttling never fires)
 """
 
 from __future__ import annotations
 
-from typing import Dict, List
+import re
+from typing import Dict, Iterator, List, Tuple
 
-from socc.model import SoC, Violation
+from socc.model import SoC, ThermalTrip, ThermalZone, Violation
+from socc.rules._mainline import mainline_data
 from socc.rules.base import BaseRule, CheckContext
 
 
 # ── Known Tj_MAX database (millicelsius) ──────────────────────────────────────
-# Conservative datasheet values.  Rule uses _default for unrecognised SoCs.
+# Unverified; used only for SoCs without `max_trip` in their data file.
+# Rule uses _default for unrecognised SoCs.
 _TJ_MAX_MC: Dict[str, int] = {
     # Rockchip
     "rk3588":       125_000,
@@ -72,22 +75,63 @@ def _tj_max(soc_name: str) -> int:
     return _TJ_MAX_MC["_default"]
 
 
+def _sensor_is_on_die(model: SoC, zone_name: str) -> bool:
+    """False if the zone reads a sensor of another chip or a board thermistor.
+
+    Basis: sm8250.dtsi, cpu0-thermal reads <&tsens0 1>, a register block of the
+    SoC.  pm8150.dtsi, pm8150-thermal reads a temp-alarm@2400 below spmi@c440000,
+    and sc7180-trogdor-coachz.dtsi, skin-temp-thermal an ADC input of the PMIC.
+    sm7225-fairphone-fp4.dts uses "generic-adc-thermal" nodes, which have
+    io-channels.  The junction limit of the SoC says nothing about those.
+    An unresolved sensor counts as on-die, so that the zone is still checked.
+    """
+    zone = model.nodes.get(f"/thermal-zones/{zone_name}")
+    if zone is None:
+        return True
+    for _, sensor, _ in model.phandle_args(
+        zone.properties.get("thermal-sensors", []), "#thermal-sensor-cells"
+    ):
+        if sensor is None:
+            continue
+        if "io-channels" in sensor.properties:
+            return False
+        while sensor is not None:
+            if re.match(r"(i2c|spi|spmi)(@|-?\d|$)", sensor.name):
+                return False
+            sensor = sensor.parent
+    return True
+
+
+def on_die_trips(model: SoC) -> Iterator[Tuple[ThermalZone, ThermalTrip]]:
+    """Trips of all zones that read an on-die sensor.
+
+    Shared with scripts/gen_soc_data.py so that the limit and the check always
+    look at the same trips.
+    """
+    for zone_name, zone in model.thermal_zones.items():
+        if _sensor_is_on_die(model, zone_name):
+            for trip in zone.trips:
+                yield zone, trip
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 
 
 class THM001CriticalTripOverTjMax(BaseRule):
-    """THM-001: Critical trip temperature exceeds Tj_MAX.
+    """THM-001: On-die trip temperature too high.
 
-    If any trip point's temperature ≥ Tj_MAX the SoC will burn before the OS
-    can react — the thermal trip is unreachable in a safe operating window.
+    The limit is the highest trip that any mainline board of the SoC uses for an
+    on-die sensor (`max_trip` in the data file), e.g. 110 °C critical in
+    sun50i-h616.dtsi and 115 °C in sun50i-h6.dtsi.  SoCs without that value are
+    compared with the Tj_MAX table above.
     """
 
     code = "THM-001"
     name = "Critical Trip Temp Exceeds Tj_MAX"
     description = (
-        "A thermal trip point temperature is at or above the SoC's absolute "
-        "maximum junction temperature (Tj_MAX).  The SoC will burn before "
-        "this trip can fire."
+        "A trip point of an on-die sensor is above every trip that mainline "
+        "boards of the SoC use, or at the SoC's maximum junction temperature "
+        "(Tj_MAX) where mainline gives no value."
     )
     severity = "error"
 
@@ -96,37 +140,58 @@ class THM001CriticalTripOverTjMax(BaseRule):
         if not model.thermal_zones:
             return violations
 
-        tj_max = _tj_max(context.soc_name)
-
-        for zone_name, zone in model.thermal_zones.items():
-            for trip in zone.trips:
-                if trip.temperature >= tj_max:
+        used = mainline_data(context.soc_name).get("max_trip")
+        if used:
+            limit = used["millicelsius"]
+            for zone, trip in on_die_trips(model):
+                if trip.temperature > limit:
                     violations.append(self._create_violation(
                         message=(
-                            f"Thermal zone '{zone_name}': trip '{trip.name}' "
-                            f"temperature {trip.temperature // 1000}°C ≥ "
-                            f"Tj_MAX {tj_max // 1000}°C for {context.soc_name}."
+                            f"Thermal zone '{zone.name}': trip '{trip.name}' temperature "
+                            f"{trip.temperature / 1000:g}°C is above {limit / 1000:g}°C, the "
+                            f"highest on-die trip on {used['boards']} mainline "
+                            f"{context.soc_name} board(s)."
                         ),
-                        impact=(
-                            "The SoC will reach permanent damage temperature before "
-                            "this trip point fires.  Thermal protection is ineffective."
-                        ),
-                        suggestion=(
-                            f"Set temperature ≤ {(tj_max - 5_000) // 1000}°C "
-                            f"({tj_max - 5_000} in DTS millicelsius units)."
-                        ),
-                        location=f"/thermal-zones/{zone_name}/trips/{trip.name}",
-                        affected_nodes=[zone_name],
+                        impact="The trip may fire too late to protect the SoC.",
+                        suggestion="Check the junction limit in the datasheet and lower the trip.",
+                        location=f"/thermal-zones/{zone.name}/trips/{trip.name}",
+                        affected_nodes=[zone.name],
                     ))
+            return violations
+
+        tj_max = _tj_max(context.soc_name)
+
+        for zone, trip in on_die_trips(model):
+            zone_name = zone.name
+            if trip.temperature >= tj_max:
+                violations.append(self._create_violation(
+                    message=(
+                        f"Thermal zone '{zone_name}': trip '{trip.name}' "
+                        f"temperature {trip.temperature // 1000}°C ≥ "
+                        f"Tj_MAX {tj_max // 1000}°C for {context.soc_name}."
+                    ),
+                    impact=(
+                        "The SoC will reach permanent damage temperature before "
+                        "this trip point fires.  Thermal protection is ineffective."
+                    ),
+                    suggestion=(
+                        f"Set temperature ≤ {(tj_max - 5_000) // 1000}°C "
+                        f"({tj_max - 5_000} in DTS millicelsius units)."
+                    ),
+                    location=f"/thermal-zones/{zone_name}/trips/{trip.name}",
+                    affected_nodes=[zone_name],
+                ))
         return violations
 
 
 class THM002MissingCriticalTrip(BaseRule):
     """THM-002: Thermal zone lacks a critical trip point.
 
-    A thermal zone without a *critical* trip has no last-resort hardware
-    shutdown.  Under runaway conditions the OS may freeze before issuing an
-    orderly shutdown, causing permanent silicon damage.
+    An on-die zone without a *critical* trip never triggers the shutdown of
+    Linux.  Not reported: zones that read another chip or a board thermistor
+    (sc7180-trogdor-coachz.dtsi, skin-temp-thermal), and zones whose trips are
+    all "hot", which only notify (sdm845.dtsi, aoss0-thermal and others next to
+    cpu0-thermal, which has the critical trip).
     """
 
     code = "THM-002"
@@ -144,7 +209,8 @@ class THM002MissingCriticalTrip(BaseRule):
             if not zone.trips:
                 continue  # empty zone — THM-003 may catch it
             has_critical = any(t.trip_type == "critical" for t in zone.trips)
-            if not has_critical:
+            only_notifies = all(t.trip_type == "hot" for t in zone.trips)
+            if not has_critical and not only_notifies and _sensor_is_on_die(model, zone_name):
                 max_temp = zone.max_trip_temp
                 violations.append(self._create_violation(
                     message=(
