@@ -5,6 +5,75 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.1] — 2026-12-22
+
+`analyze`, `sim`, `audit`, `generate`, `viz`, `fix` and `diff` are now tested on real
+mainline boards too, as `check` was in 1.7.0. Most of them were wrong there.
+
+### Upgrade notes
+
+- The parser rejects what `dtc` rejects (`<-1>`, a missing comma, a duplicate node, a
+  truncated file). Such files could pass before; now the command exits 1.
+- `check` can report errors on boards that passed: PIN-301 also covers the SD/MMC
+  controllers of Rockchip, Allwinner and Amlogic; PD-001 a regulator fed by something that
+  is no regulator; PD-003, AW-003 and ML-003 a regulator that feeds itself; ML-103 and
+  ML-203 work on real boards.
+- `fix` and `autofix` no longer change voltages, supplies or clock rates.
+- `analyze gc` exits 0 unless `--threshold` is given. `sim failure` exits 1 for an unknown
+  node. `audit cross-check` also compares status, address and size, and
+  `generate compliance` exits 1 if anything is shared or unknown.
+- `generate headers` names macros after the DTS labels (`UART2_BASE`).
+- An unknown `default_soc` in `.socc.yaml` is an error; other mistakes there give a warning.
+- SARIF results name the source file; the node is the logical location.
+- `sim scenario` prints OK / ERRORS instead of SAFE / UNSAFE.
+- Python API: the voltage of a regulator is `None` if the device tree does not state it
+  (was 3.3 V).
+
+### Fixed
+
+- **`analyze memory` and `analyze irq` failed on every mainline RK3588 / RK3576 board.**
+  Addresses are now translated through `ranges`, and interrupt lines shared by design are
+  listed with the reason. A `reg` that cannot be decoded is no longer a pass.
+- `analyze gc`, `bounds` and `deps` gave false findings on mainline boards.
+- `check` gives far fewer false warnings on Allwinner, Amlogic, i.MX and Qualcomm boards:
+  81 on 540 mainline boards, where 1.7.0 gave 2,959 on 294 of them.
+- The SoC is taken from the root `compatible`, not from the file name, and SoCs with
+  similar names are told apart (H5/H3, i.MX952/i.MX95, TI AM64/Allwinner A64).
+- COMP-101 suggested compatible strings that mainline does not have.
+- `--preprocess` no longer turns `linux,code` into `1,code` on Linux hosts.
+- `.dtb` files: values that `dtc` prints as text are read correctly, and regulators that
+  share a node name are kept.
+- Overlays are really applied in `audit overlay` and `sim trace`.
+- The `audit`, `generate`, `sim` and `viz` commands report what the device tree says;
+  invented timings, currents and default voltages are gone.
+- The pre-push hook checks the pushed commits; it checked nothing before.
+- Unreadable input or an output path that cannot be written is an error message, not a
+  traceback. Control characters in a device tree no longer reach the terminal.
+
+### Added
+
+- 24 SoCs with data generated from mainline: Allwinner D1, H5; Amlogic A1, A4, A5, AXG, C3,
+  GXM, S4, T7; i.MX 8M Mini, Nano, Quad, 8ULP, 93, 95; Qualcomm MSM8996, MSM8998, QCS9100,
+  SC7280, SC8280XP, SM8150, SM8350, SM8450. `check` says so when a SoC is not covered.
+- `socc board`: what mainline Linux describes on a board, and how your tree differs. Only
+  `--update` uses the network.
+- `socc.api.check_source()` checks a device tree held in memory.
+- `--preprocess` and `--include` for `analyze`, `fix`, `diff`, `smart-diff` and `explain`.
+- `analyze memory`: MM-007, an address outside the `ranges` of its bus.
+
+### Changed
+
+- The parser gives the same result as `dtc` on all mainline boards, evaluates `&&`, `||`,
+  comparisons and `?:`, supports `/include/`, `/incbin/` and `/omit-if-no-ref/`, and is
+  about 2.5 times as fast.
+- `dtc` and a C preprocessor are no longer needed, except that `socc diff` of a `.dts` with
+  a `.dtb` needs `dtc`. `check` reads a `.dtb` without `--preprocess`.
+- PD-011 and similar rules compare with the mainline boards known at release time. A new
+  board with a wider supply range can be reported although it is right; check the schematic.
+- `dataclasses-json` is no longer a dependency.
+
+---
+
 ## [1.7.0] — 2026-12-22
 
 `socc check` is now tested against real boards: every mainline board of the SoCs
