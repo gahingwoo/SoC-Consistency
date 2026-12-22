@@ -168,7 +168,7 @@ FAULTS = [
     ("IMX-201", IMX8MP, '&{/soc@0/bus@30800000/i2c@30a20000/pmic@25} { status = "disabled"; };'),
     ("IMX-202", IMX8MP, "&{/soc@0/bus@30800000/i2c@30a20000/pmic@25/regulators} { /delete-node/ BUCK1; };"),
     ("IMX-301", IMX8MP, GONE % "iomuxc"),
-    ("IMX-302", IMX8MP, "&usdhc2 { cd-gpios = <&gpio2 40 1>; };"),
+    ("IMX-302", IMX8MP, "", limits("gpio_allocation: {led: {bank: gpio3, pin: 40}}")),
     ("PD-003", IMX8MP, LOOP),
     # ── Qualcomm ──
     ("QC-001", SM8250, GONE % "rpmhpd"),

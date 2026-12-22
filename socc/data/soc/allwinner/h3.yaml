@@ -67,8 +67,8 @@ gpio_banks:
   - {bank: G, base: 0x01c20800, pins: 14}
   - {bank: L, base: 0x01f02c00, pins: 12}
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "allwinner,sun8i-h3-crypto"

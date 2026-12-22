@@ -35,7 +35,8 @@ def _is_io_supply(reg) -> bool:
 
 
 def _is_core_supply(reg) -> bool:
-    return reg.voltage_mid is not None and reg.voltage_mid <= _CORE_VOLTAGE_MAX
+    # 0 V is no rail: "GND" in tegra186-p2771-0000.dts
+    return reg.voltage_mid is not None and 0 < reg.voltage_mid <= _CORE_VOLTAGE_MAX
 
 
 def _input_is_expected(model: SoC, reg) -> bool:

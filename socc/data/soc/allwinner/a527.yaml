@@ -51,8 +51,8 @@ gpio_banks:
   - {bank: L, base: 0x07022000, pins: 14}
   - {bank: M, base: 0x07022000, pins: 6}
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "allwinner,sun50i-a64-sid"

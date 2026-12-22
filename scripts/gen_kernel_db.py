@@ -79,7 +79,7 @@ def main() -> int:
     tree = ensure_tree()
     boards = set((tree / DTS_DIR).glob("*.dts"))
     boards.discard(tree / DTS_DIR / "rk3399pro-rock-pi-n10.dts")  # needs a file from arch/arm
-    for soc in gen_soc_data.SOCS:
+    for soc in gen_soc_data.ALL_SOCS:
         boards.update(gen_soc_data.board_files(tree, soc))
     with ProcessPoolExecutor(4) as pool:
         used = set().union(*pool.map(board_compatibles, sorted(map(str, boards)), chunksize=4))

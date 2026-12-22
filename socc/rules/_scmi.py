@@ -20,7 +20,9 @@ def is_scmi_protocol(node: IRNode, number: int) -> bool:
     reg = node.properties.get("reg")
     return (
         reg in (number, [number]) and node.parent is not None
-        and any(c == "arm,scmi" or c.startswith("arm,scmi-") for c in iter_compatibles(node.parent))
+        # nord-gearvm.dtsi: "qcom,scmi-smc"
+        and any(c == "arm,scmi" or c.startswith(("arm,scmi-", "qcom,scmi-"))
+                for c in iter_compatibles(node.parent))
     )
 
 

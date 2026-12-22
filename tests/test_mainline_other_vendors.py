@@ -129,7 +129,8 @@ def results(pool):
 def test_board_list():
     assert EXPECTED["commit"] == mainline_tree.MAINLINE_COMMIT, "run scripts/gen_expected.py"
     boards = {soc: [board for s, board in BOARDS if s == soc] for soc in gen_soc_data.SOCS}
-    assert {**boards, "rockchip": EXPECTED["boards"]["rockchip"]} == EXPECTED["boards"]
+    assert set(EXPECTED["boards"]) == {"rockchip", *gen_soc_data.ALL_SOCS}
+    assert {soc: EXPECTED["boards"][soc] for soc in boards} == boards
     assert set(boards) == set(DETECTED_AS)
 
 
@@ -205,7 +206,6 @@ INJECTED = [
      ["isp@32e10000", "2 power-domains but 1 power-domain-names"]),
     (IMX, TRIP % ("cpu-thermal", "trip1", "temperature = <106000>;"), ["THM-001"], ["106°C", "above 105°C"]),
     (SC7180, OTHER % "rpmhpd", ["QC-001", "QC-003", "QC-003"], ["No RPMh/RPMPD"]),
-    (SC7180, "&rpmhpd { /delete-property/ #power-domain-cells; };", ["QC-003", "QC-003"], ["'cx'"]),
     (SC7180, OTHER % "gcc", ["QC-101"], ["No Qualcomm GCC"]),
     (SC7180, OTHER % "tlmm", ["QC-201"], ["No Qualcomm TLMM"]),
     (SC7180, "&uart8 { /delete-property/ pinctrl-0; };", ["PIN-301"], ["serial@a88000"]),
@@ -322,6 +322,14 @@ def test_valid_change_is_not_reported(board, dts, new_errors):
     assert new_errors[board, dts] == [[], []]
 
 
+def test_power_domain_provider_without_cells(sources, tmp_path):
+    """Every consumer loses its domain as well (PD-010)."""
+    text = sources[SC7180] + "\n&rpmhpd { /delete-property/ #power-domain-cells; };\n"
+    for _, errors in check_source_and_dtb(tmp_path, SC7180, text):
+        codes = [e["code"] for e in errors]
+        assert codes.count("QC-003") == 2 and set(codes) == {"QC-003", "PD-010"}
+
+
 def test_undefined_supply_is_reported(sources, tmp_path):
     """dtc rejects an undefined label, so only the source can be checked."""
     dts = tmp_path / A64
@@ -347,12 +355,18 @@ def test_missing_core_rail_is_reported(sources, tmp_path):
     ("sun55i-h728-x96qpro+.dts", "sun55i-a523"),
     ("qcm6490-idp.dts", "qcs6490"),
     ("amlogic-a5-a113x2-av400.dts", "amlogic-a5"),
-    ("amlogic-s7d-s905x5m-bm202.dts", "unknown"),
+    ("amlogic-s7d-s905x5m-bm202.dts", "amlogic-s7d"),
     ("s905x-board.dts", "meson-gxl"),
     ("sun50i-h5-libretech-all-h3-cc.dts", "sun50i-h5"),
     ("sun8i-h2-plus-libretech-all-h3-cc.dts", "sun8i-h2-plus"),
-    ("imx952-evk.dts", "unknown"),
-    ("mt7986a-bananapi-bpi-r3.dts", "unknown"),
+    ("imx952-evk.dts", "imx952"),
+    ("mt7986a-bananapi-bpi-r3.dts", "mt7986a"),
+    ("k3-am625-sk.dts", "am625"),
+    ("fsl-ls1028a-rdb.dts", "ls1028a"),
+    ("imx8dxp-tqma8xdp-mba8xx.dts", "imx8qxp"),
+    ("tegra234-p3737-0000+p3701-0000.dts", "tegra234"),
+    ("bcm2712-d-rpi-5-b.dts", "bcm2712"),
+    ("r8a779g0-white-hawk.dts", "unknown"),
     ("board1-rev2.dts", "unknown"),
     ("lemans-evk-camera.dtso", "qcs9100"),
     ("sa8155p-adp.dts", "sm8150"),
@@ -408,7 +422,7 @@ def test_pin_controller_address(soc, controller, base):
 
 
 def test_files_without_mainline_source_say_so():
-    covered = {*gen_soc_data.SOCS, *gen_soc_data.UNVERIFIED}
+    covered = {*gen_soc_data.ALL_SOCS, *gen_soc_data.UNVERIFIED}
     data = ROOT / "socc" / "data" / "soc"
     files = {p.relative_to(data).with_suffix("").as_posix() for p in data.glob("*/*.yaml")}
     assert {f for f in files - covered

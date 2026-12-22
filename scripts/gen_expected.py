@@ -42,8 +42,8 @@ OUTPUT = ROOT / "tests" / "mainline_expected.json"
 
 def boards(tree: Path) -> Dict[str, List[Tuple[str, str]]]:
     """{data file or "rockchip": [(directory, board)]}"""
-    found = {soc: [(gen_soc_data.SOCS[soc].directory, board.name)
-                   for board in gen_soc_data.board_files(tree, soc)] for soc in gen_soc_data.SOCS}
+    found = {soc: [(gen_soc_data.ALL_SOCS[soc].directory, board.name)
+                   for board in gen_soc_data.board_files(tree, soc)] for soc in gen_soc_data.ALL_SOCS}
     found["rockchip"] = [(DTS_DIR, board.name) for board in sorted((tree / DTS_DIR).glob("*.dts"))
                          if not gen_rockchip_data.lacks_arm_file(tree, board)]
     return found

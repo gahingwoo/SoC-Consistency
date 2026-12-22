@@ -174,7 +174,7 @@ def summary(name: str, commit: str, previous: str, old: Dict[str, Any], new: Dic
     lines += _section("Removed boards", sorted(boards[0] - boards[1]))
     lines += _section("Changed limits and addresses", data_changes(old["data"], new["data"]))
     lines += ["Values are what the mainline boards use, not datasheet limits. SoCs without a data file "
-              "are not covered; see `SOCS` in `scripts/gen_soc_data.py`.", ""]
+              "are not covered; see `SOCS` and `CHECK_SOCS` in `scripts/gen_soc_data.py`.", ""]
     text = "\n".join(lines)
     if len(text) > MAX_TEXT:
         text = text[:MAX_TEXT].rsplit("\n", 1)[0] + "\n```\n\nCut short; the rest is in the diff.\n"

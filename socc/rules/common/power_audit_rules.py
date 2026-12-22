@@ -256,10 +256,13 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
             # Supplies are recorded under the regulator's label
             if regulator is not None and regulator.name != node_name:
                 consumers = consumers + consumers_map.get(regulator.name, [])
+            labels: List[str] = []
             if regulator is not None:
                 # ... and other regulators may be fed from it (vin-supply)
-                consumers = consumers + model.power_tree.edges.get(regulator.name, [])
-                consumers = consumers + _tree_consumers(model, ir_node.path)
+                labels = model.power_tree.edges.get(regulator.name, [])
+                in_tree = _tree_consumers(model, ir_node.path)
+                consumers = consumers + labels + in_tree
+                labels = [label for label in labels if label not in in_tree]
             consumers = list(dict.fromkeys(consumers))
 
             if not consumers:
@@ -305,6 +308,11 @@ class PWR101AlwaysOnPeripheralRail(BaseRule):
                     _feeds_soc_pads(model, ir_node.path)
                     or (_is_pmic_output(ir_node)
                         and not _is_peripheral(str(props.get("regulator-name", "")).lower()))):
+                continue
+
+            if model.nodes and set(peripheral_consumers) <= set(labels):
+                # k3-am642-sk.dts: only the label of regulator-4, wlan_en, names a
+                # peripheral, and a compiled tree has no labels
                 continue
 
             if peripheral_consumers:

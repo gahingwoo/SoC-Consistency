@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Tuple
 
 import yaml
 
@@ -20,12 +20,18 @@ _DATA_FILE = {
     "sun50i-h618": "allwinner/h616",
     "sun55i-a523": "allwinner/a527",
     "sun55i-a527": "allwinner/a527",
+    "sun50i-a100": "allwinner/a100",
+    "sun50i-a133": "allwinner/a100",
     "amlogic-a1": "amlogic/a1",
     "amlogic-a4": "amlogic/a4",
     "amlogic-a5": "amlogic/a5",
     "amlogic-c3": "amlogic/c3",
     "amlogic-s4": "amlogic/s4",
     "amlogic-t7": "amlogic/t7",
+    "amlogic-a9": "amlogic/a9",
+    "amlogic-s6": "amlogic/s6",
+    "amlogic-s7": "amlogic/s7",
+    "amlogic-s7d": "amlogic/s7d",
     "meson-axg": "amlogic/axg",
     "meson-g12a": "amlogic/g12a",
     "meson-g12b": "amlogic/g12b",
@@ -40,6 +46,24 @@ _DATA_FILE = {
     "imx8ulp": "nxp/imx8ulp",
     "imx93": "nxp/imx93",
     "imx95": "nxp/imx95",
+    "imx8dxl": "nxp/imx8dxl",
+    "imx8qm": "nxp/imx8qm",
+    "imx8qxp": "nxp/imx8qxp",
+    "imx91": "nxp/imx91",
+    "imx94": "nxp/imx94",
+    "imx952": "nxp/imx952",
+    "ls1012a": "nxp/ls1012a",
+    "ls1028a": "nxp/ls1028a",
+    "ls1043a": "nxp/ls1043a",
+    "ls1046a": "nxp/ls1046a",
+    "ls1088a": "nxp/ls1088a",
+    "ls2080a": "nxp/ls2080a",
+    "ls2088a": "nxp/ls2088a",
+    "lx2160a": "nxp/lx2160a",
+    "s32g2": "nxp/s32g2",
+    "s32g3": "nxp/s32g3",
+    "s32n79": "nxp/s32n79",
+    "s32v234": "nxp/s32v234",
     "msm8996": "qualcomm/msm8996",
     "msm8998": "qualcomm/msm8998",
     "qcs6490": "qualcomm/qcs6490",
@@ -52,7 +76,123 @@ _DATA_FILE = {
     "sm8250": "qualcomm/sm8250",
     "sm8350": "qualcomm/sm8350",
     "sm8450": "qualcomm/sm8450",
+    "eliza": "qualcomm/eliza",
+    "glymur": "qualcomm/glymur",
+    "ipq5018": "qualcomm/ipq5018",
+    "ipq5210": "qualcomm/ipq5210",
+    "ipq5332": "qualcomm/ipq5332",
+    "ipq5424": "qualcomm/ipq5424",
+    "ipq6018": "qualcomm/ipq6018",
+    "ipq8074": "qualcomm/ipq8074",
+    "ipq9574": "qualcomm/ipq9574",
+    "ipq9650": "qualcomm/ipq9650",
+    "msm8916": "qualcomm/msm8916",
+    "msm8939": "qualcomm/msm8939",
+    "nord": "qualcomm/nord",
+    "qcm2290": "qualcomm/qcm2290",
+    "qcs404": "qualcomm/qcs404",
+    "qcs8300": "qualcomm/qcs8300",
+    "qdu1000": "qualcomm/qdu1000",
+    "sar2130p": "qualcomm/sar2130p",
+    "sdm660": "qualcomm/sdm660",
+    "sdx75": "qualcomm/sdx75",
+    "shikra": "qualcomm/shikra",
+    "sm4450": "qualcomm/sm4450",
+    "sm6115": "qualcomm/sm6115",
+    "sm6150": "qualcomm/sm6150",
+    "sm8550": "qualcomm/sm8550",
+    "sm8650": "qualcomm/sm8650",
+    "x1e80100": "qualcomm/x1e80100",
+    "x1p42100": "qualcomm/x1p42100",
+    # Vendors without rules of their own
+    "bcm2711": "broadcom/bcm2711",
+    "bcm2712": "broadcom/bcm2712",
+    "bcm2837": "broadcom/bcm2837",
+    "sky1": "cix/sky1",
+    "mt2712": "mediatek/mt2712",
+    "mt6755": "mediatek/mt6755",
+    "mt6779": "mediatek/mt6779",
+    "mt6795": "mediatek/mt6795",
+    "mt6797": "mediatek/mt6797",
+    "mt7622": "mediatek/mt7622",
+    "mt7981b": "mediatek/mt7981b",
+    "mt7986a": "mediatek/mt7986a",
+    "mt7988a": "mediatek/mt7988a",
+    "mt8167": "mediatek/mt8167",
+    "mt8173": "mediatek/mt8173",
+    "mt8183": "mediatek/mt8183",
+    "mt8186": "mediatek/mt8186",
+    "mt8188": "mediatek/mt8188",
+    "mt8192": "mediatek/mt8192",
+    "mt8195": "mediatek/mt8195",
+    "mt8365": "mediatek/mt8365",
+    "mt8516": "mediatek/mt8516",
+    "tegra132": "nvidia/tegra132",
+    "tegra186": "nvidia/tegra186",
+    "tegra194": "nvidia/tegra194",
+    "tegra210": "nvidia/tegra210",
+    "tegra234": "nvidia/tegra234",
+    "tegra264": "nvidia/tegra264",
+    "am625": "ti/am625",
+    "am62a7": "ti/am62a7",
+    "am62d2": "ti/am62d2",
+    "am62l3": "ti/am62l3",
+    "am62p5": "ti/am62p5",
+    "am642": "ti/am642",
+    "am654": "ti/am654",
+    "j7200": "ti/j7200",
+    "j721e": "ti/j721e",
+    "j721s2": "ti/j721s2",
+    "j722s": "ti/j722s",
+    "j742s2": "ti/j742s2",
+    "j784s4": "ti/j784s4",
 }
+
+# Vendor directory in data/soc -> vendor prefixes of the root compatible
+_VENDORS = {
+    "allwinner": ("allwinner",), "amlogic": ("amlogic",), "broadcom": ("brcm",), "cix": ("cix",),
+    "mediatek": ("mediatek",), "nvidia": ("nvidia",), "nxp": ("fsl", "nxp"), "qualcomm": ("qcom",),
+    "ti": ("ti",),
+}
+
+# Root compatibles whose SoC part is not the name used here, because the SoCs share a dtsi
+_ALIASES = {
+    "sun50i-h618": "sun50i-h616",
+    "imx8dx": "imx8qxp",       # imx8dx.dtsi and imx8dxp.dtsi extend imx8qxp.dtsi
+    "imx8dxp": "imx8qxp",
+    "imx8qp": "imx8qm",        # imx8qp.dtsi extends imx8qm.dtsi
+    "ls2081a": "ls2088a",      # fsl-ls2081a-rdb.dts includes fsl-ls2088a.dtsi
+    "bcm2712-d0": "bcm2712",   # bcm2712-d-rpi-5-b.dts
+    "mt7986b": "mt7986a",      # mt7986b.dtsi extends mt7986a.dtsi
+    "apq8016": "msm8916",      # apq8016-sbc.dts includes msm8916.dtsi
+    "msm8929": "msm8939",      # msm8929.dtsi extends msm8939.dtsi
+    "sdm630": "sdm660",        # sdm660.dtsi and sdm636.dtsi extend sdm630.dtsi
+    "sdm636": "sdm660",
+    "sda660": "sdm660",
+    "sm4250": "sm6115",        # sm4250.dtsi extends sm6115.dtsi
+    "qru1000": "qdu1000",      # qru1000.dtsi extends qdu1000.dtsi
+}
+
+# SoCs of vendors without a rule pack: only the common rules apply
+OTHER_SOC_NAMES = sorted(
+    soc for soc, path in _DATA_FILE.items()
+    if path.startswith(("broadcom/", "cix/", "mediatek/", "nvidia/", "ti/", "nxp/ls", "nxp/lx", "nxp/s32")))
+
+
+def compatible_vendors(soc_name: str) -> Tuple[str, ...]:
+    """Vendor prefixes of the root compatible of boards with *soc_name*."""
+    return _VENDORS.get(_DATA_FILE.get(soc_name, "").partition("/")[0], ())
+
+
+def soc_of_compatible(compatible: str) -> Optional[str]:
+    """The SoC that the root compatible names, e.g. "ti,am625"; None if it is no SoC here.
+
+    Compared as a whole: "ti,am62-..." of a board or "fsl,imx952" next to "fsl,imx95"
+    cannot be mistaken.
+    """
+    vendor, _, name = compatible.partition(",")
+    soc = _ALIASES.get(name, name)
+    return soc if vendor in compatible_vendors(soc) else None
 
 
 @lru_cache(maxsize=None)

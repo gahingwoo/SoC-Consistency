@@ -112,9 +112,11 @@ class QC202TLMMVoltageConflict(BaseRule):
 class QC203UARTDebugNodeMissing(BaseRule):
     """QC-203: Debug UART (GENI-SE or BAM UART) not declared, or not enabled.
 
-    On every mainline board that has a stdout-path it names an enabled UART, e.g.
-    ``stdout-path = "serial0:115200n8"`` and ``&uart12 { status = "okay"; }`` in
-    sm8250-hdk.dts.  Boards without one (sm8250-xiaomi-pipa.dts) are not reported.
+    A stdout-path names an enabled UART, e.g. ``stdout-path = "serial0:115200n8"`` and
+    ``&uart12 { status = "okay"; }`` in sm8250-hdk.dts.  Of the mainline boards two name
+    a disabled one (x1e80100-medion-sprchrgd-14-s1.dts) and six "framebuffer0", which
+    exists nowhere (sm4250-oneplus-billie2.dts).  Boards without a stdout-path
+    (sm8250-xiaomi-pipa.dts) are not reported.
     """
 
     code = "QC-203"
@@ -126,7 +128,8 @@ class QC203UARTDebugNodeMissing(BaseRule):
     severity = "info"
 
     _UART_COMPATIBLES = (
-        "qcom,geni-uart",
+        "geni-uart",  # parts of the names: nord-gearvm.dtsi has one of its own
+        "geni-debug-uart",  # ipq5210.dtsi
         "qcom,msm-uartdm",
         "snps,dwc3",  # allow USB debug as fallback
     )

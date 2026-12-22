@@ -82,7 +82,8 @@ def results():
 def test_board_count():
     vendors, rockchip = boards()
     assert [name for _, name in rockchip] == EXPECTED["boards"]["rockchip"]
-    assert len(vendors) + len(rockchip) == sum(map(len, EXPECTED["boards"].values())) > 700
+    assert {name for _, name in vendors} == {
+        name for soc in gen_soc_data.SOCS for name in EXPECTED["boards"][soc]}
 
 
 @pytest.mark.parametrize("form", [0, 1], ids=["source", "dtb"])
@@ -90,7 +91,8 @@ def test_findings_are_the_expected_ones(form, results):
     """Regenerate the file with scripts/gen_expected.py and read the diff."""
     found = {name: sorted(f"{severity} {code} {location}" for severity, code, location, _ in runs[form]
                           if severity != "info") for name, runs in results.items()}
-    assert {name: rows for name, rows in found.items() if rows} == EXPECTED["check"]
+    assert {name: rows for name, rows in found.items() if rows} == {
+        name: rows for name, rows in EXPECTED["check"].items() if name in results}
 
 
 def test_warnings_make_no_promise_about_voltages(results):

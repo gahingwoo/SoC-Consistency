@@ -620,6 +620,658 @@
    "sm8450-sony-xperia-nagara-pdx223.dts",
    "sm8450-sony-xperia-nagara-pdx224.dts"
   ],
+  "allwinner/a100": [
+   "sun50i-a100-allwinner-perf1.dts",
+   "sun50i-a133-helperboard.dts",
+   "sun50i-a133-liontron-h-a133l.dts",
+   "sun50i-a133-teclast-p80.dts"
+  ],
+  "amlogic/a9": [
+   "amlogic-a9-a311y3-by401.dts"
+  ],
+  "amlogic/s6": [
+   "amlogic-s6-s905x5-bl209.dts"
+  ],
+  "amlogic/s7": [
+   "amlogic-s7-s805x3-bp201.dts"
+  ],
+  "amlogic/s7d": [
+   "amlogic-s7d-s905x5m-bm202.dts"
+  ],
+  "nxp/imx8qxp": [
+   "imx8dx-colibri-aster.dts",
+   "imx8dx-colibri-eval-v3.dts",
+   "imx8dx-colibri-iris-v2.dts",
+   "imx8dx-colibri-iris.dts",
+   "imx8dxp-tqma8xdp-mba8xx.dts",
+   "imx8dxp-tqma8xdps-mb-smarc-2.dts",
+   "imx8qxp-ai_ml.dts",
+   "imx8qxp-colibri-aster.dts",
+   "imx8qxp-colibri-eval-v3.dts",
+   "imx8qxp-colibri-iris-v2.dts",
+   "imx8qxp-colibri-iris.dts",
+   "imx8qxp-mek.dts",
+   "imx8qxp-tqma8xqp-mba8xx.dts",
+   "imx8qxp-tqma8xqps-mb-smarc-2.dts"
+  ],
+  "nxp/imx8dxl": [
+   "imx8dxl-evk.dts",
+   "imx8dxl-hummingboard-telematics.dts"
+  ],
+  "nxp/imx8qm": [
+   "imx8qm-apalis-eval-v1.2.dts",
+   "imx8qm-apalis-eval.dts",
+   "imx8qm-apalis-ixora-v1.1.dts",
+   "imx8qm-apalis-v1.1-eval-v1.2.dts",
+   "imx8qm-apalis-v1.1-eval.dts",
+   "imx8qm-apalis-v1.1-ixora-v1.1.dts",
+   "imx8qm-apalis-v1.1-ixora-v1.2.dts",
+   "imx8qm-mek.dts",
+   "imx8qm-tqma8qm-mba8x.dts",
+   "imx8qm-var-som-symphony.dts",
+   "imx8qp-apalis-v1.1-eval-v1.2.dts",
+   "imx8qp-apalis-v1.1-eval.dts",
+   "imx8qp-apalis-v1.1-ixora-v1.1.dts",
+   "imx8qp-apalis-v1.1-ixora-v1.2.dts"
+  ],
+  "nxp/imx91": [
+   "imx91-11x11-evk.dts",
+   "imx91-11x11-frdm-s.dts",
+   "imx91-11x11-frdm.dts",
+   "imx91-9x9-qsb.dts",
+   "imx91-lino-verdin-dahlia.dts",
+   "imx91-lino-verdin-dev.dts",
+   "imx91-phyboard-segin.dts",
+   "imx91-toradex-osm-dev.dts",
+   "imx91-tqma9131-mba91xxca.dts",
+   "imx91-tqma9131-mba93xxca.dts",
+   "imx91-var-dart-sonata.dts",
+   "imx91-var-som-symphony.dts"
+  ],
+  "nxp/imx94": [
+   "imx943-evk.dts"
+  ],
+  "nxp/imx952": [
+   "imx952-evk.dts",
+   "imx952-frdm.dts"
+  ],
+  "nxp/ls1012a": [
+   "fsl-ls1012a-frdm.dts",
+   "fsl-ls1012a-frwy.dts",
+   "fsl-ls1012a-oxalis.dts",
+   "fsl-ls1012a-qds.dts",
+   "fsl-ls1012a-rdb.dts",
+   "fsl-ls1012a-tqmls1012al-mbls1012al-emmc.dts",
+   "fsl-ls1012a-tqmls1012al-mbls1012al.dts"
+  ],
+  "nxp/ls1028a": [
+   "fsl-ls1028a-kontron-kbox-a-230-ls.dts",
+   "fsl-ls1028a-kontron-sl28-var1.dts",
+   "fsl-ls1028a-kontron-sl28-var2.dts",
+   "fsl-ls1028a-kontron-sl28-var3-ads2.dts",
+   "fsl-ls1028a-kontron-sl28-var3.dts",
+   "fsl-ls1028a-kontron-sl28-var4.dts",
+   "fsl-ls1028a-kontron-sl28.dts",
+   "fsl-ls1028a-qds.dts",
+   "fsl-ls1028a-rdb.dts",
+   "fsl-ls1028a-tqmls1028a-mbls1028a-ind.dts",
+   "fsl-ls1028a-tqmls1028a-mbls1028a.dts"
+  ],
+  "nxp/ls1043a": [
+   "fsl-ls1043a-qds.dts",
+   "fsl-ls1043a-rdb.dts",
+   "fsl-ls1043a-tqmls1043a-mbls10xxa.dts"
+  ],
+  "nxp/ls1046a": [
+   "fsl-ls1046a-frwy.dts",
+   "fsl-ls1046a-qds.dts",
+   "fsl-ls1046a-rdb.dts",
+   "fsl-ls1046a-tqmls1046a-mbls10xxa.dts"
+  ],
+  "nxp/ls1088a": [
+   "fsl-ls1088a-qds.dts",
+   "fsl-ls1088a-rdb.dts",
+   "fsl-ls1088a-ten64.dts",
+   "fsl-ls1088a-tqmls1088a-mbls10xxa.dts"
+  ],
+  "nxp/ls2080a": [
+   "fsl-ls2080a-qds.dts",
+   "fsl-ls2080a-rdb.dts",
+   "fsl-ls2080a-simu.dts"
+  ],
+  "nxp/ls2088a": [
+   "fsl-ls2081a-rdb.dts",
+   "fsl-ls2088a-qds.dts",
+   "fsl-ls2088a-rdb.dts"
+  ],
+  "nxp/lx2160a": [
+   "fsl-lx2160a-bluebox3-rev-a.dts",
+   "fsl-lx2160a-bluebox3.dts",
+   "fsl-lx2160a-clearfog-cx.dts",
+   "fsl-lx2160a-half-twins.dts",
+   "fsl-lx2160a-honeycomb.dts",
+   "fsl-lx2160a-nbxv3.dts",
+   "fsl-lx2160a-qds.dts",
+   "fsl-lx2160a-rdb.dts",
+   "fsl-lx2160a-tqmlx2160a-mblx2160a.dts",
+   "fsl-lx2162a-clearfog.dts",
+   "fsl-lx2162a-qds.dts"
+  ],
+  "nxp/s32g2": [
+   "s32g274a-evb.dts",
+   "s32g274a-rdb2.dts"
+  ],
+  "nxp/s32g3": [
+   "s32g399a-rdb3.dts"
+  ],
+  "nxp/s32n79": [
+   "s32n79-rdb.dts"
+  ],
+  "nxp/s32v234": [
+   "s32v234-evb.dts"
+  ],
+  "qualcomm/msm8916": [
+   "apq8016-sbc.dts",
+   "apq8016-schneider-hmibsc.dts",
+   "msm8216-samsung-fortuna3g.dts",
+   "msm8916-acer-a1-724.dts",
+   "msm8916-alcatel-idol347.dts",
+   "msm8916-asus-z00l.dts",
+   "msm8916-gplus-fl8005a.dts",
+   "msm8916-huawei-g7.dts",
+   "msm8916-lg-c50.dts",
+   "msm8916-lg-m216.dts",
+   "msm8916-longcheer-l8150.dts",
+   "msm8916-longcheer-l8910.dts",
+   "msm8916-motorola-harpia.dts",
+   "msm8916-motorola-osprey.dts",
+   "msm8916-motorola-surnia.dts",
+   "msm8916-mtp.dts",
+   "msm8916-samsung-a3u-eur.dts",
+   "msm8916-samsung-a5u-eur.dts",
+   "msm8916-samsung-coreprimeltevzw.dts",
+   "msm8916-samsung-e5.dts",
+   "msm8916-samsung-e7.dts",
+   "msm8916-samsung-gprimeltecan.dts",
+   "msm8916-samsung-grandmax.dts",
+   "msm8916-samsung-grandprimelte.dts",
+   "msm8916-samsung-gt510.dts",
+   "msm8916-samsung-gt58.dts",
+   "msm8916-samsung-j3ltetw.dts",
+   "msm8916-samsung-j5.dts",
+   "msm8916-samsung-j5x.dts",
+   "msm8916-samsung-rossa.dts",
+   "msm8916-samsung-serranove.dts",
+   "msm8916-thwc-uf896.dts",
+   "msm8916-thwc-ufi001c.dts",
+   "msm8916-wiko-chuppito.dts",
+   "msm8916-wingtech-wt86518.dts",
+   "msm8916-wingtech-wt86528.dts",
+   "msm8916-wingtech-wt88047.dts",
+   "msm8916-yiming-uz801v3.dts"
+  ],
+  "qualcomm/msm8939": [
+   "apq8039-t2.dts",
+   "msm8929-wingtech-wt82918hd.dts",
+   "msm8939-asus-z00t.dts",
+   "msm8939-huawei-kiwi.dts",
+   "msm8939-longcheer-l9100.dts",
+   "msm8939-samsung-a7.dts",
+   "msm8939-sony-xperia-kanuti-tulip.dts",
+   "msm8939-wingtech-wt82918.dts",
+   "msm8939-wingtech-wt82918hd.dts"
+  ],
+  "qualcomm/qcs404": [
+   "qcs404-evb-1000.dts",
+   "qcs404-evb-4000.dts"
+  ],
+  "qualcomm/sdm660": [
+   "sda660-inforce-ifc6560.dts",
+   "sdm630-sony-xperia-ganges-kirin.dts",
+   "sdm630-sony-xperia-nile-discovery.dts",
+   "sdm630-sony-xperia-nile-pioneer.dts",
+   "sdm630-sony-xperia-nile-voyager.dts",
+   "sdm636-sony-xperia-ganges-mermaid.dts",
+   "sdm660-xiaomi-lavender.dts"
+  ],
+  "qualcomm/qcm2290": [
+   "qrb2210-arduino-imola.dts",
+   "qrb2210-rb1.dts"
+  ],
+  "qualcomm/sm6115": [
+   "qrb4210-rb2.dts",
+   "sm4250-oneplus-billie2.dts",
+   "sm6115-fxtec-pro1x.dts",
+   "sm6115-xiaomi-lemon.dts",
+   "sm6115p-lenovo-j606f.dts"
+  ],
+  "qualcomm/sm6150": [
+   "qcs615-ride.dts",
+   "talos-evk.dts"
+  ],
+  "qualcomm/sm4450": [
+   "sm4450-qrd.dts"
+  ],
+  "qualcomm/sm8550": [
+   "qcs8550-aim300-aiot.dts",
+   "qcs8550-ayaneo-pocket-ds.dts",
+   "qcs8550-ayntec-odin2mini.dts",
+   "qcs8550-ayntec-odin2portal.dts",
+   "qcs8550-ayntec-thor.dts",
+   "qcs8550-imdt-sbc.dts",
+   "qcs8550-rb5gen2.dts",
+   "qcs8550-retroidpocket-nova.dts",
+   "qcs8550-retroidpocket-rp6.dts",
+   "sm8550-hdk.dts",
+   "sm8550-mtp.dts",
+   "sm8550-qrd.dts",
+   "sm8550-samsung-q5q.dts",
+   "sm8550-sony-xperia-yodo-pdx234.dts"
+  ],
+  "qualcomm/sm8650": [
+   "sm8650-ayaneo-pocket-s2.dts",
+   "sm8650-hdk.dts",
+   "sm8650-mtp.dts",
+   "sm8650-qrd.dts",
+   "sm8650-valve-deckard.dts"
+  ],
+  "qualcomm/qcs8300": [
+   "monaco-ac-evk.dts",
+   "monaco-arduino-monza.dts",
+   "monaco-evk.dts",
+   "qcs8300-ride.dts"
+  ],
+  "qualcomm/x1e80100": [
+   "hamoa-advantech-som-db5830.dts",
+   "hamoa-iot-evk.dts",
+   "hamoa-lenovo-ideacentre-mini-01q8x10.dts",
+   "x1e001de-devkit.dts",
+   "x1e78100-lenovo-thinkpad-t14s-oled.dts",
+   "x1e78100-lenovo-thinkpad-t14s.dts",
+   "x1e80100-asus-vivobook-s15.dts",
+   "x1e80100-asus-zenbook-a14.dts",
+   "x1e80100-crd.dts",
+   "x1e80100-dell-inspiron-14-plus-7441.dts",
+   "x1e80100-dell-latitude-7455.dts",
+   "x1e80100-dell-xps13-9345.dts",
+   "x1e80100-honor-magicbook-art-14.dts",
+   "x1e80100-hp-elitebook-ultra-g1q.dts",
+   "x1e80100-hp-omnibook-x14.dts",
+   "x1e80100-lenovo-yoga-slim7x.dts",
+   "x1e80100-medion-sprchrgd-14-s1.dts",
+   "x1e80100-microsoft-denali-oled.dts",
+   "x1e80100-microsoft-romulus13.dts",
+   "x1e80100-microsoft-romulus15.dts",
+   "x1e80100-qcp.dts",
+   "x1p64100-microsoft-denali.dts"
+  ],
+  "qualcomm/x1p42100": [
+   "purwa-iot-evk.dts",
+   "x1p42100-asus-vivobook-s15.dts",
+   "x1p42100-asus-zenbook-a14-lcd.dts",
+   "x1p42100-asus-zenbook-a14.dts",
+   "x1p42100-crd.dts",
+   "x1p42100-hp-omnibook-x14.dts",
+   "x1p42100-lenovo-thinkbook-16.dts",
+   "x1p42100-microsoft-sp12in.dts"
+  ],
+  "qualcomm/glymur": [
+   "glymur-asus-zenbook-a14-ux3407na.dts",
+   "glymur-asus-zenbook-a16-ux3607oa.dts",
+   "glymur-crd.dts",
+   "glymur-hp-elitebook-x-g2q.dts",
+   "glymur-lenovo-yoga-slim7x.dts",
+   "glymur-qcb.dts"
+  ],
+  "qualcomm/eliza": [
+   "eliza-cqs-evk.dts",
+   "eliza-mtp.dts"
+  ],
+  "qualcomm/nord": [
+   "nord-ride.dts",
+   "nord-rrd.dts"
+  ],
+  "qualcomm/shikra": [
+   "shikra-cqm-evk.dts",
+   "shikra-cqs-evk.dts",
+   "shikra-iqs-evk.dts"
+  ],
+  "qualcomm/sar2130p": [
+   "sar2130p-qar2130p.dts"
+  ],
+  "qualcomm/sdx75": [
+   "sdx75-idp.dts"
+  ],
+  "qualcomm/qdu1000": [
+   "qdu1000-idp.dts",
+   "qru1000-idp.dts"
+  ],
+  "qualcomm/ipq5018": [
+   "ipq5018-rdp432-c2.dts",
+   "ipq5018-tplink-archer-ax55-v1.dts"
+  ],
+  "qualcomm/ipq5210": [
+   "ipq5210-rdp504.dts"
+  ],
+  "qualcomm/ipq5332": [
+   "ipq5332-rdp441.dts",
+   "ipq5332-rdp442.dts",
+   "ipq5332-rdp468.dts",
+   "ipq5332-rdp474.dts"
+  ],
+  "qualcomm/ipq5424": [
+   "ipq5424-rdp466.dts"
+  ],
+  "qualcomm/ipq6018": [
+   "ipq6018-cp01-c1.dts"
+  ],
+  "qualcomm/ipq8074": [
+   "ipq8074-hk01.dts",
+   "ipq8074-hk10-c1.dts",
+   "ipq8074-hk10-c2.dts"
+  ],
+  "qualcomm/ipq9574": [
+   "ipq9574-rdp418-emmc.dts",
+   "ipq9574-rdp418.dts",
+   "ipq9574-rdp433-emmc.dts",
+   "ipq9574-rdp433.dts",
+   "ipq9574-rdp449.dts",
+   "ipq9574-rdp453.dts",
+   "ipq9574-rdp454.dts"
+  ],
+  "qualcomm/ipq9650": [
+   "ipq9650-rdp488.dts"
+  ],
+  "broadcom/bcm2711": [
+   "bcm2711-rpi-4-b.dts",
+   "bcm2711-rpi-400.dts",
+   "bcm2711-rpi-cm4-io.dts"
+  ],
+  "broadcom/bcm2712": [
+   "bcm2712-d-rpi-5-b.dts",
+   "bcm2712-rpi-5-b.dts"
+  ],
+  "broadcom/bcm2837": [
+   "bcm2837-rpi-2-b.dts",
+   "bcm2837-rpi-3-a-plus.dts",
+   "bcm2837-rpi-3-b-plus.dts",
+   "bcm2837-rpi-3-b.dts",
+   "bcm2837-rpi-cm3-io3.dts",
+   "bcm2837-rpi-zero-2-w.dts"
+  ],
+  "cix/sky1": [
+   "sky1-orion-o6.dts",
+   "sky1-xcp.dts"
+  ],
+  "mediatek/mt2712": [
+   "mt2712-evb.dts"
+  ],
+  "mediatek/mt6755": [
+   "mt6755-evb.dts"
+  ],
+  "mediatek/mt6779": [
+   "mt6779-evb.dts"
+  ],
+  "mediatek/mt6795": [
+   "mt6795-evb.dts",
+   "mt6795-sony-xperia-m5.dts"
+  ],
+  "mediatek/mt6797": [
+   "mt6797-evb.dts",
+   "mt6797-x20-dev.dts"
+  ],
+  "mediatek/mt7622": [
+   "mt7622-bananapi-bpi-r64.dts",
+   "mt7622-rfb1.dts"
+  ],
+  "mediatek/mt7981b": [
+   "mt7981b-cudy-wr3000-v1.dts",
+   "mt7981b-openwrt-one.dts",
+   "mt7981b-xiaomi-ax3000t.dts"
+  ],
+  "mediatek/mt7986a": [
+   "mt7986a-acelink-ew-7886cax.dts",
+   "mt7986a-bananapi-bpi-r3-mini.dts",
+   "mt7986a-bananapi-bpi-r3.dts",
+   "mt7986a-rfb.dts",
+   "mt7986b-rfb.dts"
+  ],
+  "mediatek/mt7988a": [
+   "mt7988a-bananapi-bpi-r4-2g5.dts",
+   "mt7988a-bananapi-bpi-r4-pro-4e.dts",
+   "mt7988a-bananapi-bpi-r4-pro-8x.dts",
+   "mt7988a-bananapi-bpi-r4.dts"
+  ],
+  "mediatek/mt8167": [
+   "mt8167-pumpkin.dts"
+  ],
+  "mediatek/mt8173": [
+   "mt8173-elm-hana-rev7.dts",
+   "mt8173-elm-hana.dts",
+   "mt8173-elm.dts",
+   "mt8173-evb.dts"
+  ],
+  "mediatek/mt8183": [
+   "mt8183-evb.dts",
+   "mt8183-kukui-jacuzzi-burnet.dts",
+   "mt8183-kukui-jacuzzi-cozmo.dts",
+   "mt8183-kukui-jacuzzi-damu.dts",
+   "mt8183-kukui-jacuzzi-fennel-sku1.dts",
+   "mt8183-kukui-jacuzzi-fennel-sku6.dts",
+   "mt8183-kukui-jacuzzi-fennel-sku7.dts",
+   "mt8183-kukui-jacuzzi-fennel14-sku2.dts",
+   "mt8183-kukui-jacuzzi-fennel14.dts",
+   "mt8183-kukui-jacuzzi-juniper-sku16.dts",
+   "mt8183-kukui-jacuzzi-kappa.dts",
+   "mt8183-kukui-jacuzzi-kenzo.dts",
+   "mt8183-kukui-jacuzzi-makomo-sku0.dts",
+   "mt8183-kukui-jacuzzi-makomo-sku1.dts",
+   "mt8183-kukui-jacuzzi-pico.dts",
+   "mt8183-kukui-jacuzzi-pico6.dts",
+   "mt8183-kukui-jacuzzi-willow-sku0.dts",
+   "mt8183-kukui-jacuzzi-willow-sku1.dts",
+   "mt8183-kukui-kakadu-sku22.dts",
+   "mt8183-kukui-kakadu.dts",
+   "mt8183-kukui-katsu-sku32.dts",
+   "mt8183-kukui-katsu-sku38.dts",
+   "mt8183-kukui-kodama-sku16.dts",
+   "mt8183-kukui-kodama-sku272.dts",
+   "mt8183-kukui-kodama-sku288.dts",
+   "mt8183-kukui-kodama-sku32.dts",
+   "mt8183-kukui-krane-sku0.dts",
+   "mt8183-kukui-krane-sku176.dts",
+   "mt8183-pumpkin.dts"
+  ],
+  "mediatek/mt8186": [
+   "mt8186-corsola-chinchou-sku0.dts",
+   "mt8186-corsola-chinchou-sku1.dts",
+   "mt8186-corsola-chinchou-sku16.dts",
+   "mt8186-corsola-magneton-sku393216.dts",
+   "mt8186-corsola-magneton-sku393217.dts",
+   "mt8186-corsola-magneton-sku393218.dts",
+   "mt8186-corsola-ponyta-sku0.dts",
+   "mt8186-corsola-ponyta-sku1.dts",
+   "mt8186-corsola-rusty-sku196608.dts",
+   "mt8186-corsola-squirtle.dts",
+   "mt8186-corsola-starmie-sku0.dts",
+   "mt8186-corsola-starmie-sku1.dts",
+   "mt8186-corsola-steelix-sku131072.dts",
+   "mt8186-corsola-steelix-sku131073.dts",
+   "mt8186-corsola-tentacool-sku327681.dts",
+   "mt8186-corsola-tentacool-sku327683.dts",
+   "mt8186-corsola-tentacruel-sku262144.dts",
+   "mt8186-corsola-tentacruel-sku262148.dts",
+   "mt8186-corsola-voltorb.dts",
+   "mt8186-evb.dts"
+  ],
+  "mediatek/mt8188": [
+   "mt8188-evb.dts",
+   "mt8188-geralt-ciri-sku0.dts",
+   "mt8188-geralt-ciri-sku1.dts",
+   "mt8188-geralt-ciri-sku2.dts",
+   "mt8188-geralt-ciri-sku3.dts",
+   "mt8188-geralt-ciri-sku4.dts",
+   "mt8188-geralt-ciri-sku5.dts",
+   "mt8188-geralt-ciri-sku6.dts",
+   "mt8188-geralt-ciri-sku7.dts",
+   "mt8370-genio-510-evk.dts",
+   "mt8370-grinn-genio-510-sbc.dts",
+   "mt8370-tungsten-smarc.dts",
+   "mt8390-genio-700-evk.dts",
+   "mt8390-grinn-genio-700-sbc.dts",
+   "mt8390-tungsten-smarc.dts"
+  ],
+  "mediatek/mt8192": [
+   "mt8192-asurada-hayato-r1.dts",
+   "mt8192-asurada-spherion-r0.dts",
+   "mt8192-evb.dts"
+  ],
+  "mediatek/mt8195": [
+   "mt8195-cherry-dojo-r1.dts",
+   "mt8195-cherry-tomato-r1.dts",
+   "mt8195-cherry-tomato-r2.dts",
+   "mt8195-cherry-tomato-r3.dts",
+   "mt8195-demo.dts",
+   "mt8195-evb.dts",
+   "mt8395-genio-1200-evk-ufs.dts",
+   "mt8395-genio-1200-evk.dts",
+   "mt8395-kontron-3-5-sbc-i1200.dts",
+   "mt8395-radxa-nio-12l.dts"
+  ],
+  "mediatek/mt8365": [
+   "mt8365-evk.dts"
+  ],
+  "mediatek/mt8516": [
+   "mt8516-pumpkin.dts"
+  ],
+  "nvidia/tegra132": [
+   "tegra132-norrin.dts"
+  ],
+  "nvidia/tegra186": [
+   "tegra186-p2771-0000.dts",
+   "tegra186-p3509-0000+p3636-0001.dts"
+  ],
+  "nvidia/tegra194": [
+   "tegra194-lenovo-thinkedge-se70.dts",
+   "tegra194-p2972-0000.dts",
+   "tegra194-p3509-0000+p3668-0000.dts",
+   "tegra194-p3509-0000+p3668-0001.dts"
+  ],
+  "nvidia/tegra210": [
+   "tegra210-p2371-0000.dts",
+   "tegra210-p2371-2180.dts",
+   "tegra210-p2571.dts",
+   "tegra210-p2894-0050-a08.dts",
+   "tegra210-p3450-0000.dts",
+   "tegra210-p3541-0000.dts",
+   "tegra210-smaug.dts"
+  ],
+  "nvidia/tegra234": [
+   "tegra234-p3737-0000+p3701-0000.dts",
+   "tegra234-p3737-0000+p3701-0008.dts",
+   "tegra234-p3740-0002+p3701-0008.dts",
+   "tegra234-p3768-0000+p3767-0000.dts",
+   "tegra234-p3768-0000+p3767-0005.dts",
+   "tegra234-sim-vdk.dts"
+  ],
+  "nvidia/tegra264": [
+   "tegra264-p3971-0089+p3834-0008.dts",
+   "tegra264-p4071-0000+p3834-0008.dts"
+  ],
+  "ti/am625": [
+   "k3-am62-lp-sk.dts",
+   "k3-am62-pocketbeagle2.dts",
+   "k3-am625-beagleplay.dts",
+   "k3-am625-phyboard-lyra-rdk.dts",
+   "k3-am625-sk.dts",
+   "k3-am625-tqma62xx-mba62xx.dts",
+   "k3-am625-var-som-symphony.dts",
+   "k3-am625-verdin-nonwifi-dahlia.dts",
+   "k3-am625-verdin-nonwifi-dev.dts",
+   "k3-am625-verdin-nonwifi-ivy.dts",
+   "k3-am625-verdin-nonwifi-mallow.dts",
+   "k3-am625-verdin-nonwifi-yavia.dts",
+   "k3-am625-verdin-nonwifi-zinnia.dts",
+   "k3-am625-verdin-wifi-dahlia.dts",
+   "k3-am625-verdin-wifi-dev.dts",
+   "k3-am625-verdin-wifi-ivy.dts",
+   "k3-am625-verdin-wifi-mallow.dts",
+   "k3-am625-verdin-wifi-yavia.dts",
+   "k3-am625-verdin-wifi-zinnia.dts",
+   "k3-am6254atl-sk.dts"
+  ],
+  "ti/am62a7": [
+   "k3-am62a7-phyboard-lyra-rdk.dts",
+   "k3-am62a7-sk.dts"
+  ],
+  "ti/am62d2": [
+   "k3-am62d2-evm.dts"
+  ],
+  "ti/am62l3": [
+   "k3-am62l3-beaglebadge.dts",
+   "k3-am62l3-evm.dts"
+  ],
+  "ti/am62p5": [
+   "k3-am62p5-sk.dts",
+   "k3-am62p5-var-som-symphony.dts",
+   "k3-am62p5-verdin-nonwifi-dahlia.dts",
+   "k3-am62p5-verdin-nonwifi-dev.dts",
+   "k3-am62p5-verdin-nonwifi-ivy.dts",
+   "k3-am62p5-verdin-nonwifi-mallow.dts",
+   "k3-am62p5-verdin-nonwifi-yavia.dts",
+   "k3-am62p5-verdin-nonwifi-zinnia.dts",
+   "k3-am62p5-verdin-wifi-dahlia.dts",
+   "k3-am62p5-verdin-wifi-dev.dts",
+   "k3-am62p5-verdin-wifi-ivy.dts",
+   "k3-am62p5-verdin-wifi-mallow.dts",
+   "k3-am62p5-verdin-wifi-yavia.dts",
+   "k3-am62p5-verdin-wifi-zinnia.dts"
+  ],
+  "ti/am642": [
+   "k3-am642-evm.dts",
+   "k3-am642-hummingboard-t-pcie.dts",
+   "k3-am642-hummingboard-t-usb3.dts",
+   "k3-am642-hummingboard-t.dts",
+   "k3-am642-phyboard-electra-rdk.dts",
+   "k3-am642-sk.dts",
+   "k3-am642-tqma64xxl-mbax4xxl.dts"
+  ],
+  "ti/am654": [
+   "k3-am6528-iot2050-basic-pg2.dts",
+   "k3-am6528-iot2050-basic.dts",
+   "k3-am654-base-board.dts",
+   "k3-am6548-iot2050-advanced-m2.dts",
+   "k3-am6548-iot2050-advanced-pg2.dts",
+   "k3-am6548-iot2050-advanced-sm.dts",
+   "k3-am6548-iot2050-advanced.dts"
+  ],
+  "ti/j7200": [
+   "k3-j7200-common-proc-board.dts"
+  ],
+  "ti/j721e": [
+   "k3-j721e-beagleboneai64.dts",
+   "k3-j721e-common-proc-board.dts",
+   "k3-j721e-sk.dts"
+  ],
+  "ti/j721s2": [
+   "k3-am68-phyboard-izar.dts",
+   "k3-am68-sk-base-board.dts",
+   "k3-j721s2-common-proc-board.dts"
+  ],
+  "ti/j722s": [
+   "k3-am6754-phyboard-rigel.dts",
+   "k3-am67a-beagley-ai.dts",
+   "k3-j722s-evm.dts"
+  ],
+  "ti/j742s2": [
+   "k3-j742s2-evm.dts"
+  ],
+  "ti/j784s4": [
+   "k3-am69-aquila-clover.dts",
+   "k3-am69-aquila-dev.dts",
+   "k3-am69-sk.dts",
+   "k3-j784s4-evm.dts"
+  ],
   "rockchip": [
    "px30-cobra-ltk050h3146w-a2.dts",
    "px30-cobra-ltk050h3146w.dts",
@@ -850,6 +1502,68 @@
   ]
  },
  "check": {
+  "bcm2712-d-rpi-5-b.dts": [
+   "error MM-006 /cpus/cpu@1",
+   "error MM-006 /cpus/cpu@2",
+   "error MM-006 /cpus/cpu@3"
+  ],
+  "bcm2712-rpi-5-b.dts": [
+   "error MM-006 /cpus/cpu@1",
+   "error MM-006 /cpus/cpu@2",
+   "error MM-006 /cpus/cpu@3"
+  ],
+  "eliza-cqs-evk.dts": [
+   "warning PD-007 /regulator-0v9"
+  ],
+  "fsl-ls1046a-qds.dts": [
+   "error MM-006 /soc/memory-controller@1530000/board-control@2,0/mdio-mux@54/mdio@1"
+  ],
+  "hamoa-advantech-som-db5830.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "hamoa-iot-evk.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PWR-101 /regulator-wcn-3p3"
+  ],
+  "hamoa-lenovo-ideacentre-mini-01q8x10.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-v0p9"
+  ],
+  "imx8dx-colibri-aster.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8dx-colibri-eval-v3.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8dx-colibri-iris-v2.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8dx-colibri-iris.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8dxl-hummingboard-telematics.dts": [
+   "warning PD-007 /regulator-1-2",
+   "warning PWR-101 /regulator-modem-vbat"
+  ],
+  "imx8dxp-tqma8xdp-mba8xx.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000"
+  ],
+  "imx8dxp-tqma8xdps-mb-smarc-2.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000"
+  ],
+  "imx8mm-innocomm-wb15-evk.dts": [
+   "error PIN-203 /regulator-vsd-3v3"
+  ],
   "imx8mm-mx8menlo.dts": [
    "warning PWR-101 /regulator-ethphy"
   ],
@@ -910,6 +1624,16 @@
   "imx8mn-beacon-kit.dts": [
    "warning PWR-101 /regulator-camera"
   ],
+  "imx8mn-dimonoff-gateway-evk.dts": [
+   "error PIN-203 /soc@0/bus@30800000/i2c@30a30000/adc@48"
+  ],
+  "imx8mn-rve-gateway.dts": [
+   "error PIN-203 /gpio-keys",
+   "error PIN-203 /rotary-encoder",
+   "error PIN-203 /rotary-encoder",
+   "error PIN-203 /soc@0/bus@30800000/spba-bus@30800000/spi@30820000",
+   "error PIN-203 /soc@0/bus@30800000/spba-bus@30800000/spi@30830000"
+  ],
   "imx8mp-ab2.dts": [
    "warning PWR-101 /regulator-ab2-ana-pwr"
   ],
@@ -927,6 +1651,14 @@
   ],
   "imx8mp-hummingboard-ripple.dts": [
    "error PIN-301 /soc@0/bus@30800000/spba-bus@30800000/serial@30880000"
+  ],
+  "imx8mp-kontron-bl-osm-s.dts": [
+   "error PIN-203 /soc@0/bus@30800000/ethernet@30be0000/mdio/ethernet-phy@1",
+   "error PIN-203 /soc@0/bus@30800000/ethernet@30bf0000/mdio/ethernet-phy@1"
+  ],
+  "imx8mp-kontron-smarc-eval-carrier.dts": [
+   "error PIN-203 /soc@0/bus@30800000/ethernet@30be0000/mdio/ethernet-phy@1",
+   "error PIN-203 /soc@0/bus@30800000/ethernet@30bf0000/mdio/ethernet-phy@1"
   ],
   "imx8mp-venice-gw71xx-2x.dts": [
    "error MM-006 /soc@0/bus@30800000/i2c@30a20000/gsc@20/fan-controller@0"
@@ -960,6 +1692,86 @@
   ],
   "imx8mq-thor96.dts": [
    "warning PWR-101 /reg-usdhc2-vmmc"
+  ],
+  "imx8qm-apalis-eval-v1.2.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qm-apalis-eval.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qm-apalis-ixora-v1.1.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qm-apalis-v1.1-eval-v1.2.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qm-apalis-v1.1-eval.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qm-apalis-v1.1-ixora-v1.1.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qm-apalis-v1.1-ixora-v1.2.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qm-var-som-symphony.dts": [
+   "warning PWR-101 /regulator-vselect"
+  ],
+  "imx8qp-apalis-v1.1-eval-v1.2.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qp-apalis-v1.1-eval.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qp-apalis-v1.1-ixora-v1.1.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qp-apalis-v1.1-ixora-v1.2.dts": [
+   "warning PWR-101 /regulator-usb-host-vbus"
+  ],
+  "imx8qxp-colibri-aster.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8qxp-colibri-eval-v3.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8qxp-colibri-iris-v2.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8qxp-colibri-iris.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000",
+   "warning PWR-101 /regulator-usbh-vbus"
+  ],
+  "imx8qxp-mek.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000"
+  ],
+  "imx8qxp-tqma8xqp-mba8xx.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000"
+  ],
+  "imx8qxp-tqma8xqps-mb-smarc-2.dts": [
+   "error MM-006 /vpu@2c000000/vpu-core@2d080000",
+   "error MM-006 /vpu@2c000000/vpu-core@2d090000"
+  ],
+  "imx91-11x11-evk.dts": [
+   "warning PWR-101 /regulator-audio-pwr"
+  ],
+  "imx91-11x11-frdm-s.dts": [
+   "error MM-006 /soc@0/bus@42000000/spi@425e0000/flash@0/partitions/partition@1",
+   "error MM-006 /soc@0/bus@42000000/spi@425e0000/flash@0/partitions/partition@2",
+   "error MM-006 /soc@0/bus@42000000/spi@425e0000/flash@0/partitions/partition@3",
+   "error MM-006 /soc@0/bus@42000000/spi@425e0000/flash@0/partitions/partition@4"
+  ],
+  "imx91-var-som-symphony.dts": [
+   "warning PWR-101 /regulator-fec-phy"
   ],
   "imx93-var-som-symphony.dts": [
    "warning PWR-101 /regulator-fec-phy"
@@ -1107,6 +1919,150 @@
    "error MM-006 /soc/efuse@47510000/mac-address@0",
    "error MM-006 /soc/efuse@47510000/mac-address@1",
    "error MM-006 /soc/efuse@47510000/mac-address@2"
+  ],
+  "ipq5018-rdp432-c2.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq5018-tplink-archer-ax55-v1.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq5332-rdp441.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000"
+  ],
+  "ipq5332-rdp442.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq5332-rdp468.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000"
+  ],
+  "ipq5332-rdp474.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000",
+   "error PIN-203 /soc@0/spi@79b0000"
+  ],
+  "ipq6018-cp01-c1.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq8074-hk01.dts": [
+   "error MM-006 /soc@0/spmi@200f000/pmic@0/adc@3100/channel@131",
+   "error MM-006 /soc@0/spmi@200f000/pmic@0/adc@3100/channel@76",
+   "error MM-006 /soc@0/spmi@200f000/pmic@0/adc@3100/channel@77",
+   "error MM-006 /soc@0/spmi@200f000/pmic@0/adc@3100/channel@78",
+   "error MM-006 /soc@0/spmi@200f000/pmic@0/adc@3100/channel@79",
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq8074-hk10-c1.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq8074-hk10-c2.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq9574-rdp418-emmc.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq9574-rdp418.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq9574-rdp433-emmc.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq9574-rdp433.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq9574-rdp449.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq9574-rdp453.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "ipq9574-rdp454.dts": [
+   "error MM-006 /soc@0/timer@b120000/frame@b120000"
+  ],
+  "k3-am62-pocketbeagle2.dts": [
+   "warning PWR-101 /regulator-3"
+  ],
+  "k3-am625-beagleplay.dts": [
+   "warning PWR-101 /regulator-4"
+  ],
+  "k3-am625-phyboard-lyra-rdk.dts": [
+   "warning PD-007 /regulator-vcc-1v2-hdmi"
+  ],
+  "k3-am625-tqma62xx-mba62xx.dts": [
+   "error PIN-301 /bus@f0000/pwm@23000000",
+   "error PIN-301 /bus@f0000/pwm@23010000"
+  ],
+  "k3-am62a7-phyboard-lyra-rdk.dts": [
+   "warning PD-007 /regulator-vcc-1v2-hdmi"
+  ],
+  "k3-am654-base-board.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/bus@42040000/i2c@42120000/regulator@60"
+  ],
+  "k3-am67a-beagley-ai.dts": [
+   "warning PD-007 /regulator-6"
+  ],
+  "k3-am68-phyboard-izar.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@40"
+  ],
+  "k3-am68-sk-base-board.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@40",
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@43",
+   "warning PD-007 /regulator-vsys-io-1v2"
+  ],
+  "k3-am69-aquila-clover.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@40",
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@43"
+  ],
+  "k3-am69-aquila-dev.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@40",
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@43"
+  ],
+  "k3-am69-sk.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@40",
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@43"
+  ],
+  "k3-j7200-common-proc-board.dts": [
+   "error MM-006 /bus@100000/wiz@5060000/serdes@5060000/phy@1"
+  ],
+  "k3-j721e-beagleboneai64.dts": [
+   "error MM-006 /bus@100000/icssg@b100000/memories@b100000"
+  ],
+  "k3-j721e-common-proc-board.dts": [
+   "error MM-006 /bus@100000/icssg@b100000/memories@b100000"
+  ],
+  "k3-j721e-sk.dts": [
+   "error MM-006 /bus@100000/icssg@b100000/memories@b100000"
+  ],
+  "k3-j721s2-common-proc-board.dts": [
+   "warning PD-007 /regulator-vsys-io-1v2"
+  ],
+  "k3-j722s-evm.dts": [
+   "warning PD-007 /regulator-vsys-io-1v2"
+  ],
+  "k3-j742s2-evm.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@40",
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@43",
+   "warning PD-007 /regulator-vsys-io-1v2"
+  ],
+  "k3-j784s4-evm.dts": [
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@40",
+   "warning PD-007 /bus@100000/bus@28380000/i2c@42120000/regulator@43",
+   "warning PD-007 /regulator-vsys-io-1v2"
   ],
   "meson-g12b-a311d-libretech-cc.dts": [
    "warning PWR-101 /regulator-vcc-5v"
@@ -1359,6 +2315,115 @@
   "meson-sm1-s905d3-libretech-cc.dts": [
    "warning PWR-101 /regulator-vcc-5v"
   ],
+  "msm8216-samsung-fortuna3g.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-acer-a1-724.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-alcatel-idol347.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-asus-z00l.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-gplus-fl8005a.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-lg-m216.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-longcheer-l8150.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-longcheer-l8910.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-motorola-harpia.dts": [
+   "error MM-006 /soc@0/i2c@78b6000/touchscreen@20/rmi4-f11@11",
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-motorola-osprey.dts": [
+   "error MM-006 /soc@0/i2c@78b6000/touchscreen@20/rmi4-f11@11",
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-motorola-surnia.dts": [
+   "error MM-006 /soc@0/i2c@78b6000/touchscreen@20/rmi4-f11@11",
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-a3u-eur.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-a5u-eur.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-coreprimeltevzw.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-e5.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-e7.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-gprimeltecan.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-grandmax.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-grandprimelte.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-gt510.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-gt58.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-j3ltetw.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-j5.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-j5x.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-rossa.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-samsung-serranove.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-wiko-chuppito.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20",
+   "error PIN-301 /soc@0/serial@78b0000"
+  ],
+  "msm8916-wingtech-wt86518.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-wingtech-wt86528.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8916-wingtech-wt88047.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8929-wingtech-wt82918hd.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8939-asus-z00t.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8939-samsung-a7.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8939-wingtech-wt82918.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
+  "msm8939-wingtech-wt82918hd.dts": [
+   "error MM-006 /soc@0/remoteproc@4080000/smd-edge/apr/service@4/dais/dai@20"
+  ],
   "msm8996-mtp.dts": [
    "error PIN-301 /soc@0/serial@75b0000"
   ],
@@ -1391,6 +2456,83 @@
    "error MM-006 /reserved-memory/memory@95600000",
    "error MM-006 /reserved-memory/memory@95700000"
   ],
+  "mt6779-evb.dts": [
+   "error MM-006 /cpus/cpu@1",
+   "error MM-006 /cpus/cpu@2",
+   "error MM-006 /cpus/cpu@3",
+   "error MM-006 /cpus/cpu@4",
+   "error MM-006 /cpus/cpu@5",
+   "error MM-006 /cpus/cpu@6",
+   "error MM-006 /cpus/cpu@7"
+  ],
+  "mt6795-evb.dts": [
+   "error PIN-301 /soc/serial@11002000"
+  ],
+  "mt6795-sony-xperia-m5.dts": [
+   "error PIN-203 /soc/mmc@11250000"
+  ],
+  "mt6797-evb.dts": [
+   "error MM-006 /interrupt-controller@10200620"
+  ],
+  "mt6797-x20-dev.dts": [
+   "error MM-006 /interrupt-controller@10200620"
+  ],
+  "mt7986a-acelink-ew-7886cax.dts": [
+   "error PIN-301 /soc/spi@1100a000"
+  ],
+  "mt7986a-rfb.dts": [
+   "error MM-006 /soc/ethernet@15100000/mdio-bus/switch@0"
+  ],
+  "mt7986b-rfb.dts": [
+   "error MM-006 /soc/ethernet@15100000/mdio-bus/switch@0"
+  ],
+  "mt8183-evb.dts": [
+   "error PIN-301 /soc/serial@11002000"
+  ],
+  "mt8183-pumpkin.dts": [
+   "error PIN-301 /soc/serial@11002000"
+  ],
+  "mt8186-corsola-starmie-sku0.dts": [
+   "error PIN-203 /en-regulator-pp6000-mipi-disp"
+  ],
+  "mt8186-corsola-starmie-sku1.dts": [
+   "error PIN-203 /en-regulator-pp6000-mipi-disp"
+  ],
+  "mt8195-cherry-dojo-r1.dts": [
+   "error PIN-301 /soc/serial@11001100"
+  ],
+  "mt8195-cherry-tomato-r1.dts": [
+   "error PIN-301 /soc/serial@11001100"
+  ],
+  "mt8195-cherry-tomato-r2.dts": [
+   "error PIN-301 /soc/serial@11001100"
+  ],
+  "mt8195-cherry-tomato-r3.dts": [
+   "error PIN-301 /soc/serial@11001100"
+  ],
+  "mt8370-tungsten-smarc.dts": [
+   "warning PWR-101 /regulator-sdcard-en"
+  ],
+  "mt8390-tungsten-smarc.dts": [
+   "warning PWR-101 /regulator-sdcard-en"
+  ],
+  "mt8395-kontron-3-5-sbc-i1200.dts": [
+   "warning THM-003 /thermal-zones/cpu-thermal",
+   "warning THM-003 /thermal-zones/pcb-bottom-thermal",
+   "warning THM-003 /thermal-zones/pcb-top-thermal"
+  ],
+  "mt8395-radxa-nio-12l.dts": [
+   "warning PWR-101 /soc/i2c@11d01000/pmic@34/regulator/ldo5"
+  ],
+  "nord-ride.dts": [
+   "warning THM-003 /thermal-zones/sdram0-thermal",
+   "warning THM-003 /thermal-zones/sdram1-thermal",
+   "warning THM-003 /thermal-zones/ufs-thermal"
+  ],
+  "purwa-iot-evk.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PWR-101 /regulator-wcn-3p3"
+  ],
   "qcm6490-fairphone-fp5.dts": [
    "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
    "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
@@ -1409,6 +2551,23 @@
   "qcm6490-shift-otter.dts": [
    "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
    "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcs404-evb-1000.dts": [
+   "error MM-006 /soc@0/qfprom@a4000/base2@208",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@131",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@76",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@77",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@79"
+  ],
+  "qcs404-evb-4000.dts": [
+   "error MM-006 /soc@0/qfprom@a4000/base2@208",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@131",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@76",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@77",
+   "error MM-006 /soc@0/spmi@200f000/pms405@0/adc@3100/channel@79"
+  ],
+  "qcs615-ride.dts": [
+   "error MM-006 /soc@0/efuse@780000/hstx-trim@1f8"
   ],
   "qcs6490-radxa-dragon-q6a.dts": [
    "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
@@ -1431,6 +2590,12 @@
   "qcs6490-vicharak-axon-mini.dts": [
    "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
    "error MM-006 /soc@0/spmi@c440000/pmic@8/adc@3100/channel@2"
+  ],
+  "qcs8550-rb5gen2.dts": [
+   "warning PD-007 /regulator-pcie-upd-3p3"
+  ],
+  "qrb4210-rb2.dts": [
+   "error MM-006 /soc@0/remoteproc@a400000/glink-edge/apr/service@4/dais/dai@20"
   ],
   "rk3308-roc-cc.dts": [
    "warning PWR-101 /regulator-vcc-sd"
@@ -1715,11 +2880,45 @@
   "rk3588s-rock-5a.dts": [
    "warning PWR-101 /regulator-vcc5v0-host"
   ],
+  "sar2130p-qar2130p.dts": [
+   "error MM-006 /reserved-memory/ipa-gsi@8a3a0000"
+  ],
   "sc7180-acer-aspire1.dts": [
    "warning PD-007 /bridge-1p2-regulator"
   ],
+  "sda660-inforce-ifc6560.dts": [
+   "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",
+   "error MM-006 /soc@0/qfprom@780000/hstx-trim@240"
+  ],
+  "sdm630-sony-xperia-ganges-kirin.dts": [
+   "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",
+   "error MM-006 /soc@0/qfprom@780000/hstx-trim@240"
+  ],
+  "sdm630-sony-xperia-nile-discovery.dts": [
+   "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",
+   "error MM-006 /soc@0/qfprom@780000/hstx-trim@240"
+  ],
+  "sdm630-sony-xperia-nile-pioneer.dts": [
+   "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",
+   "error MM-006 /soc@0/qfprom@780000/hstx-trim@240"
+  ],
+  "sdm630-sony-xperia-nile-voyager.dts": [
+   "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",
+   "error MM-006 /soc@0/qfprom@780000/hstx-trim@240"
+  ],
+  "sdm636-sony-xperia-ganges-mermaid.dts": [
+   "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",
+   "error MM-006 /soc@0/qfprom@780000/hstx-trim@240"
+  ],
+  "sdm660-xiaomi-lavender.dts": [
+   "error MM-006 /soc@0/qfprom@780000/gpu-speed-bin@41a0",
+   "error MM-006 /soc@0/qfprom@780000/hstx-trim@240"
+  ],
   "sdm845-db845c.dts": [
    "warning PD-007 /lt9611-vdd18-regulator"
+  ],
+  "sm4250-oneplus-billie2.dts": [
+   "error MM-006 /chosen/framebuffer@9d400000"
   ],
   "sm7325-motorola-dubai-csot.dts": [
    "error MM-006 /reserved-memory/xbl-uefi-res@80880000",
@@ -1758,11 +2957,23 @@
   "sm8350-sony-xperia-sagami-pdx215.dts": [
    "error PIN-301 /soc@0/geniqup@8c0000/spi@880000"
   ],
+  "sm8650-hdk.dts": [
+   "error MM-006 /soc@0/spmi@c400000/pmic@0/adc@9000/channel@503"
+  ],
+  "sm8650-qrd.dts": [
+   "error MM-006 /soc@0/spmi@c400000/pmic@0/adc@9000/channel@503"
+  ],
+  "sm8650-valve-deckard.dts": [
+   "error MM-006 /soc@0/spmi@c400000/pmic@0/adc@9000/channel@503"
+  ],
   "sun20i-d1-clockworkpi-v3.14.dts": [
    "warning PWR-101 /soc/i2c@2502000/pmic@34/regulators/dldo1"
   ],
   "sun20i-d1-devterm-v3.14.dts": [
    "warning PWR-101 /soc/i2c@2502000/pmic@34/regulators/dldo1"
+  ],
+  "sun50i-a133-teclast-p80.dts": [
+   "warning PWR-101 /soc/i2c@7081400/pmic@34/regulators/dcdc1"
   ],
   "sun50i-a64-amarula-relic.dts": [
    "warning PWR-101 /soc/rsb@1f03400/pmic@3a3/regulators/aldo1"
@@ -1796,10 +3007,172 @@
   ],
   "sun8i-h3-orangepi-plus.dts": [
    "error MM-006 /soc/ethernet@1c30000/mdio-mux/mdio@2/ethernet-phy@1"
+  ],
+  "talos-evk.dts": [
+   "error MM-006 /soc@0/efuse@780000/hstx-trim@1f8"
+  ],
+  "tegra132-norrin.dts": [
+   "warning PWR-101 /regulator-vdd-3v3-lp0"
+  ],
+  "tegra186-p2771-0000.dts": [
+   "error MM-006 /cpus/cpu@2",
+   "error MM-006 /cpus/cpu@3",
+   "error MM-006 /cpus/cpu@4",
+   "error MM-006 /cpus/cpu@5"
+  ],
+  "tegra186-p3509-0000+p3636-0001.dts": [
+   "error MM-006 /cpus/cpu@2",
+   "error MM-006 /cpus/cpu@3",
+   "error MM-006 /cpus/cpu@4",
+   "error MM-006 /cpus/cpu@5"
+  ],
+  "tegra210-p2371-2180.dts": [
+   "warning PD-007 /regulator-vdd-gpu",
+   "warning PWR-101 /regulator-vdd-3v3-sys",
+   "warning PWR-101 /regulator-vdd-5v0-sys"
+  ],
+  "tegra210-p2894-0050-a08.dts": [
+   "warning PD-007 /regulator-vdd-cdc-1v2-aud",
+   "warning PD-007 /regulator-vdd-cpu-fixed",
+   "warning PWR-101 /regulator-vdd-3v3"
+  ],
+  "tegra210-p3450-0000.dts": [
+   "warning PWR-101 /regulator-vdd-3v3-sys"
+  ],
+  "tegra210-p3541-0000.dts": [
+   "warning PWR-101 /regulator-vdd-3v3-sys"
+  ],
+  "tegra210-smaug.dts": [
+   "warning PD-007 /i2c@7000d000/max77621@1b",
+   "warning PD-007 /i2c@7000d000/regulator@1c"
+  ],
+  "x1e001de-devkit.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1e78100-lenovo-thinkpad-t14s-oled.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1e78100-lenovo-thinkpad-t14s.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1e80100-asus-vivobook-s15.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-asus-zenbook-a14.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-crd.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1e80100-dell-inspiron-14-plus-7441.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-dell-latitude-7455.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-dell-xps13-9345.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-honor-magicbook-art-14.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1e80100-hp-elitebook-ultra-g1q.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15"
+  ],
+  "x1e80100-hp-omnibook-x14.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15"
+  ],
+  "x1e80100-lenovo-yoga-slim7x.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15",
+   "warning PD-007 /regulator-rtmr2-1p15"
+  ],
+  "x1e80100-medion-sprchrgd-14-s1.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15"
+  ],
+  "x1e80100-microsoft-denali-oled.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-microsoft-romulus13.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-microsoft-romulus15.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1e80100-qcp.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1p42100-asus-vivobook-s15.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1p42100-asus-zenbook-a14-lcd.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1p42100-asus-zenbook-a14.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
+  ],
+  "x1p42100-crd.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1p42100-hp-omnibook-x14.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15"
+  ],
+  "x1p42100-lenovo-thinkbook-16.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1p42100-microsoft-sp12in.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800"
+  ],
+  "x1p64100-microsoft-denali.dts": [
+   "error MM-006 /soc@0/arbiter@c400000/spmi@c42d000/pmic@0/gpio@8800",
+   "warning PD-007 /regulator-rtmr0-1p15",
+   "warning PD-007 /regulator-rtmr1-1p15"
   ]
  },
  "check_dtb": {},
  "analyze": {
+  "bcm2837-rpi-2-b.dts": [
+   "MM-002 memory@0 timer@7e003000"
+  ],
+  "bcm2837-rpi-3-b-plus.dts": [
+   "MM-002 memory@0 timer@7e003000"
+  ],
+  "bcm2837-rpi-3-b.dts": [
+   "MM-002 memory@0 timer@7e003000"
+  ],
+  "bcm2837-rpi-cm3-io3.dts": [
+   "MM-002 memory@0 timer@7e003000"
+  ],
+  "fsl-ls1088a-qds.dts": [
+   "IRQ-C01 rtc@51 iommu@5000000"
+  ],
   "imx8mm-tqma8mqml-mba8mx.dts": [
    "IRQ-C01 gpio@23 gpio@27"
   ],
@@ -2009,9 +3382,59 @@
   "imx8mq-tqma8mq-mba8mx.dts": [
    "IRQ-C01 gpio@23 gpio@25"
   ],
+  "imx8qxp-mek.dts": [
+   "MM-002 dsp@92400000 vdev0buffer@94300000",
+   "MM-002 dsp@92400000 vdev0vring0@942f0000",
+   "MM-002 dsp@92400000 vdev0vring1@942f8000"
+  ],
   "imx95-19x19-evk-sof.dts": [
    "MM-002 cm7-cpu@80000000 memory@80000000",
    "MM-002 memory@80000000 cm7-cpu@80000000"
+  ],
+  "k3-am642-hummingboard-t-pcie.dts": [
+   "IRQ-C01 humidity-sensor@41 light-sensor@44"
+  ],
+  "k3-am642-hummingboard-t-usb3.dts": [
+   "IRQ-C01 humidity-sensor@41 light-sensor@44"
+  ],
+  "k3-am642-hummingboard-t.dts": [
+   "IRQ-C01 humidity-sensor@41 light-sensor@44"
+  ],
+  "k3-am6528-iot2050-basic-pg2.dts": [
+   "MM-007 esm@700000"
+  ],
+  "k3-am6528-iot2050-basic.dts": [
+   "MM-007 esm@700000"
+  ],
+  "k3-am654-base-board.dts": [
+   "MM-007 esm@700000"
+  ],
+  "k3-am6548-iot2050-advanced-m2.dts": [
+   "MM-007 esm@700000"
+  ],
+  "k3-am6548-iot2050-advanced-pg2.dts": [
+   "MM-007 esm@700000"
+  ],
+  "k3-am6548-iot2050-advanced-sm.dts": [
+   "MM-007 esm@700000"
+  ],
+  "k3-am6548-iot2050-advanced.dts": [
+   "MM-007 esm@700000"
+  ],
+  "k3-am68-phyboard-izar.dts": [
+   "IRQ-C01 gpio@20 gpio@22"
+  ],
+  "k3-j7200-common-proc-board.dts": [
+   "IRQ-C01 pmic@48 pmic@4c"
+  ],
+  "k3-j721e-common-proc-board.dts": [
+   "IRQ-C01 pmic@48 pmic@4c"
+  ],
+  "k3-j721e-sk.dts": [
+   "IRQ-C01 pmic@48 pmic@4c"
+  ],
+  "k3-j721s2-common-proc-board.dts": [
+   "IRQ-C01 pmic@48 pmic@4c pmic@58"
   ],
   "msm8998-sony-xperia-yoshino-lilac.dts": [
    "MM-002 memory@85800000 memory@85e00000",
@@ -2027,6 +3450,66 @@
    "MM-002 memory@85800000 memory@85e00000",
    "MM-002 memory@85800000 memory@86200000",
    "MM-002 memory@85800000 smem-mem@86000000"
+  ],
+  "mt8186-corsola-chinchou-sku0.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-chinchou-sku1.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-chinchou-sku16.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-magneton-sku393216.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-magneton-sku393217.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-magneton-sku393218.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-ponyta-sku0.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-ponyta-sku1.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-rusty-sku196608.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-squirtle.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-starmie-sku0.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-starmie-sku1.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-steelix-sku131072.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-steelix-sku131073.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-tentacool-sku327681.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-tentacool-sku327683.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-tentacruel-sku262144.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-tentacruel-sku262148.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-corsola-voltorb.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
+  ],
+  "mt8186-evb.dts": [
+   "MM-002 thermal-sensor@1100b000 svs@1100bc00"
   ],
   "qcm6490-fairphone-fp5.dts": [
    "MM-003 display-controller@ae01000 displayport-controller@ae90000"
@@ -2081,6 +3564,30 @@
   ],
   "sc7280-herobrine-zombie.dts": [
    "MM-003 display-controller@ae01000 displayport-controller@ae90000"
+  ],
+  "sdm630-sony-xperia-ganges-kirin.dts": [
+   "MM-002 qhee-code@85800000 memory@85e00000",
+   "MM-002 qhee-code@85800000 smem-mem@86000000",
+   "MM-003 qhee-code@85800000 memory@86200000"
+  ],
+  "sdm630-sony-xperia-nile-discovery.dts": [
+   "MM-002 qhee-code@85800000 memory@85e00000",
+   "MM-002 qhee-code@85800000 smem-mem@86000000",
+   "MM-003 qhee-code@85800000 memory@86200000"
+  ],
+  "sdm630-sony-xperia-nile-pioneer.dts": [
+   "MM-002 qhee-code@85800000 memory@85e00000",
+   "MM-002 qhee-code@85800000 smem-mem@86000000",
+   "MM-003 qhee-code@85800000 memory@86200000"
+  ],
+  "sdm630-sony-xperia-nile-voyager.dts": [
+   "MM-002 qhee-code@85800000 memory@85e00000",
+   "MM-002 qhee-code@85800000 smem-mem@86000000",
+   "MM-002 splash@9d400000 framebuffer@9d400000",
+   "MM-003 qhee-code@85800000 memory@86200000"
+  ],
+  "sm8550-sony-xperia-yodo-pdx234.dts": [
+   "MM-002 oem-vm-region@f8400000 memory@f8b00000"
   ]
  },
  "analyze_dtb": {},

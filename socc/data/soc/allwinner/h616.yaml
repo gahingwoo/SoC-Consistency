@@ -77,8 +77,8 @@ zones_without_cooling:
 iommu_masters:
   - "allwinner,sun50i-h616-video-engine"
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "allwinner,sun50i-a64-sid"

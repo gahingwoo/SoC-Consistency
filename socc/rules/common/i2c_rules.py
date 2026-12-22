@@ -1,4 +1,4 @@
-"""Rockchip I2C rules."""
+"""I2C address rules (BUS-404)."""
 
 import re
 from typing import Dict, List
@@ -12,7 +12,7 @@ from ..base import BaseRule, CheckContext, iter_compatibles
 _ADDRESS_MASK = 0x3FFFFFFF
 
 
-def _is_i2c_bus(node: IRNode) -> bool:
+def is_i2c_bus(node: IRNode) -> bool:
     return bool(re.match(r"i2c(@|-?\d|$)", node.name)) or any(
         c.endswith("-i2c") for c in iter_compatibles(node)
     )
@@ -22,8 +22,8 @@ class BUS404DuplicateI2cAddress(BaseRule):
     """BUS-404: Duplicate I2C Address
 
     Basis: rk3588-rock-5b-5bp-5t.dtsi, where &i2c1 has
-    ``vdd_npu_s0: regulator@42`` with ``reg = <0x42>``.  On all mainline
-    RK3588 / RK3576 boards the enabled devices of a bus have distinct addresses.
+    ``vdd_npu_s0: regulator@42`` with ``reg = <0x42>``.  On all mainline arm64
+    boards of the supported vendors the enabled devices of a bus have distinct addresses.
     """
 
     code = "BUS-404"
@@ -35,7 +35,7 @@ class BUS404DuplicateI2cAddress(BaseRule):
         """Compare reg of the enabled children of every enabled I2C bus."""
         violations: List[Violation] = []
         for bus in model.nodes.values():
-            if not _is_i2c_bus(bus) or not model.is_enabled(bus):
+            if not is_i2c_bus(bus) or not model.is_enabled(bus):
                 continue
             users: Dict[int, List[IRNode]] = {}
             for device in bus.children:
@@ -61,6 +61,6 @@ class BUS404DuplicateI2cAddress(BaseRule):
         return violations
 
 
-def register_rockchip_i2c_rules(registry, soc_name: str) -> None:
-    """Register Rockchip I2C rules."""
+def register_i2c_rules(registry, soc_name: str = "common") -> None:
+    """Register BUS-404."""
     registry.register(BUS404DuplicateI2cAddress(), soc_name)

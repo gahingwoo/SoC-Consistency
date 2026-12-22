@@ -8,6 +8,7 @@ import yaml
 
 from socc.model import SoC, Violation
 
+from .._peripherals import is_supply
 from ..base import BaseRule, CheckContext, iter_compatibles
 from ._supplies import core_supplies, supply_consumers, voltage_limits_uv
 
@@ -19,7 +20,8 @@ class PD001SupplyNotFound(BaseRule):
 
     Covers ``*-supply`` only; ``power-domains`` is checked by PD-010.
     Basis: rk3588-rock-5b-5bp-5t.dtsi, e.g. ``vin-supply = <&vcc5v0_sys>;``
-    names the label of a regulator node.
+    names the label of a regulator node.  Registered for every vendor but Allwinner,
+    which has AW-001; is_supply() tells what else mainline takes supplies from.
     """
 
     code = "PD-001"
@@ -30,41 +32,34 @@ class PD001SupplyNotFound(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Check that every referenced supply exists and is a regulator."""
         violations: List[Violation] = []
-
-        for device_name, supplies in model.device_supplies.items():
-            for supply in supplies:
-                if supply.split(":", 1)[0] not in model.power_tree.nodes:
-                    target = model.resolve(f"&{supply}")
-                    violations.append(
-                        self._missing(device_name, supply, f"/{device_name}")
-                        if target is None else
-                        self._not_a_regulator(device_name, supply, target.path))
-
-        # Regulators, PMICs and power domains are not in device_supplies.
-        paths = {node.path for node in model.devices.values()}
         regulators = {regulator.path for regulator in model.power_tree.nodes.values()}
+
+        if not model.nodes:  # hand-built model
+            for device_name, supplies in model.device_supplies.items():
+                violations += [self._missing(device_name, supply, f"/{device_name}")
+                               for supply in supplies
+                               if supply.split(":", 1)[0] not in model.power_tree.nodes]
+
         for node in model.nodes.values():
-            if node.path in paths or model.is_overlay:
-                continue
             for prop, value in node.properties.items():
                 if not prop.endswith("-supply"):
                     continue
                 for ref, target, _ in model.phandle_args(value, None):
                     if target is None:
-                        violations.append(
-                            self._missing(node.name, str(ref).lstrip("&"), node.path))
-                    elif target.path not in regulators:
+                        if not model.is_overlay:  # else defined in the base tree
+                            violations.append(
+                                self._missing(node.name, str(ref).lstrip("&"), node.path))
+                    elif target.path not in regulators and not is_supply(target):
                         violations.append(self._not_a_regulator(
                             node.name, model.ref_name(ref, target), target.path, node.path))
         return violations
 
-    def _not_a_regulator(self, device: str, supply: str, path: str,
-                         location: str = "") -> Violation:
+    def _not_a_regulator(self, device: str, supply: str, path: str, location: str) -> Violation:
         return self._create_violation(
             message=f"Device {device} takes its supply from {supply!r} ({path}), which is not a regulator.",
             impact=f"Device {device} cannot obtain this supply; its driver may fail to probe.",
             suggestion="Point the supply property at a regulator node.",
-            location=location or f"/{device}",
+            location=location,
             affected_nodes=[device, supply],
         )
 
@@ -496,6 +491,4 @@ def register_rockchip_power_rules(registry, soc_name: str) -> None:
     registry.register(PD004VoltageOutOfRange(), soc_name)
     registry.register(PD005LoadImbalance(), soc_name)
     registry.register(PD006OrphanedRegulator(), soc_name)
-    registry.register(PD010PowerDomainNotFound(), soc_name)
     registry.register(PD011SupplyOutsideMainlineRange(), soc_name)
-    registry.register(PD012InvertedVoltageRange(), soc_name)

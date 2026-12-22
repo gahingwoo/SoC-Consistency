@@ -17,6 +17,7 @@ from socc.model import SoC, Violation
 from .._mainline import mainline_data
 from .._peripherals import operating_points
 from ..base import BaseRule, CheckContext, iter_compatibles
+from .power_rules import soc_has
 
 
 class QC101GCCMissing(BaseRule):
@@ -43,7 +44,7 @@ class QC101GCCMissing(BaseRule):
             for compat in iter_compatibles(node)
         )
 
-        if not found and not model.is_overlay:
+        if not found and not model.is_overlay and soc_has(context.soc_name, "clock_providers"):
             violations.append(
                 self._create_violation(
                     message=(

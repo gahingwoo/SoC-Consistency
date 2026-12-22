@@ -302,8 +302,8 @@ def test_a_name_inside_a_word_is_no_soc():
     # arch/arm64/boot/dts/ti/k3-am642-tqma64xxl-mbax4xxl.dts
     root = SimpleNamespace(properties={"compatible": [
         "tq,am642-tqma6442l-mbax4xxl", "tq,am642-tqma6442l", "ti,am642"]})
-    assert detect_soc_from_model(SimpleNamespace(nodes={"/": root})) == "unknown"
-    names = {"k3-am642-tqma64xxl-mbax4xxl.dts": "unknown", "mt7986a-bananapi-bpi-r3.dts": "unknown",
+    assert detect_soc_from_model(SimpleNamespace(nodes={"/": root})) == "am642"
+    names = {"k3-am642-tqma64xxl-mbax4xxl.dts": "am642", "mt7986a-bananapi-bpi-r3.dts": "mt7986a",
              "sun50i-a64-pine64.dts": "sun50i-a64", "pine-a64.dts": "sun50i-a64",
              "h6-board.dts": "sun50i-h6", "board-h6.dts": "sun50i-h6",
              "sm1-board.dts": "meson-sm1"}
@@ -333,7 +333,7 @@ def test_check_reads_a_dtb_without_an_option(tmp_path):
 
 
 @pytest.mark.parametrize("compatible, words", [
-    ("mediatek,mt8195", "only the common rules ran"), ("allwinner,sun55i-a733", "was not tested")])
+    ("renesas,r8a779g0", "only the common rules ran"), ("allwinner,sun55i-a733", "was not tested")])
 def test_check_says_when_the_soc_is_not_covered(tmp_path, compatible, words):
     dts = tmp_path / "board.dts"
     dts.write_text(f'/dts-v1/; / {{ compatible = "a,b", "{compatible}"; }};')

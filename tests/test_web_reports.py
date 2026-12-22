@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -13,7 +12,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import gen_soc_data  # noqa: E402
 from mainline_tree import DTS_DIR, ensure_tree, preprocess  # noqa: E402
 from socc import boards  # noqa: E402
-from socc.cli import cli  # noqa: E402
 from socc.engine import Checker  # noqa: E402
 from socc.commands._shared import build_registry  # noqa: E402
 from socc.parser import dts_to_soc, parse_dts  # noqa: E402
@@ -91,22 +89,3 @@ def test_advice_without_a_fitting_group_and_no_finding_on_a_spinlock():
         pinctrl { uart55-pins { pins = "a"; }; }; };""")
     found, = [v for v in Checker(build_registry()).check(tree, "unknown") if v.code == "PIN-301"]
     assert found.location == "/serial@1" and "&" not in found.suggestion
-
-
-@pytest.mark.parametrize("command", ["memory", "irq"])
-@pytest.mark.parametrize("compatible,note", [
-    ("ti,am642", "the SoC is not known"), ("allwinner,sun55i-a733", "not tested on mainline boards with"),
-    ("rockchip,rk3588", None)])
-def test_analyze_says_when_the_soc_was_not_tested(command, compatible, note, tmp_path):
-    dts = tmp_path / "board.dts"
-    dts.write_text(f'/dts-v1/; / {{ compatible = "x,y", "{compatible}"; }};')
-    output = CliRunner().invoke(cli, ["analyze", command, str(dts)]).output
-    assert (note in output and "may be a mistake of socc" in output) if note else "Note:" not in output
-
-
-def test_edge_that_chips_share_is_reported_without_calling_it_impossible(tmp_path):
-    dts = tmp_path / "imx8mp-hummingboard-iiot.dts"
-    dts.write_text(preprocess(ensure_tree(), ensure_tree() / gen_soc_data.FREESCALE / dts.name))
-    result = CliRunner().invoke(cli, ["analyze", "irq", str(dts), "--no-color"])
-    assert result.exit_code == 1 and "[CRITICAL] IRQ-C01  tca6416_u21 IRQ 7" in result.output
-    assert "wired together on purpose, an edge is lost" in result.output

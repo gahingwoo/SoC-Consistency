@@ -15,6 +15,8 @@ ALLWINNER_SOC_NAMES = {
     "sun50i-h616",
     "sun50i-h618",
     "sun50i-a64",
+    "sun50i-a100",
+    "sun50i-a133",   # shares sun50i-a100.dtsi
     "sun55i-a523",
     "sun55i-a527",   # A527/T527 — big.LITTLE A55+A510, NPU
     "sun55i-a733",   # A733 — industrial/automotive sun55i variant

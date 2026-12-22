@@ -220,6 +220,13 @@ clocks:
 3. Register the new SoC in `socc/commands/_shared.py`: `build_registry()`,
    `ALL_SOC_CHOICES` and `auto_detect_soc()`.
 
+A vendor without rules of its own needs no rule pack.  Add the SoC to `CHECK_SOCS` in
+`scripts/gen_soc_data.py` and to `_DATA_FILE` in `socc/rules/_mainline.py` (its name is
+the last part of the root `compatible`), copy the head of `socc/data/soc/ti/am625.yaml`
+with the two GENERATED markers, and run `python scripts/gen_soc_data.py`.  Then list the
+boards in `tests/test_vendors_mainline.py`: every finding that is left has to be looked
+up in the source, for in mainline the rule is wrong until the source proves it right.
+
 ---
 
 ## Coding Conventions

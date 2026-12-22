@@ -207,19 +207,27 @@ class RegNameMismatchRule(BaseRule):
 def _numbers_its_children(node) -> bool:
     """Bindings that number their children in decimal.
 
-    kodiak.dtsi, compute-cb@11 with ``reg = <11>`` below "qcom,fastrpc", and
+    kodiak.dtsi, compute-cb@11 with ``reg = <11>`` below "qcom,fastrpc",
     sdm845-db845c.dts, dai@22 with ``reg = <QUATERNARY_MI2S_RX>`` (22) below
-    "qcom,q6afe-dais".
+    "qcom,q6afe-dais", and qcs8550-ayntec-common.dtsi, dai@16 with
+    ``reg = <PRIMARY_MI2S_RX>`` (16) below "qcom,q6apm-lpass-dais".
     """
-    return any(c in ("qcom,fastrpc", "qcom,q6afe-dais") for c in iter_compatibles(node))
+    return any(c in ("qcom,fastrpc", "qcom,q6afe-dais", "qcom,q6apm-lpass-dais")
+               for c in iter_compatibles(node))
 
 
 def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
     """Bindings whose unit address is not simply the first reg address."""
-    if "arm,gic-400" in iter_compatibles(node):
+    if {"arm,gic-400", "nvidia,tegra210-agic"} & set(iter_compatibles(node)):
         # rk3308.dtsi: interrupt-controller@ff580000 names the GIC aperture;
-        # the distributor in reg starts 4 KiB into it.
-        return regions[0][0] == wanted + 0x1000
+        # the distributor in reg starts 4 KiB into it, and so it does in the
+        # interrupt-controller@2a40000 of tegra186.dtsi.  In fsl-ls1046a.dtsi
+        # (interrupt-controller@1400000, reg 0x1410000) and mt7622.dtsi it is 64 KiB.
+        return regions[0][0] - wanted in (0x1000, 0x10000)
+    if "bits" in node.properties and unit.count(",") == 1:
+        # Fuse cells that share a byte: pciephy-rx-ln0@191,2 with reg = <0x191 0x1>
+        # and bits = <4 4> in mt8195.dtsi
+        return int(unit.split(",")[0], 16) == regions[0][0]
     if (_cell_count(node.parent, "#address-cells", 2) == 2
             and _cell_count(node.parent, "#size-cells", 1) == 0):
         # Two independent numbers, the first of which is the unit address:

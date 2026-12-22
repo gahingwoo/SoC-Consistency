@@ -32,8 +32,8 @@ def audit_bindings(dts_file: str, target: str, soc: Optional[str],
 
     Reported are names of vendor kernels that mainline renamed or dropped (exit code 1),
     and, as a hint, enabled nodes with no compatible string that a mainline board of
-    the supported vendors uses. Mainline may still support those: only the boards of
-    Rockchip, Allwinner, Amlogic, i.MX 8/9 and Qualcomm were looked at. Properties are
+    the supported vendors uses. Mainline may still support those: only boards were
+    looked at, not the drivers. Properties are
     not checked; use dt-validate for that ('socc check --binding').
 
     \b

@@ -500,7 +500,8 @@ def version():
     """Show version information."""
     click.echo(f"socc version {__version__}")
     click.echo("SoC-Consistency Device Tree Checker")
-    click.echo("Supported vendors: Rockchip, Allwinner, Amlogic, Qualcomm, NXP")
+    click.echo("Supported vendors: Rockchip, Allwinner, Amlogic, Qualcomm, NXP, "
+               "TI, MediaTek, NVIDIA, Broadcom, CIX")
 
 
 # ── findings, as ``socc check`` reports them ─────────────────────────────────

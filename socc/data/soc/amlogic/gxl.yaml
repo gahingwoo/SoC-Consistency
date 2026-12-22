@@ -40,8 +40,8 @@ gpio_banks:
   - {bank: GPIOCLK, base: 0xc88344b0, pins: 2}
   - {bank: GPIOAO, base: 0xc8100014, pins: 10}
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "amlogic,gxl-crypto"

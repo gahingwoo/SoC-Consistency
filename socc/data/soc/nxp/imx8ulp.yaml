@@ -48,13 +48,26 @@ scmi_soc_sensors: [0]
 zones_without_cooling:
   cpu-thermal: [trip0]
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "fsl,sec-v4.0"
     - "fsl,sec-v4.0-job-ring"
   disabled: []
+
+# Interrupt lines (controller, type, number) that the dtsi gives to devices which
+# it does not relate otherwise. `suspect`: one device type, whose other instances
+# have a line of their own; probably a mistake in the dtsi (analyze irq, IRQ-C01)
+shared_interrupts:
+  - line: "/interrupt-controller@2d400000 0 82"
+    nodes:
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@1000", "/soc@0/bus@29000000/crypto@292e0000/jr@2000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@1000", "/soc@0/bus@29000000/crypto@292e0000/jr@3000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@1000", "/soc@0/bus@29000000/crypto@292e0000/jr@4000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@2000", "/soc@0/bus@29000000/crypto@292e0000/jr@3000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@2000", "/soc@0/bus@29000000/crypto@292e0000/jr@4000"]
+      - ["/soc@0/bus@29000000/crypto@292e0000/jr@3000", "/soc@0/bus@29000000/crypto@292e0000/jr@4000"]
 
 # Over the 2 mainline boards arch/arm64/boot/dts/freescale/imx8ulp-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,

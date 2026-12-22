@@ -72,6 +72,12 @@ _CONSUMER_KEYWORDS = (
     "buzzer", "vibrator", "ir-tx", "ir-receiver",
     # meson-gxl-s905x-p212.dtsi, wifi32k: a clock made from a PWM output
     "pwm-clock",
+    # k3-am62-main.dtsi, spinlock@2a000000: "ti,am64-hwspinlock" is no SPI
+    "hwspinlock",
+    # mt8183.dtsi: "mediatek,mt8183-uart-dma" is the DMA engine of the UARTs
+    "uart-dma",
+    # sm8550.dtsi, geniqup@9c0000: the wrapper of the I2C controllers below it
+    "geni-se",
 )
 
 # A device tree node name that states the function (DT specification 2.2.2).
@@ -143,13 +149,27 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
     * a PWM controller whose consumer selects the output pad: ac200-clk
       ("pwm-clock") in sun50i-h6.dtsi (linux-next) has pwms = <&pwm 1 42 0> and
       pinctrl-0 = <&pwm1_pin>, and sun50i-h6-tanix.dtsi only enables &pwm.
+    * NVIDIA: one state of the pinmux node itself sets all pads of the board
+      (tegra210-p2597.dtsi, pinmux@700008d4 with pinctrl-0 = <&state_boot>), or the
+      boot loader does (no board on tegra234.dtsi has pin groups).
+    * NXP Layerscape: the reset configuration word muxes the pads.  fsl-ls1028a.dtsi
+      and most others have no pin controller at all; the one in fsl-lx216x.dtsi
+      changes fields of that word at run time.
+    * "qcom,sa8797p-geni-*" in nord-gearvm.dtsi: firmware owns the clocks and pads.
+    * the pads are selected in another node; see _other_node_selects_pads().
     """
     compatibles = iter_compatibles(node)
     if "i2c-gpio" in compatibles and "sda-gpios" in node.properties:
         return True
+    if any(c.startswith("qcom,sa8797p-geni-") for c in compatibles):
+        return True
     if any(c == "rockchip,rk3399-sdhci-5.1" or c.startswith("i2c-mux-") for c in compatibles):
         return True
     if "#pwm-cells" in node.properties and _pwm_consumer_selects_pad(model, node):
+        return True
+    if model.is_built_on("nvidia") or _is_layerscape(model):
+        return True
+    if _other_node_selects_pads(model, node):
         return True
     if not model.is_built_on("rockchip"):
         return False
@@ -166,7 +186,8 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
     return dtsi_sets_no_pins and _is_console(model, node)
 
 
-_PIN_PROPS = ("rockchip,pins", "pins", "pinmux", "groups", "fsl,pins", "allwinner,pins")
+_PIN_PROPS = ("rockchip,pins", "pins", "pinmux", "groups", "fsl,pins", "allwinner,pins",
+              "pinctrl-single,pins", "brcm,pins", "nvidia,pins")
 
 
 def fitting_pin_groups(model: SoC, node: IRNode) -> List[str]:
@@ -213,6 +234,40 @@ def _advice(model: SoC, node: IRNode, name: str, signals: str) -> str:
             "schematic.")
 
 
+def _is_layerscape(model: SoC) -> bool:
+    root = model.nodes.get("/")
+    return root is not None and any(
+        re.match(r"fsl,(ls|lx)\d", c) for c in iter_compatibles(root))
+
+
+def _other_node_selects_pads(model: SoC, node) -> bool:
+    """True if another node has the pins of the controller *node*.
+
+    * bcm2711-rpi.dtsi, i2c0mux ("i2c-mux-pinctrl") with i2c-parent = <&i2c0>
+      switches the pads of i2c0;
+    * bcm2835-common.dtsi, hdmi with ddc = <&i2c2>: the DDC lines of the SoC's HDMI
+      output have no pin groups;
+    * k3-am65-iot2050-arduino-connector.dtsi: the pin controller itself has states
+      such as "d0-uart0-rxd"; pinctrl-0 selects them, user space may change them.
+    """
+    for other in model.nodes.values():
+        if not other.properties.keys() & {"i2c-parent", "ddc", "pinctrl-1"}:
+            continue
+        compatibles = iter_compatibles(other)
+        prop = ("i2c-parent" if "i2c-mux-pinctrl" in compatibles else
+                "ddc" if any(re.fullmatch(r"brcm,bcm2\d+-hdmi\d?", c) for c in compatibles) else None)
+        if prop in other.properties and any(
+                target is not None and target.path == node.path for _, target, _ in model.phandle_args(other.properties[prop], None)):
+            return True
+        if "#pinctrl-cells" in other.properties and "pinctrl-1" in other.properties:
+            bus = _classify_bus(node.name, _compatible_str(node.properties))
+            states = [v for p, v in other.properties.items() if re.fullmatch(r"pinctrl-\d+", p)]
+            if any(group is not None and re.search(rf"-{bus}\d*-", group.name)
+                   for _, group, _ in model.phandle_args(states, None)):
+                return True
+    return False
+
+
 def _pwm_consumer_selects_pad(model: SoC, controller) -> bool:
     """True if an enabled consumer of *controller* has a PWM group in pinctrl-0."""
     for consumer in model.nodes.values():
@@ -256,16 +311,17 @@ def _may_be_console(model: SoC, node) -> bool:
     return chosen is None or not chosen.properties.get("stdout-path") or _is_console(model, node)
 
 
-def uarts(model: SoC) -> Iterator[Tuple[IRNode, bool]]:
-    """Yield (enabled UART of the SoC, whether it has pinctrl-0).
+def bus_controllers(model: SoC) -> Iterator[Tuple[IRNode, str, bool]]:
+    """Yield (bus controller of the SoC, its type, whether it has pinctrl-0).
 
-    For scripts/gen_soc_data.py, which derives `uarts_without_pins` from it.
+    For scripts/gen_soc_data.py, which derives `uarts_without_pins` and
+    `controllers_without_pins` from it.
     """
     for node in model.devices.values():
         compatible = _compatible_str(node.properties)
-        if (compatible and model.is_enabled(node) and not _is_bus_child(node)
-                and _classify_bus(node.name, compatible) in ("uart", "serial")):
-            yield node, "pinctrl-0" in node.properties
+        bus = _classify_bus(node.name, compatible) if compatible and not _is_bus_child(node) else None
+        if bus is not None:
+            yield node, bus, "pinctrl-0" in node.properties
 
 
 # ── Rule class ────────────────────────────────────────────────────────────────
@@ -285,6 +341,14 @@ class PIN301PhantomPinmux(BaseRule):
     boot loader has set up the pads of these consoles.  E.g. ``&uart2 { status =
     "okay"; }`` in sm8150-hdk.dts and every other SM8150 board, and serial@a90000
     of sm8150.dtsi has no pins.
+
+    Nor are those in `controllers_without_pins` of the data file:
+      * a kind that has no pins anywhere in mainline: the "ti,am64-sdhci-8bit" of
+        k3-am62p5-sk.dts (eMMC) and the "mediatek,mt8195-hdmi-ddc" have pads of
+        their own, and the UART of s32g2.dtsi is set up by the boot loader;
+      * one that the SoC dtsi leaves enabled, while the board does not mention it:
+        pwm@5a190000 of imx8-ss-dma.dtsi has no status, and only the boards that
+        use it add pins (imx8x-colibri.dtsi).
     """
 
     code = "PIN-301"
@@ -302,7 +366,9 @@ class PIN301PhantomPinmux(BaseRule):
         violations: List[Violation] = []
         if model.is_overlay:
             return violations  # pinctrl-0 may be set in the base tree
-        without_pins = mainline_data(context.soc_name).get("uarts_without_pins", ())
+        data = mainline_data(context.soc_name)
+        without_pins = data.get("uarts_without_pins", ())
+        known = data.get("controllers_without_pins", {"compatibles": (), "enabled_by_dtsi": ()})
 
         for node_name, ir_node in model.devices.items():
             props = ir_node.properties
@@ -332,6 +398,10 @@ class PIN301PhantomPinmux(BaseRule):
 
             if ((ir_node.path in without_pins and _may_be_console(model, ir_node))
                     or _pads_need_no_pinctrl(model, ir_node)):
+                continue
+
+            if (iter_compatibles(ir_node)[:1] and iter_compatibles(ir_node)[0] in known["compatibles"]
+                    or "status" not in props and ir_node.path in known["enabled_by_dtsi"]):
                 continue
 
             # Bus slaves (e.g. a spi-nor flash under a SPI controller) get

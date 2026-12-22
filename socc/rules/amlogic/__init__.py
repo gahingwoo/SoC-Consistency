@@ -4,6 +4,7 @@ from .power_rules import ML001AOEEDomainMismatch, ML002MissingVDDAO, ML003PowerT
 from .clock_rules import ML101CLKCMissing, ML102InvalidClockFrequency, ML103AOClockCrossing
 from .gpio_rules import ML201GPIOControllerMissing, ML202GPIOBankVoltageMismatch, ML203AOPinctrlCrossing
 from .sec_rules import ML301SecureMonitorMissing, register_amlogic_sec_rules
+from ..rockchip.power_rules import PD001SupplyNotFound  # not specific to Rockchip
 
 
 # Amlogic SoC family names recognized by this rule set
@@ -22,6 +23,10 @@ AMLOGIC_SOC_NAMES = {
     "amlogic-c3",
     "amlogic-a4",
     "amlogic-a5",
+    "amlogic-a9",
+    "amlogic-s6",
+    "amlogic-s7",
+    "amlogic-s7d",
 }
 
 
@@ -33,6 +38,7 @@ def register_amlogic_rules(registry, soc_name: str) -> None:
         soc_name: SoC family name, e.g. ``"meson-gxbb"`` or ``"meson-g12b"``.
     """
     # Power domain rules
+    registry.register(PD001SupplyNotFound(), soc_name)
     registry.register(ML001AOEEDomainMismatch(), soc_name)
     registry.register(ML002MissingVDDAO(), soc_name)
     registry.register(ML003PowerTreeCycle(), soc_name)

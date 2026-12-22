@@ -49,8 +49,8 @@ iommu_masters:
   - "qcom,pcie-msm8998"
   - "qcom,wcn3990-wifi"
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled: []
   disabled: []

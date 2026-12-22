@@ -66,8 +66,8 @@ iommu_masters:
   - "qcom,slim-ngd-v1.5.0"
   - "qcom,wcn6750-wifi"
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "qcom,inline-crypto-engine"

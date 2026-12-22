@@ -67,6 +67,19 @@ CHECK = [
     ("sm8250-xiaomi-pipa.dts", "MM-006", "xbl-aop@80700000"),
     # pm7250b.dtsi: channel@2 { reg = <ADC5_CHG_TEMP>; } (6), on the boards that include it
     ("*", "MM-006", "channel@2"),
+    # Pads of two devices; pinctrl refuses them to the one that probes last.
+    # imx8mp-kontron-osm-s.dtsi: gpio1grp, selected by &gpio1, has GPIO1_IO00 and
+    # GPIO1_IO01, which the resets of the PHYs need (ethphy1grp and ethphy0grp)
+    ("imx8mp-kontron-bl-osm-s.dts", "PIN-203", "ethernet-phy@*"),
+    ("imx8mp-kontron-smarc-eval-carrier.dts", "PIN-203", "ethernet-phy@*"),
+    # imx8mm-innocomm-wb15.dtsi: usdhc2-gpio-grp of the SD card has SD2_RESET_B, the
+    # enable pin of regulator-vsd-3v3
+    ("imx8mm-innocomm-wb15-evk.dts", "PIN-203", "*"),
+    # &pwm1 and the ADC both select SPDIF_EXT_CLK
+    ("imx8mn-dimonoff-gateway-evk.dts", "PIN-203", "*"),
+    # imx8mn-var-som.dtsi enables &sai5 and a CAN controller, whose pads the board uses for
+    # its interrupts, keys and rotary encoder
+    ("imx8mn-rve-gateway.dts", "PIN-203", "*"),
     # Two enabled devices select one pad.  rk3368-evb-act8846.dts: GPIO3_B0 is in
     # rmii_pins and in pwm0_pin
     ("rk3368-evb-act8846.dts", "PIN-203", "pwm@ff680000"),
@@ -82,6 +95,75 @@ CHECK = [
     # rk3368-lion.dtsi: &uart3 { status = "okay"; } without pins, which rk3368.dtsi leaves
     # to the board
     ("rk3368-lion-haikou.dts", "PIN-301", "serial@ff1b0000"),
+    # ── errors on the boards of gen_soc_data.CHECK_SOCS ──
+    # cpu@1 { reg = <0x100>; }, numbered instead of named after reg
+    *(("bcm2712-*", "MM-006", f"cpu@{n}") for n in (1, 2, 3)),
+    *(("mt6779-*", "MM-006", f"cpu@{n}") for n in range(1, 8)),
+    *(("tegra186-*", "MM-006", f"cpu@{n}") for n in (2, 3, 4, 5)),
+    # imx8qxp-ss-vpu.dtsi gives &vpu_core0 and &vpu_core1 another reg (0x2d040000)
+    ("imx8qxp-*", "MM-006", "vpu-core@2d0[89]0000"),
+    ("imx8dx-*", "MM-006", "vpu-core@2d0[89]0000"),
+    ("imx8dxp-*", "MM-006", "vpu-core@2d0[89]0000"),
+    # partition@1 { reg = <0x800000 0x800000>; }
+    ("imx91-11x11-frdm-s.dts", "MM-006", "partition@[1234]"),
+    # frame@b120000 { reg = <0x0b121000 0x1000>, ... }
+    *((f"ipq{n}-*", "MM-006", "frame@b120000") for n in ("5018", "5332", "6018", "8074", "9574")),
+    # ipq5332-rdp-common.dtsi enables &qpic_nand on GPIO 8 to 13, these boards also
+    # the eMMC, which needs the same pads
+    *((f"ipq5332-rdp{n}.dts", "PIN-203", "spi@79b0000") for n in ("441", "468", "474")),
+    # channel@131 { reg = <ADC5_AMUX_THM1_100K_PU>; } (0x83): decimal unit address
+    ("ipq8074-hk01.dts", "MM-006", "channel@*"),
+    ("qcs404-*", "MM-006", "channel@*"),
+    # base2@208 { reg = <0x209 2>; }
+    ("qcs404-*", "MM-006", "base2@208"),
+    # serdes0_qsgmii_link: phy@1 { reg = <2>; }
+    ("k3-j7200-common-proc-board.dts", "MM-006", "phy@1"),
+    # icssg1_mem: memories@b100000 { reg = <0x0 0x2000>, ... }
+    ("k3-j721e-*", "MM-006", "memories@b100000"),
+    # ls1046mdio1: mdio@1 { reg = <0x20>; }
+    ("fsl-ls1046a-qds.dts", "MM-006", "mdio@1"),
+    # msm8916-modem-qdsp6.dtsi: dai@20 { reg = <TERTIARY_MI2S_TX>; } (21; 20 is RX)
+    ("msm89[1-3]*", "MM-006", "dai@20"),
+    ("msm8216-*", "MM-006", "dai@20"),
+    # dai@20 { reg = <SECONDARY_MI2S_RX>; } (18)
+    ("qrb4210-rb2.dts", "MM-006", "dai@20"),
+    # msm8916-motorola-common.dtsi: rmi4-f11@11 { reg = <11>; }, 0x11 on other boards
+    ("msm8916-motorola-*", "MM-006", "rmi4-f11@11"),
+    # &blsp_uart2 { status = "okay"; } without pins, unlike the other MSM8916 boards
+    ("msm8916-wiko-chuppito.dts", "PIN-301", "serial@78b0000"),
+    # The same: &uart0, &spi0 and &epwm0
+    ("mt6795-evb.dts", "PIN-301", "serial@11002000"),
+    ("mt8183-evb.dts", "PIN-301", "serial@11002000"),
+    ("mt8183-pumpkin.dts", "PIN-301", "serial@11002000"),
+    ("mt8195-cherry-*", "PIN-301", "serial@11001100"),
+    ("mt7986a-acelink-ew-7886cax.dts", "PIN-301", "spi@1100a000"),
+    ("k3-am625-tqma62xx-mba62xx.dts", "PIN-301", "pwm@230[01]0000"),
+    # touchscreen-pins and sdio-pins both have GPIO102
+    ("mt6795-sony-xperia-m5.dts", "PIN-203", "mmc@11250000"),
+    # sysirq: interrupt-controller@10200620 { reg = <0 0x10220620 0 0x20>, ... }
+    ("mt6797-*", "MM-006", "interrupt-controller@10200620"),
+    # switch@0 { reg = <31>; }
+    ("mt7986[ab]-rfb.dts", "MM-006", "switch@0"),
+    # mt8186-corsola-starmie.dtsi: `/delete-node/ pp3300_disp_x;` lacks the &, so the
+    # regulator of mt8186-corsola.dtsi stays and claims GPIO153 as well
+    ("mt8186-corsola-starmie-*", "PIN-203", "en-regulator-pp6000-mipi-disp"),
+    # ipa-gsi@8a3a0000 { reg = <0x0 0x8a310000 ...>; }
+    ("sar2130p-*", "MM-006", "ipa-gsi@8a3a0000"),
+    # gpu-speed-bin@41a0 { reg = <0x41a2 0x2>; }, hstx-trim@240 { reg = <0x243 0x1>; }
+    ("sd[am]6*", "MM-006", "gpu-speed-bin@41a0"),
+    ("sd[am]6*", "MM-006", "hstx-trim@240"),
+    # talos.dtsi: hstx-trim@1f8 { reg = <0x1fb 0x1>; }
+    ("qcs615-*", "MM-006", "hstx-trim@1f8"),
+    ("talos-*", "MM-006", "hstx-trim@1f8"),
+    # framebuffer@9d400000 { reg = <0 0x5c000000 ...>; }
+    ("sm4250-oneplus-billie2.dts", "MM-006", "framebuffer@9d400000"),
+    # channel@503 { reg = <ADC5_GEN3_DIE_TEMP(PMK8550VE_SID)>; } (0x803)
+    ("sm8650-hdk.dts", "MM-006", "channel@503"),
+    ("sm8650-qrd.dts", "MM-006", "channel@503"),
+    ("sm8650-valve-deckard.dts", "MM-006", "channel@503"),
+    # hamoa-pmics.dtsi, pmk8550_gpios: gpio@8800 { reg = <0xb800>; }
+    *((f"{name}-*", "MM-006", "gpio@8800")
+      for name in ("hamoa", "x1e*", "x1p*", "purwa")),
     # ── warnings ──
     # vdc_5v has regulator-max-microvolt = <500000> in sdm845-db845c.dts, a zero short
     ("[!r]*", "PD-007", "lt9611-vdd18-regulator"),
@@ -131,6 +213,32 @@ CHECK = [
     ("rk*", "PWR-101", "regulator-*"),
     ("rk*", "PWR-101", "vcc5v0-host"),
     ("rk*", "PWR-102", "pmic@1b"),  # rk808 of three rk3368 boards
+    # The same on the boards of gen_soc_data.CHECK_SOCS
+    # Core regulators without vin-supply on boards whose other regulators have one
+    ("*", "PD-007", "max77621@1b"), ("*", "PD-007", "regulator@1c"),
+    ("*", "PD-007", "regulator-0v9"), ("*", "PD-007", "regulator-1-2"), ("*", "PD-007", "regulator-6"),
+    ("*", "PD-007", "regulator-rtmr0-1p15"), ("*", "PD-007", "regulator-rtmr1-1p15"),
+    ("*", "PD-007", "regulator-rtmr2-1p15"), ("*", "PD-007", "regulator-v0p9"),
+    ("*", "PD-007", "regulator-vcc-1v2-hdmi"), ("*", "PD-007", "regulator-vdd-cdc-1v2-aud"),
+    ("*", "PD-007", "regulator-vdd-cpu-fixed"), ("*", "PD-007", "regulator-vdd-gpu"),
+    ("*", "PD-007", "regulator-vsys-io-1v2"), ("*", "PD-007", "regulator@40"),
+    ("*", "PD-007", "regulator@43"), ("*", "PD-007", "regulator@60"),
+    # qcs8550-rb5gen2.dts: pcie_upd_3p3 has vin-supply = <&pcie_upd_1p05>
+    ("*", "PD-007", "regulator-pcie-upd-3p3"),
+    # Switchable rails of a peripheral that are regulator-always-on
+    ("*", "PWR-101", "dcdc1"), ("*", "PWR-101", "ldo5"), ("*", "PWR-101", "regulator-3"),
+    ("*", "PWR-101", "regulator-4"), ("*", "PWR-101", "regulator-audio-pwr"),
+    ("*", "PWR-101", "regulator-fec-phy"), ("*", "PWR-101", "regulator-modem-vbat"),
+    ("*", "PWR-101", "regulator-sdcard-en"), ("*", "PWR-101", "regulator-usb-host-vbus"),
+    ("*", "PWR-101", "regulator-usbh-vbus"), ("*", "PWR-101", "regulator-vdd-3v3"),
+    ("*", "PWR-101", "regulator-vdd-3v3-lp0"), ("*", "PWR-101", "regulator-vdd-3v3-sys"),
+    ("*", "PWR-101", "regulator-vdd-5v0-sys"), ("*", "PWR-101", "regulator-vselect"),
+    ("*", "PWR-101", "regulator-wcn-3p3"),
+    # polling-delay-passive = <0> with sensors that have no interrupt:
+    # mt8395-kontron-3-5-sbc-i1200.dts and nord-ride.dts
+    ("*", "THM-003", "cpu-thermal"), ("*", "THM-003", "pcb-bottom-thermal"),
+    ("*", "THM-003", "pcb-top-thermal"), ("*", "THM-003", "sdram0-thermal"),
+    ("*", "THM-003", "sdram1-thermal"), ("*", "THM-003", "ufs-thermal"),
 ]
 
 # socc analyze memory and irq: (boards, code, node names)
@@ -163,4 +271,36 @@ ANALYZE = [
     # over three regions of msm8998.dtsi
     *(("msm8998-sony-xperia-yoshino-*", "MM-002", ["memory@85800000", region])
       for region in ("memory@85e00000", "smem-mem@86000000", "memory@86200000")),
+    # sdm630-sony-xperia-nile.dtsi does the same with qhee_code of sdm630.dtsi
+    *(("sdm630-sony-xperia-*", rule, ["qhee-code@85800000", region]) for rule, region in (
+        ("MM-002", "memory@85e00000"), ("MM-002", "smem-mem@86000000"), ("MM-003", "memory@86200000"))),
+    # The framebuffer has 2160 lines, the memory reserved for it still 1920;
+    # sdm630-sony-xperia-ganges-kirin.dts changes both
+    ("sdm630-sony-xperia-nile-voyager.dts", "MM-002", ["splash@9d400000", "framebuffer@9d400000"]),
+    # rmtfs_mem 0xf8b00000 + 0x280000 is in oem_vm_mem 0xf8400000 + 0x4800000 of sm8550.dtsi
+    ("sm8550-sony-xperia-yodo-pdx234.dts", "MM-002", ["oem-vm-region@f8400000", "memory@f8b00000"]),
+    # dsp_reserved, 0x92400000 + 0x2000000 in imx8qxp.dtsi, covers what the board reserves
+    # for the virtio of the DSP.  imx8qm-var-som.dtsi with the same regions has 0x1000000.
+    *(("imx8qxp-mek.dts", "MM-002", ["dsp@92400000", region]) for region in (
+        "vdev0vring0@942f0000", "vdev0vring1@942f8000", "vdev0buffer@94300000")),
+    # rtc: interrupts = <0 150 4>, "IRQ10_B".  SPI 150 is a context interrupt of the SMMU;
+    # extirq in fsl-ls1088a.dtsi has external interrupt 10 on SPI 10.
+    ("fsl-ls1088a-qds.dts", "IRQ-C01", ["rtc@51", "iommu@5000000"]),
+    # 1 GiB of RAM from 0, although the registers begin at 0x3f000000 (bcm2837.dtsi).
+    # bcm2711-rpi.dtsi has size 0, "Will be filled by the bootloader".
+    *((f"bcm2837-rpi-{board}*", "MM-002", ["memory@0", "timer@7e003000"]) for board in ("2-b", "3-b", "cm3")),
+    # lvts has 0x1000 bytes; mt8183, mt8188, mt8192 and mt8195.dtsi have 0xc00, up to svs
+    ("mt8186-*", "MM-002", ["thermal-sensor@1100b000", "svs@1100bc00"]),
+    # no entry for main_esm in the ranges of k3-am65.dtsi; j7200, j721e, j721s2 and j784s4
+    # have one for theirs ("ESM")
+    ("k3-am65*", "MM-007", ["esm@700000"]),
+    # Edge-triggered outputs on one pin again.  gpio-davinci.c has no level interrupts, so
+    # the K3 boards cannot do better with this wiring.
+    ("k3-am642-hummingboard-t-*", "IRQ-C01", ["humidity-sensor@41", "light-sensor@44"]),
+    ("k3-am642-hummingboard-t.dts", "IRQ-C01", ["humidity-sensor@41", "light-sensor@44"]),
+    ("k3-j7200-common-proc-board.dts", "IRQ-C01", ["pmic@48", "pmic@4c"]),
+    ("k3-j721e-common-proc-board.dts", "IRQ-C01", ["pmic@48", "pmic@4c"]),
+    ("k3-j721e-sk.dts", "IRQ-C01", ["pmic@48", "pmic@4c"]),
+    ("k3-j721s2-common-proc-board.dts", "IRQ-C01", ["pmic@48", "pmic@4c", "pmic@58"]),
+    ("k3-am68-phyboard-izar.dts", "IRQ-C01", ["gpio@20", "gpio@22"]),
 ]

@@ -25,9 +25,12 @@ BINDINGS = "Documentation/devicetree/bindings"
 OUTPUT = ROOT / "socc" / "data" / "bindings.json"
 DTS_DIRS = ("arch/arm64/boot/dts/rockchip", "arch/arm64/boot/dts/allwinner",
             "arch/arm64/boot/dts/amlogic", "arch/arm64/boot/dts/qcom",
+            "arch/arm64/boot/dts/broadcom", "arch/arm64/boot/dts/cix",
+            "arch/arm64/boot/dts/freescale", "arch/arm64/boot/dts/mediatek",
+            "arch/arm64/boot/dts/nvidia", "arch/arm64/boot/dts/ti",
+            "arch/arm/boot/dts/broadcom",
             "arch/arm/boot/dts/allwinner", "arch/riscv/boot/dts/allwinner")
 DTS_FILES = (
-    "arch/arm64/boot/dts/freescale/[!f]*",  # with mba8*, tqma8* and others that boards include
     "arch/arm/boot/dts/*.dtsi",  # cros-ec-*.dtsi, included by Chromebooks
 )
 

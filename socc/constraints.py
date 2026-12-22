@@ -13,6 +13,7 @@ _SECTIONS = {
     "consumer_current_ma": "numbers",
     "clocks": "entries",
     "clock_dividers": "lists",
+    "gpio_allocation": "entries",
     "gpio_voltage": "numbers",
     "device_voltage": "numbers",
     "bus_slaves": "entries",
@@ -61,7 +62,7 @@ def _convert(value: Any, shape: str, where: str) -> Any:
         if not isinstance(value, dict):
             raise ValueError(f"{where} must be a mapping")
         return {
-            key: item if key == "type" else _number(item, f"{where}.{key}")
+            key: item if key in ("type", "bank") else _number(item, f"{where}.{key}")
             for key, item in value.items()
         }
     if shape == "lists":
