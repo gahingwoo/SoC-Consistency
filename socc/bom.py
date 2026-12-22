@@ -18,7 +18,7 @@ Supported column names (case-insensitive, any subset is accepted):
   Description | Desc — free-text description
   Interface | Bus    — bus type keyword (I2C, SPI, UART, …)
   BusNumber | BusNum — integer bus index (1 for I2C1, 2 for SPI2 …)
-  Address | Addr     — hex or decimal I2C/SPI slave address
+  Address | Addr     — hex (0x40, 40h) or decimal I2C/SPI slave address
 
 Minimal supported format (just two columns):
   PartNumber, Address
@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from socc import dt
 from socc.model import SoC
 
 
@@ -259,26 +260,32 @@ def parse_bom_csv(path: str) -> List[BOMEntry]:
 
 
 def _normalise_part(raw: str) -> str:
-    """Strip package, grade, and revision suffixes to get the chip core name."""
-    # e.g. "INA219AIDR" → "ina219", "MAX1617AEE+T" → "max1617"
-    s = raw.lower()
-    # remove common package/temp suffixes  (letters/digits after the base PN)
-    s = re.sub(r"[abcdefghijklmnopqrstuvwxyz]+\d*[\-+_].*$", "", s)
-    # remove leading/trailing whitespace and non-alphanumeric
-    s = re.sub(r"[^a-z0-9]", "", s)
-    return s
+    """Lower case up to the first separator: "MAX1617AEE+T" → "max1617aee"."""
+    return re.split(r"[^a-z0-9]", raw.strip().lower())[0]
 
 
 def _lookup_chip(part_number: str) -> Optional[_ChipInfo]:
-    """Return chip info for a part number, or None if not in the database."""
+    """Return chip info for a part number, or None if not in the database.
+
+    The longest key wins, so that LM75A is not taken for LM75.
+    """
     norm = _normalise_part(part_number)
-    if norm in _CHIP_DB:
-        return _CHIP_DB[norm]
-    # Try prefix match (e.g. "ina219aidr" → "ina219")
-    for key, info in _CHIP_DB.items():
-        if norm.startswith(key) or key.startswith(norm[:6]):
-            return info
-    return None
+    keys = [key for key in _CHIP_DB if _is_part(key, norm)]
+    return _CHIP_DB[max(keys, key=len)] if keys else None
+
+
+def _is_part(chip: str, part: str) -> bool:
+    """True if the normalised part number is *chip* plus a suffix.
+
+    A digit right after the name is another part: rk8060 is not rk806.
+    """
+    return bool(chip) and part.startswith(chip) and not part[len(chip):][:1].isdigit()
+
+
+def _names_part(compatible: str, part_number: str) -> bool:
+    """True if a compatible names the part: "rockchip,rk806" for RK806-1."""
+    chip = _normalise_part(compatible.split(",")[-1])
+    return len(chip) > 3 and _is_part(chip, _normalise_part(part_number))
 
 
 # ── DTS node lookup helpers ───────────────────────────────────────────────────
@@ -291,21 +298,19 @@ def _get_compatible_list(ir_node) -> List[str]:
     return [str(compat).lower()] if compat else []
 
 
-def _get_reg_addr(ir_node) -> Optional[int]:
-    """Try to extract the I2C/SPI slave address from IRNode.properties['reg']."""
-    reg = ir_node.properties.get("reg")
-    if reg is None:
-        return None
-    if isinstance(reg, (int, float)):
-        return int(reg)
-    if isinstance(reg, (list, tuple)) and reg:
-        try:
-            return int(reg[0])
-        except (TypeError, ValueError):
-            pass
-    if isinstance(reg, str):
-        return _parse_int(reg)
-    return None
+def _bus_devices(soc: SoC, entry: BOMEntry) -> List[Tuple[str, object, str]]:
+    """Devices on the bus that *entry* may sit on: ``(key, node, bus)``."""
+    found = []
+    for node in soc.nodes.values():  # soc.devices leaves out regulator@42
+        bus = dt.bus_of(node) if soc.is_enabled(node) else None
+        if bus is None or entry.interface.lower() not in (bus, "", "unknown"):
+            continue
+        if entry.bus_number is not None and node.parent is not None:
+            index = dt.alias_index(soc, node.parent, bus)
+            if index is not None and index != entry.bus_number:
+                continue
+        found.append((node.name, node, bus))
+    return found
 
 
 # ── Core audit logic ──────────────────────────────────────────────────────────
@@ -317,8 +322,15 @@ def audit_bom(soc: SoC, bom_entries: List[BOMEntry]) -> List[BOMViolation]:
 
     for entry in bom_entries:
         chip_info = _lookup_chip(entry.part_number)
+        expected = [c.lower() for c in chip_info.compatible] if chip_info else []
+        devices = _bus_devices(soc, entry)
+        at_address = [d for d in devices
+                      if entry.address is None or dt.bus_address(d[1]) == entry.address]
+        if any(c in expected or _names_part(c, entry.part_number)
+               for _, node, _ in at_address for c in _get_compatible_list(node)):
+            continue
+
         if chip_info is None:
-            # Part not in database — emit informational note
             violations.append(BOMViolation(
                 ref_des=entry.ref_des,
                 bom_part=entry.part_number,
@@ -330,29 +342,15 @@ def audit_bom(soc: SoC, bom_entries: List[BOMEntry]) -> List[BOMViolation]:
                 address=entry.address,
                 severity="INFO",
                 message=(
-                    f"{entry.ref_des} ({entry.part_number}): part not found "
-                    f"in the chip database — cannot verify DTS binding."
+                    f"{entry.ref_des} ({entry.part_number}): no enabled node of the device "
+                    f"tree names this part and it is not in the chip database — not checked."
                 ),
-                suggestion=(
-                    f"Add {entry.part_number.lower()!r} to the socc chip "
-                    f"database, or manually verify the DTS compatible string."
-                ),
+                suggestion="Compare the part with the DTS compatible string by hand.",
             ))
             continue
 
-        # Search for a matching DTS node by address
-        matched_node = None
-        matched_name = ""
-        if entry.address is not None:
-            for dev_name, ir_node in soc.devices.items():
-                node_addr = _get_reg_addr(ir_node)
-                if node_addr == entry.address:
-                    matched_node = ir_node
-                    matched_name = dev_name
-                    break
-
-        if matched_node is None:
-            # No node at this address — missing DTS entry
+        where = "an unstated address" if entry.address is None else f"address 0x{entry.address:02x}"
+        if entry.address is None or not at_address:
             violations.append(BOMViolation(
                 ref_des=entry.ref_des,
                 bom_part=entry.part_number,
@@ -365,55 +363,63 @@ def audit_bom(soc: SoC, bom_entries: List[BOMEntry]) -> List[BOMViolation]:
                 severity="WARNING",
                 message=(
                     f"{entry.ref_des} ({entry.part_number}, {chip_info.description}) "
-                    f"is in the BOM at address "
-                    f"{'0x{:02x}'.format(entry.address) if entry.address else '?'} "
-                    f"but has no corresponding DTS device node."
+                    f"is in the BOM at {where} but has no enabled device node."
                 ),
                 suggestion=(
-                    f"Add a device node for {chip_info.compatible[0]!r} at "
-                    f"address {'0x{:02x}'.format(entry.address) if entry.address else '?'} "
-                    f"to the appropriate {entry.interface} bus node."
+                    f"Add a node with compatible {chip_info.compatible[0]!r} to the bus the "
+                    f"part is on, unless it is meant to be left out."
                 ),
             ))
             continue
 
-        # Node found — compare compatible strings
-        node_compats = _get_compatible_list(matched_node)
-        expected_compats = [c.lower() for c in chip_info.compatible]
-
-        match_found = any(
-            exp in nc or nc in exp
-            for nc in node_compats
-            for exp in expected_compats
-        )
-
-        if not match_found:
-            dts_compat_str = node_compats[0] if node_compats else "(none)"
+        matched_name, matched_node, bus = at_address[0]
+        if bus == "mdio" or "jedec,spi-nor" in _get_compatible_list(matched_node):
+            # Ethernet PHYs and SPI NOR are detected by ID; the tree need not name the part
             violations.append(BOMViolation(
                 ref_des=entry.ref_des,
                 bom_part=entry.part_number,
                 bom_description=chip_info.description,
                 dts_node_name=matched_name,
                 dts_node_path=matched_node.path,
-                dts_compatible=dts_compat_str,
-                dts_description=_describe_from_compat(dts_compat_str),
+                dts_compatible=", ".join(_get_compatible_list(matched_node)),
+                dts_description="identified at run time",
                 address=entry.address,
-                severity="CRITICAL",
+                severity="INFO",
                 message=(
-                    f"BOM/DTS mismatch at address "
-                    f"{'0x{:02x}'.format(entry.address) if entry.address else '?'}: "
-                    f"BOM lists {entry.ref_des} as {entry.part_number!r} "
-                    f"({chip_info.description}), "
-                    f"but DTS node {matched_name!r} expects "
-                    f"{dts_compat_str!r} ({_describe_from_compat(dts_compat_str)})."
+                    f"{entry.ref_des} ({entry.part_number}): {matched_node.path} does not name "
+                    f"the part, the driver identifies it at run time — not checked."
                 ),
-                suggestion=(
-                    f"Either update the DTS compatible to {chip_info.compatible[0]!r} "
-                    f"to match the BOM, or update the BOM to reflect what the DTS "
-                    f"actually expects. Confirm the physical part was not substituted "
-                    f"without updating the DTS."
-                ),
+                suggestion="",
             ))
+            continue
+
+        # Another part sits at this address
+        node_compats = _get_compatible_list(matched_node)
+        dts_compat_str = node_compats[0] if node_compats else "(none)"
+        violations.append(BOMViolation(
+            ref_des=entry.ref_des,
+            bom_part=entry.part_number,
+            bom_description=chip_info.description,
+            dts_node_name=matched_name,
+            dts_node_path=matched_node.path,
+            dts_compatible=dts_compat_str,
+            dts_description=_describe_from_compat(dts_compat_str),
+            address=entry.address,
+            severity="CRITICAL",
+            message=(
+                f"BOM/DTS mismatch at {where}: "
+                f"BOM lists {entry.ref_des} as {entry.part_number!r} "
+                f"({chip_info.description}), "
+                f"but DTS node {matched_name!r} expects "
+                f"{dts_compat_str!r} ({_describe_from_compat(dts_compat_str)})."
+            ),
+            suggestion=(
+                f"Either update the DTS compatible to {chip_info.compatible[0]!r} "
+                f"to match the BOM, or update the BOM to reflect what the DTS "
+                f"actually expects. Confirm the physical part was not substituted "
+                f"without updating the DTS."
+            ),
+        ))
 
     return violations
 
@@ -457,7 +463,8 @@ def render_bom_report(
 
     for v in criticals + warnings:
         lines.append(_sev_style(v.severity, v.message))
-        lines.append(f"         Impact     : Driver will fail to probe; the wrong chip is mounted.")
+        if v.severity == "CRITICAL":
+            lines.append("         Impact     : The driver for the wrong chip is bound; it fails or reads wrong data.")
         lines.append(f"         DTS path   : {v.dts_node_path or '(missing)'}")
         lines.append(f"         DTS compat : {v.dts_compatible or '(none)'}")
         lines.append(f"         Fix        : {v.suggestion}")

@@ -110,12 +110,7 @@ def audit_bom(dts_file: str, bom_csv: str, soc: Optional[str],
     import json as _json, dataclasses
     from socc.bom import parse_bom_csv, audit_bom as _audit_bom, render_bom_report
 
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error parsing DTS: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     try:
         bom_entries = parse_bom_csv(bom_csv)
     except Exception as exc:
