@@ -38,6 +38,7 @@ class SoC:
     nodes: Dict[str, IRNode] = field(default_factory=dict)  # full path -> IRNode, every node in the tree
     labels: Dict[str, str] = field(default_factory=dict)  # DTS label -> full path
     is_overlay: bool = False  # /plugin/ source: labels of the base tree are unresolved here
+    omitted_labels: List[str] = field(default_factory=list)  # of /omit-if-no-ref/ nodes nothing refers to
     phandles: Dict[int, str] = field(default_factory=dict)  # numeric phandle -> full path (decompiled DTB)
 
     def resolve(self, ref: Union[str, int]) -> Optional[IRNode]:

@@ -344,7 +344,8 @@ _MANY_CHILDREN = 32
 class DTSParser:
     """DTS parser: converts token list into a nested dict tree."""
 
-    def __init__(self, tokens: List[Token], include_dirs: Sequence[str] = ()):
+    def __init__(self, tokens: List[Token], include_dirs: Sequence[str] = (),
+                 keep_unreferenced: bool = False):
         self.tokens = tokens
         self.pos = 0
         self.include_dirs = include_dirs
@@ -354,6 +355,7 @@ class DTSParser:
         self._suspects: List[Tuple[Dict[str, Any], str]] = []  # see _check_duplicates
         self._relabelled: Set[str] = set()  # labels seen on a second node
         self._omittable = False
+        self._keep_unreferenced = keep_unreferenced
         # id(node) -> (the node, its children by name), for nodes with many children
         self._names: Dict[int, Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]] = {}
 
@@ -463,7 +465,7 @@ class DTSParser:
         if not root.get("plugin"):
             self._merge_pending_overrides()
         self._check_duplicates()
-        if self._omittable and (self._complete or root.get("plugin")):
+        if self._omittable and not self._keep_unreferenced and (self._complete or root.get("plugin")):
             self._omit_unreferenced()
         return root
 
@@ -621,7 +623,8 @@ class DTSParser:
                     f"{node['name']} (line {node['line']})" for node in nodes))
 
     def _omit_unreferenced(self) -> None:
-        """Drop ``/omit-if-no-ref/`` nodes that no property refers to."""
+        """Drop ``/omit-if-no-ref/`` nodes that no property refers to; keep their labels
+        as a list, for advice such as which pin group to use."""
         referenced = set()
         for node in _walk(self._root):
             if "override" in node and not node["name"].startswith("{"):
@@ -634,6 +637,7 @@ class DTSParser:
         for node in _walk(self._root):
             for child in list(node["children"]):
                 if child.get("omit_if_no_ref") and id(child) not in referenced:
+                    self._root.setdefault("omitted_labels", []).extend(child["labels"])
                     self._remove_child(node, child["name"])
 
     # ── node bodies ──────────────────────────────────────────────────────
@@ -916,11 +920,11 @@ def _walk(node: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
 
 
 def parse_dts(content: str, path: Optional[Union[str, Path]] = None,
-              include_dirs: Sequence[str] = ()) -> Dict[str, Any]:
+              include_dirs: Sequence[str] = (), keep_unreferenced: bool = False) -> Dict[str, Any]:
     """Parse DTS text and return the nested dict tree.
 
     *path* and *include_dirs* tell where ``/include/`` and ``/incbin/`` look
-    for files.
+    for files.  *keep_unreferenced* keeps ``/omit-if-no-ref/`` nodes, as ``dtc -@`` does.
     """
     tokens = DTSTokenizer(content, None if path is None else str(path), include_dirs).tokenize()
-    return DTSParser(tokens, include_dirs).parse()
+    return DTSParser(tokens, include_dirs, keep_unreferenced).parse()

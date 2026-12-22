@@ -249,28 +249,57 @@ def _in_use(node: Optional[IRNode]) -> bool:
     return True
 
 
-def _place(path: str) -> str:
-    """Bus and address: trees differ in whether the bus is below ``/soc``."""
-    return "/".join(path.split("/")[-2:])
+def _places(path: str) -> List[str]:
+    """Names of a chip, the most exact one first.
+
+    Trees differ in whether the buses are below ``/soc``, so the second one leaves out
+    the nodes without an address, and the third one has only the bus and the chip.  The
+    latter repeats: mt8390-grinn-genio-700-sbc.dts has ``usb@0/hub@1`` twice.
+    """
+    parts = path.split("/")[1:]
+    return [path, "/".join(p for p in parts[:-1] if "@" in p and not p.startswith("soc@")) + "//" + parts[-1],
+            "/".join(parts[-2:])]
+
+
+def _by_address(place: str) -> str:
+    head, _, chip = place.rpartition("/")
+    return f"{head}/{chip.partition('@')[2]}"
+
+
+class _Chips:
+    """Finds the node of *model* that a chip of the mainline tree corresponds to."""
+
+    def __init__(self, model: SoC, chips: List[Dict[str, Any]]):
+        self._nodes: List[Dict[str, List[IRNode]]] = [{}, {}, {}, {}, {}, {}]
+        self._wanted: List[Dict[str, int]] = [{}, {}, {}, {}, {}, {}]
+        for path, node in model.nodes.items():
+            if "@" in path:
+                for table, key in zip(self._nodes, self._keys(path)):
+                    table.setdefault(key, []).append(node)
+        for chip in chips:
+            for count, key in zip(self._wanted, self._keys(chip["path"])):
+                count[key] = count.get(key, 0) + 1
+
+    @staticmethod
+    def _keys(path: str) -> List[str]:
+        """By name, then by address: rtc@51 may be hym8563@51 in the other tree."""
+        places = _places(path)
+        return places + [_by_address(p) if "@" in path.rsplit("/", 1)[-1] else "" for p in places]
+
+    def find(self, path: str) -> Optional[IRNode]:
+        for table, count, key in zip(self._nodes, self._wanted, self._keys(path)):
+            found = table.get(key, []) if key else []
+            if len(found) == 1 and count[key] == 1:
+                return found[0]
+        return None
 
 
 def compare(board: Dict[str, Any], model: SoC) -> List[Difference]:
     """Compare the chips on the buses of *model* with those of mainline's tree."""
-    here: Dict[str, IRNode] = {}
-    by_address: Dict[str, List[IRNode]] = {}
-    for path, node in model.nodes.items():
-        if "@" in path:
-            here[_place(path)] = node
-            bus, _, chip = _place(path).partition("/")
-            by_address.setdefault(f"{bus}/{chip.partition('@')[2]}", []).append(node)
+    chips = _Chips(model, board["peripherals"])
     result, known = [], set()
     for chip in board["peripherals"]:
-        bus, _, name = _place(chip["path"]).partition("/")
-        node = here.get(f"{bus}/{name}")
-        if node is None and "@" in name:
-            # same address, other node name (rtc@51 for hym8563@51)
-            same = by_address.get(f"{bus}/{name.partition('@')[2]}", [])
-            node = same[0] if len(same) == 1 else None
+        node = chips.find(chip["path"])
         if node is None:
             if chip["enabled"]:
                 result.append(Difference("missing", chip["path"], chip["compatible"], ""))

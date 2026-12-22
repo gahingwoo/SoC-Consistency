@@ -16,7 +16,7 @@ from socc.commands._shared import (
     detect_soc,
     severity_tag, echo, load_config, filter_by_severity, SAMPLE_CONFIG,
     build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
-    input_options, load_board,
+    input_options, load_board, note_untested,
     suggest_rule_codes,
 )
 
@@ -323,14 +323,8 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
                 if resolved_soc == "auto":
                     soc_name = model.name = detect_soc(model, Path(dts_file).name)
                 echo(f"Loaded device tree (SoC: {soc_name})", color=use_color)
-                from socc.api import TESTED_SOCS
-                if soc_name not in TESTED_SOCS:
-                    # e.g. THM-001 then uses built-in, unverified limits
-                    click.echo(
-                        "Note: " + ("the SoC is not known, so only the common rules ran"
-                                    if soc_name == "unknown" else
-                                    f"socc was not tested on mainline boards with {soc_name}")
-                        + "; a finding may be a mistake of socc.", err=True)
+                # e.g. THM-001 then uses built-in, unverified limits
+                note_untested(soc_name, "the SoC is not known, so only the common rules ran")
             except FileNotFoundError:
                 click.echo(f"Error: file not found: {dts_file!r}", err=True)
                 return 1

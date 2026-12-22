@@ -664,6 +664,15 @@ def check_irq(soc: SoC) -> IRQReport:
                 "Correct the pin of one chip, or use IRQ_TYPE_LEVEL_LOW in all of them "
                 "if the outputs are wired together."
             )
+            if len({c.flags for c in strangers}) == 1 and strangers[0].flags in (1, 2, 3):
+                # imx8mp-hummingboard-iiot.dts: "IRQ shared between accelerometer,
+                # light-sensor and Tamper input", IRQ_TYPE_EDGE_FALLING in both
+                description = (
+                    f"Interrupt {key} is claimed by {len(strangers)} external chips as an edge. "
+                    f"If one pin is wrong, a chip gets the interrupts of the other. If the outputs "
+                    f"are wired together on purpose, an edge is lost while another chip holds the "
+                    f"line; only active-low level interrupts can share a pin without that."
+                )
             wrong = next((w for i, a in enumerate(strangers) for b in strangers[i + 1:]
                           for w in [sharing.wrong_pin(a, b, line)] if w is not None), None)
             if wrong is not None:

@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterator, List, Tuple
 
+from socc.dt import aliases
 from socc.model import SoC, IRNode, Violation
 from socc.rules._mainline import mainline_data
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
@@ -87,6 +88,8 @@ def _classify_bus(node_name: str, compatible: str) -> str | None:
     text = compatible.lower()
     if _BUS_NAME_RE.fullmatch(node_name.lower()):
         text = f"{node_name.lower()} {text}"
+    # spinlock@2a000000, a "...-hwspinlock", is no SPI controller
+    text = text.replace("spinlock", "")
     for kw in _BUS_COMPAT_KEYWORDS:
         # "amlogic,canvas" (meson-gx.dtsi) and the transceiver "ti,tcan1043"
         # (imx95-libra-rdk-fpsc.dts) are not CAN controllers
@@ -161,6 +164,53 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
         for other in model.nodes.values()
     )
     return dtsi_sets_no_pins and _is_console(model, node)
+
+
+_PIN_PROPS = ("rockchip,pins", "pins", "pinmux", "groups", "fsl,pins", "allwinner,pins")
+
+
+def fitting_pin_groups(model: SoC, node: IRNode) -> List[str]:
+    """References to pin groups of the tree that are named after *node*, not in use yet.
+
+    The names are the labels of the node, or its alias in a compiled tree:
+    uart7m1_xfer for uart7 (rk3588-base-pinctrl.dtsi), uart0_pb_pins
+    (sun50i-a64.dtsi), pinctrl_uart3 (imx8mp-evk.dts), qup_uart8_default (sc7180.dtsi).
+    """
+    names = [label for label, path in model.labels.items() if path == node.path]
+    names += [alias for alias, path in aliases(model).items() if path == node.path]
+    words = [name.lower().replace("_", "-") for name in names]
+    labels: Dict[str, str] = {}
+    for label, path in model.labels.items():
+        labels.setdefault(path, label)
+    used = {group.path for other in model.nodes.values() if model.is_enabled(other)
+            for prop, value in other.properties.items() if re.fullmatch(r"pinctrl-\d+", prop)
+            for _, group, _ in model.phandle_args(value, None) if group is not None}
+
+    def fits(text: str) -> bool:
+        text = text.lower().replace("_", "-")
+        return any(re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![0-9])", text) for word in words)
+
+    # Rockchip marks its groups /omit-if-no-ref/, so those not in use are not in the tree
+    found = [f"&{label}" for label in model.omitted_labels if fits(label)]
+    for path, group in model.nodes.items():
+        if path in used or not any(
+                prop in part.properties for part in (group, *group.children) for prop in _PIN_PROPS):
+            continue
+        if group.parent is not None and any(p in group.parent.properties for p in _PIN_PROPS):
+            continue
+        if fits(f"{labels.get(path, '')} {group.name}"):
+            found.append(f"&{labels[path]}" if path in labels else f"&{{{path}}}")
+    return found
+
+
+def _advice(model: SoC, node: IRNode, name: str, signals: str) -> str:
+    text = f"Add pinctrl-names and pinctrl-0 to the {name} node, with a pin group that has {signals}."
+    groups = fitting_pin_groups(model, node) if model.nodes else []
+    if not groups:
+        return text
+    shown = ", ".join(groups[:6]) + (f" and {len(groups) - 6} more" if len(groups) > 6 else "")
+    return (f"{text}  This tree has groups named after it: {shown}.  Compare their pads with the "
+            "schematic.")
 
 
 def _pwm_consumer_selects_pad(model: SoC, controller) -> bool:
@@ -317,14 +367,7 @@ class PIN301PhantomPinmux(BaseRule):
                         f"to physical pads.  External devices will see no "
                         f"activity — the peripheral is electrically disconnected."
                     ),
-                    suggestion=(
-                        f"Add pinctrl-names and pinctrl-0 to the {node_name} "
-                        f"node, referencing a pinctrl group that configures "
-                        f"{required} on the correct pads:\n"
-                        f"\n"
-                        f"    pinctrl-names = \"default\";\n"
-                        f"    pinctrl-0 = <&{node_name}m0_xfer>;"
-                    ),
+                    suggestion=_advice(model, ir_node, node_name, required),
                     location=ir_node.path,
                     affected_nodes=[node_name],
                 )

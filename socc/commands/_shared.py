@@ -36,7 +36,7 @@ __all__ = [
     "ALL_SOC_CHOICES", "FuzzySoCType", "build_registry", "auto_detect_soc", "detect_soc", "detect_soc_from_model",
     "severity_tag", "echo", "load_config", "filter_by_severity", "SAMPLE_CONFIG",
     "build_sample_model", "parse_dts_file", "parse_dts_cached",
-    "input_options", "load_board",
+    "input_options", "load_board", "note_untested",
     "Checker", "Path", "Optional", "click",
 ]
 
@@ -369,6 +369,15 @@ def load_board(dts_file: str, soc: Optional[str] = None,
     if given is None:
         model.name = detect_soc(model, Path(dts_file).name)
     return model
+
+
+def note_untested(soc_name: str, unknown: str = "the SoC is not known to socc") -> None:
+    """Say on stderr that findings on this SoC are less reliable."""
+    from socc.api import TESTED_SOCS
+    if soc_name not in TESTED_SOCS:
+        click.echo("Note: " + (unknown if soc_name == "unknown" else
+                               f"socc was not tested on mainline boards with {soc_name}")
+                   + "; a finding may be a mistake of socc.", err=True)
 
 
 # ── Rule-code fuzzy matcher ──────────────────────────────────────────────────

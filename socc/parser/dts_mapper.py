@@ -118,7 +118,8 @@ class DTSMapper:
             thermal_zones=thermal_zones,
         )
         self._index_nodes(soc)
-        
+        soc.omitted_labels = self.dts_tree.get("omitted_labels", [])
+
         return soc
 
     def _restore_cells(self, node: Dict[str, Any]) -> None:

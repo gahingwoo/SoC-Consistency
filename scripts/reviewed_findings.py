@@ -153,8 +153,10 @@ ANALYZE = [
     *((board, "MM-003", ["display-controller@ae01000", "displayport-controller@ae90000"])
       for board in ("qcm6490-fairphone-fp5.dts", "qcm6490-particle-tachyon.dts",
                     "qcs6490-rb3gen2.dts", "qcs6490-thundercomm-*", "sc7280-herobrine-*")),
-    # imx95-19x19-evk-sof.dts: the firmware window 0x80000000 + 0x6100000 is in RAM,
-    # of which only the first 0x1000000 are reserved
+    # imx95-19x19-evk-sof.dts: the window of the audio firmware, 0x80000000 + 0x6100000, is
+    # the one in the example of sound/fsl,imx95-cm7-sof.yaml, so its place in RAM is
+    # intended.  But of these 97 MiB only the first 16 (m7_reserved) and what follows them
+    # (adma_res) are in /reserved-memory; Linux may use the 81 MiB between.
     ("imx95-19x19-evk-sof.dts", "MM-002", ["memory@80000000", "cm7-cpu@80000000"]),
     ("imx95-19x19-evk-sof.dts", "MM-002", ["cm7-cpu@80000000", "memory@80000000"]),
     # msm8998-sony-xperia-yoshino.dtsi enlarges hyp_mem from 0x600000 to 0x3700000,

@@ -75,13 +75,25 @@ def _decompile_dtb(dtb_path: str) -> str:
 
 # ── Loading ───────────────────────────────────────────────────────────────────
 
-def load_tree(path: str, preprocess: bool = False, include_dirs: Optional[list] = None) -> SoC:
+def has_symbols(path: str) -> bool:
+    """True for a binary built with ``dtc -@``.
+
+    dtc then keeps the ``/omit-if-no-ref/`` nodes, e.g. the pin groups in
+    rk3588-base-pinctrl.dtsi that a board does not use, as an overlay may need them.
+    """
+    from socc.preprocess import is_dtb
+    return is_dtb(path) and b"\0\0\0\1__symbols__\0" in Path(path).read_bytes()
+
+
+def load_tree(path: str, preprocess: bool = False, include_dirs: Optional[list] = None,
+              keep_unreferenced: bool = False) -> SoC:
     """Load a .dts or .dtb file."""
     from socc.parser import parse_dts_file
     from socc.preprocess import is_dtb
 
     binary = is_dtb(path) or path.lower().endswith(".dtb")
-    return parse_dts_file(path, preprocess=preprocess or binary, include_dirs=include_dirs)
+    return parse_dts_file(path, preprocess=preprocess or binary, include_dirs=include_dirs,
+                          keep_unreferenced=keep_unreferenced)
 
 
 # ── Comparing values ──────────────────────────────────────────────────────────
@@ -256,8 +268,9 @@ def smart_diff(path_a: str, path_b: str, preprocess: bool = False,
     Load two device tree files (any mix of .dts / .dtb), parse them
     semantically, and return a SmartDiffReport.
     """
-    tree_a = load_tree(path_a, preprocess, include_dirs)
-    tree_b = load_tree(path_b, preprocess, include_dirs)
+    keep = has_symbols(path_a) or has_symbols(path_b)
+    tree_a = load_tree(path_a, preprocess, include_dirs, keep)
+    tree_b = load_tree(path_b, preprocess, include_dirs, keep)
     return SmartDiffReport(path_a=path_a, path_b=path_b,
                            entries=diff_trees(tree_a, tree_b))
 

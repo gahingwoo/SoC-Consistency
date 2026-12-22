@@ -131,7 +131,8 @@ def build_sample_model(soc_name: str = "rk3588") -> SoC:
 
 def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
                    preprocess: bool = False,
-                   include_dirs: Optional[list] = None) -> SoC:
+                   include_dirs: Optional[list] = None,
+                   keep_unreferenced: bool = False) -> SoC:
     """Parse a DTS file and return a SoC model.
 
     Args:
@@ -142,6 +143,7 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
             parsing (see :mod:`socc.preprocess`).  When ``False`` (default),
             raise :class:`~socc.preprocess.UnpreprocessedDTSError` if the
             file appears to contain unprocessed CPP directives or macros.
+        keep_unreferenced: Keep ``/omit-if-no-ref/`` nodes, as ``dtc -@`` does.
 
     Returns:
         Populated SoC data model.
@@ -181,7 +183,8 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
                 raise UnpreprocessedDTSError(msg)
 
     # parse DTS text
-    dts_tree = parse_dts(content, path=path, include_dirs=include_dirs or ())
+    dts_tree = parse_dts(content, path=path, include_dirs=include_dirs or (),
+                         keep_unreferenced=keep_unreferenced)
 
     # map to SoC model
     soc = dts_to_soc(dts_tree, soc_name)

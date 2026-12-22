@@ -5,7 +5,7 @@ from __future__ import annotations
 import click
 
 from socc.commands._shared import (
-    ALL_SOC_CHOICES, FuzzySoCType, input_options, load_board,
+    ALL_SOC_CHOICES, FuzzySoCType, input_options, load_board, note_untested,
     Path, Optional,
 )
 
@@ -36,6 +36,7 @@ def analyze_memory(dts_file: str, color: bool, output: Optional[str],
     """
     from socc.memmap import check_memory as _check_memory, render_memmap_report
     soc_model = load_board(dts_file, None, do_preprocess, include_paths)
+    note_untested(soc_model.name)
     report = _check_memory(soc_model)
     text = render_memmap_report(report, use_color=color and output is None)
     if output:
@@ -134,6 +135,7 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str,
     """
     from socc.irqcheck import check_irq, render_irq_text, render_irq_json
     model = load_board(dts_file, soc, do_preprocess, include_paths)
+    note_untested(model.name)  # the lines that its .dtsi shares are not known either
     report = check_irq(model)
     text = (render_irq_json(report) if fmt == "json"
             else render_irq_text(report, use_color=color and output is None))
