@@ -168,11 +168,14 @@ class RegNameMismatchRule(BaseRule):
                 continue
             last = unit.split(",")[-1]
             wanted = int(last, 16)
-            decimal = (node.name.startswith("power-domain@") or node.parent.name.startswith("mdio")
+            decimal = (node.name.startswith(("power-domain@", "dai-link@"))
+                       or node.parent.name.startswith("mdio")
                        or _numbers_its_children(node.parent))
             if decimal and last.isdigit() and any(start == int(last) for start, _ in regions):
                 # `power-domain@RK3588_PD_GPU` in rk3588-base.dtsi expands to a
-                # decimal unit address; MDIO addresses are decimal by habit
+                # decimal unit address; `dai-link@25 { reg = <LPASS_CDC_DMA_VA_TX0>; }`
+                # (25) in sc7280-idp.dtsi is an audio port number; MDIO addresses are
+                # decimal by habit
                 # (rk3582-radxa-e54c.dts, ethernet-switch@29).
                 continue
             # A unit address a little above the base is fine, a whole other
