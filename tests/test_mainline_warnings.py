@@ -337,3 +337,12 @@ def test_deprecated_compatibles_are_not_used_by_mainline():
     for path in (ensure_tree() / "arch").rglob("*.dts*"):
         used.update(re.findall(r'"([\w-]+,[\w.+-]+)"', path.read_text(encoding="utf-8")))
     assert used & set(_DEPRECATED_BINDINGS) == set()
+
+
+def test_comp_101_only_suggests_names_that_mainline_uses():
+    from socc.rules.common.compat_rules import _DEPRECATED_BINDINGS
+    dts = ensure_tree() / "arch"
+    used = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in dts.rglob("*.dts*"))
+    for old, entry in _DEPRECATED_BINDINGS.items():
+        assert f'"{old}"' not in used
+        assert not entry.replacement or f'"{entry.replacement}"' in used, old

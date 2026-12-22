@@ -36,7 +36,7 @@ from socc.rules.base import BaseRule, CheckContext
 
 @dataclass
 class _BindingEntry:
-    replacement: str        # mainline compatible string
+    replacement: str        # mainline compatible string, "" if mainline has none
     since_kernel: str       # e.g. "6.8"
     description: str        # one-line explanation of what changed
 
@@ -53,9 +53,9 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
     ),
     # Crypto
     "rockchip,rk3588s-crypto": _BindingEntry(
-        replacement="rockchip,rk3588-crypto",
-        since_kernel="6.7",
-        description="rk3588s variant uses same binding as rk3588",
+        replacement="",
+        since_kernel="",
+        description="Mainline has no binding for the RK3588 crypto engine",
     ),
     # CRU / clock
     "rockchip,rk3568-pmu-cru": _BindingEntry(
@@ -84,9 +84,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
     # ── Allwinner ─────────────────────────────────────────────────────────────
 
     "allwinner,sun50i-h616-ledc": _BindingEntry(
-        replacement="allwinner,sun50i-h618-ledc",
-        since_kernel="6.6",
-        description="LED controller renamed when H618 diverged from H616",
+        replacement="",
+        since_kernel="",
+        description="Mainline has the LED controller of the A100, D1, R329 and A523, "
+                    "see allwinner,sun50i-a100-ledc.yaml",
     ),
     "allwinner,sun8i-a83t-de2-mixer": _BindingEntry(
         replacement="allwinner,sun8i-a83t-de2-mixer-0",
@@ -107,9 +108,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
         description="ASoC sound card binding dropped meson- prefix on upstreaming",
     ),
     "amlogic,meson-g12b-ddr-pll": _BindingEntry(
-        replacement="amlogic,g12a-ddr-pll",
-        since_kernel="5.10",
-        description="G12B DDR PLL reuses G12A binding in mainline clock driver",
+        replacement="",
+        since_kernel="",
+        description="Mainline has no DDR PLL node; meson-g12b.dtsi has a "
+                    "\"amlogic,g12b-ddr-pmu\" for bandwidth counters",
     ),
     "amlogic,meson-sm1-ao-clkc": _BindingEntry(
         replacement="amlogic,meson-g12a-aoclkc",
@@ -125,9 +127,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
         description="Venus video codec renamed per-SoC during upstreaming",
     ),
     "qcom,external-bus-interconnect": _BindingEntry(
-        replacement="qcom,sdm845-qnoc",
-        since_kernel="5.3",
-        description="Vendor generic compatible replaced by per-SoC NoC binding",
+        replacement="",
+        since_kernel="",
+        description="Mainline has one node per NoC, named after the SoC, e.g. "
+                    "\"qcom,sdm845-config-noc\" in sdm845.dtsi",
     ),
     "qcom,sdm845-cdsp-pil": _BindingEntry(
         replacement="qcom,sdm845-cdsp-pas",
@@ -138,9 +141,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
     # ── NXP i.MX ──────────────────────────────────────────────────────────────
 
     "fsl,imx8mm-blk-ctrl": _BindingEntry(
-        replacement="fsl,imx8mm-media-blk-ctrl",
+        replacement="fsl,imx8mm-disp-blk-ctrl",
         since_kernel="5.19",
-        description="Block control nodes got subsystem-specific names",
+        description="Mainline has one node per subsystem: this one, and "
+                    "\"fsl,imx8mm-vpu-blk-ctrl\" for the VPU, see imx8mm.dtsi",
     ),
     "fsl,imx8mp-blk-ctrl": _BindingEntry(
         replacement="fsl,imx8mp-media-blk-ctrl",
@@ -153,9 +157,10 @@ _DEPRECATED_BINDINGS: Dict[str, _BindingEntry] = {
         description="Generic i.MX8 SAI compatible replaced by per-SoC variant",
     ),
     "fsl,imx-snvs-pwrkey": _BindingEntry(
-        replacement="fsl,sec-v4.0-mon-rtc-lp",
+        replacement="fsl,sec-v4.0-pwrkey",
         since_kernel="5.10",
-        description="SNVS power key binding restructured in mainline",
+        description="Mainline names the SNVS power key after the SEC block, "
+                    "see snvs-powerkey in imx8mp.dtsi",
     ),
     "fsl,imx8mp-audiomix-blk-ctrl": _BindingEntry(
         replacement="fsl,imx8mp-audio-blk-ctrl",
@@ -216,13 +221,15 @@ class COMP101DeprecatedVendorBinding(BaseRule):
                         ),
                         impact=(
                             f"{entry.description}. "
-                            f"On mainline {entry.since_kernel}+ the device "
-                            f"will not match any driver."
+                            f"On mainline Linux the device will not match "
+                            f"any driver."
                         ),
                         suggestion=(
                             f"Replace {compat!r} with "
                             f"{entry.replacement!r} "
                             f"(mainline {entry.since_kernel}+)."
+                            if entry.replacement else
+                            "Remove the node, or keep it for the vendor kernel only."
                         ),
                         location=ir_node.path,
                         affected_nodes=[node_name],

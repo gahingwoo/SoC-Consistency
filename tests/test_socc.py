@@ -642,7 +642,8 @@ class TestCOMP101DeprecatedVendorBinding:
     def test_nxp_deprecated_binding_fires(self):
         node = _irnode("blk_ctrl", props={"compatible": "fsl,imx8mm-blk-ctrl"})
         v = self.rule.check(_make_soc_v07(devices={"blk_ctrl": node}), _ctx())
-        assert len(v) == 1 and "fsl,imx8mm-media-blk-ctrl" in v[0].suggestion
+        # imx8mm.dtsi, blk-ctrl@32e28000; only the i.MX 8M Plus has a media-blk-ctrl
+        assert len(v) == 1 and "fsl,imx8mm-disp-blk-ctrl" in v[0].suggestion
 
 
 class TestPWR101AlwaysOnPeripheralRail:
@@ -695,10 +696,10 @@ class TestPWR102PMICMissingWakeupSource:
         node = _irnode("pmic", props={"compatible": "rockchip,rk808", "status": "disabled"})
         assert self.rule.check(_make_soc_v07(devices={"pmic": node}), _ctx()) == []
 
-    def test_axp_pmic_fires(self):
+    def test_axp_pmic_needs_no_wakeup_source(self):
+        """No mainline AXP node has the property; axp20x-pek.c enables wakeup itself."""
         node = _irnode("axp803", props={"compatible": "x-powers,axp803", "status": "okay"})
-        v = self.rule.check(_make_soc_v07(devices={"axp803": node}), _ctx())
-        assert len(v) == 1 and v[0].code == "PWR-102"
+        assert self.rule.check(_make_soc_v07(devices={"axp803": node}), _ctx()) == []
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

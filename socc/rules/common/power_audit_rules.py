@@ -353,7 +353,8 @@ class PWR102PMICMissingWakeupSource(BaseRule):
     rk3399-rockpro64.dtsi (pmic@1b), and their bindings list it.  Not one of the
     mainline nodes of an AXP (sun50i-a64-*.dts), PCA9450 or BD71847 (imx8mp-*.dts,
     imx8mm-*.dts), Qualcomm SPMI PMIC, RK806 or TPS65185 has it, so its absence
-    says nothing there; the AXP power key driver enables wakeup by itself.
+    says nothing there; the AXP power key driver enables wakeup by itself
+    (device_init_wakeup() in drivers/input/misc/axp20x-pek.c).
     """
 
     code = "PWR-102"
@@ -380,8 +381,7 @@ class PWR102PMICMissingWakeupSource(BaseRule):
                 continue
             if model.nodes and "interrupts" not in props and "interrupts-extended" not in props:
                 continue  # no interrupt line (rk8602, tps62864): cannot wake anything
-            if model.nodes and not any(
-                    _WAKEUP_PMIC_RE.fullmatch(c) for c in iter_compatibles(ir_node)):
+            if not any(_WAKEUP_PMIC_RE.fullmatch(c) for c in iter_compatibles(ir_node)):
                 continue
 
             # Only flag if the node is enabled
