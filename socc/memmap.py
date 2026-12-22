@@ -473,9 +473,18 @@ def detect_overlaps(soc: SoC, regions: List[MemRegion]) -> List[MemIssue]:
 def detect_single_node_problems(regions: List[MemRegion]) -> List[MemIssue]:
     """Detect zero-size and suspiciously large single-node issues."""
     issues: List[MemIssue] = []
+    # wifi@17a10040 in kodiak.dtsi has reg = <0 0x17a10040 0 0x0>: not a window
+    # but the address it writes its MSIs to (binding net/wireless/qcom,ath11k.yaml,
+    # ath11k_ahb_setup_msi_resources()).  It is GICA_SETSPI_NSR, offset 0x40 in
+    # the 64 KiB frame that follows GICD, which has the same register.
+    msi_addresses = {r.base + offset for r in regions
+                     if not r.index and "arm,gic-v3" in iter_compatibles(r.node)
+                     for offset in (0x40, 0x10040)}
     for r in regions:
         if _is_ram(r):
             continue  # any size; often 0, which the boot loader fills in
+        if r.size == 0 and r.base in msi_addresses:
+            continue
         if r.size == 0:
             issues.append(MemIssue(
                 severity="WARNING",
