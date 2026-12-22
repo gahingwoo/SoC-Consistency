@@ -92,7 +92,7 @@ class BUS401SlaveAddressCollision(BaseRule):
         windows.sort(key=lambda w: w[0])
         violations: List[Violation] = []
         for i, (start, end, node) in enumerate(windows):
-            for start2, end2, other in windows[i + 1:]:
+            for start2, end2, other in (windows[j] for j in range(i + 1, len(windows))):
                 if start2 >= end:
                     break
                 if other is node:

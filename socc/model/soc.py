@@ -11,9 +11,15 @@ from .thermal import ThermalZone
 
 def _flatten(value: Any) -> List[Any]:
     """Flatten a property value (scalar, list or list of lists)."""
-    if isinstance(value, (list, tuple)):
-        return [cell for item in value for cell in _flatten(item)]
-    return [value]
+    if not isinstance(value, (list, tuple)):
+        return [value]
+    cells: List[Any] = []
+    for item in value:
+        if isinstance(item, (list, tuple)):
+            cells.extend(_flatten(item))
+        else:
+            cells.append(item)
+    return cells
 
 
 @dataclass
@@ -65,8 +71,10 @@ class SoC:
         paths = set()
         for node in self.nodes.values():
             for value in node.properties.values():
+                if value is True:
+                    continue
                 for cell in _flatten(value):
-                    if isinstance(cell, str) and cell.startswith("&"):
+                    if isinstance(cell, str) and cell[:1] == "&":
                         target = self.resolve(cell)
                         if target is not None:
                             paths.add(target.path)

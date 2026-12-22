@@ -4,6 +4,7 @@ Constraint-metadata driven and SoC-agnostic; fires only when the caller
 supplies ``memory`` / ``memory_timing`` / ``memory_capacity`` keys.
 """
 
+from itertools import takewhile
 from typing import List, Dict, Set
 from socc.model import SoC
 from socc.rules.base import BaseRule, Violation, CheckContext
@@ -108,8 +109,9 @@ class MEM301AddressingError(BaseRule):
                 affected_nodes=[a.name, b.name],
             )
             for i, (start, end, a) in enumerate(regions)
-            for start2, end2, b in regions[i + 1:]
-            if start2 < end and a is not b
+            for start2, end2, b in takewhile(
+                lambda r: r[0] < end, (regions[j] for j in range(i + 1, len(regions))))
+            if a is not b
         ]
 
 

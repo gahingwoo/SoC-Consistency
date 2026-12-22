@@ -17,8 +17,9 @@ from socc.commands._shared import build_registry, detect_soc
 from socc.cpp import IncludeFunc, Preprocessor, PreprocessError, Result
 from socc.engine import Checker
 from socc.fdt import FdtError, dtb_to_dts
-from socc.model import IRNode, SoC, Violation
+from socc.model import Violation
 from socc.parser import dts_to_soc, parse_dts
+from socc.places import Place, Places
 from socc.rules._mainline import _DATA_FILE
 from socc.rules.base import iter_compatibles
 from socc.suppress import SuppressFilter
@@ -33,9 +34,6 @@ _DTB_MAGIC = b"\xd0\x0d\xfe\xed"
 _LINE_NUMBER = re.compile(r"\bline (\d+)")
 # The parser speaks to users of the command line here
 _MACRO_HINT = re.compile(r"; if it is a macro, run with .*")
-
-
-Place = Tuple[str, int, str]  # file, line, text of the line
 
 
 class SourceError(ValueError):
@@ -76,10 +74,12 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
     registry = _registry()
     violations = Checker(registry).check(model, soc)
     failed = list(registry.failed_rules)
-    lines = expanded.text.split("\n")
-    places = {id(v): _place(v, model, expanded, lines, filename) for v in violations}
+    places: Dict[int, Optional[Place]] = {}
+    if expanded.origin:  # a .dtb has no source lines
+        finder = Places(model, expanded.text.split("\n"), expanded.origin, filename)
+        places = {id(v): finder.place(v) for v in violations}
     for violation in violations:
-        place = places[id(violation)]
+        place = places.get(id(violation))
         # suppression comments count by the line of the file they stand in
         violation.line = place[1] if place and place[0] == filename else None
     violations = SuppressFilter.empty().apply(violations, source)
@@ -132,48 +132,6 @@ def _original_lines(message: str, origin: List[Tuple[str, int]]) -> str:
         number = min(int(m.group(1)), len(origin))  # the end counts as one more line
         return "{}:{}".format(*origin[max(number, 1) - 1])
     return _LINE_NUMBER.sub(replace, message)
-
-
-def _node_at(location: str, model: SoC) -> Optional[IRNode]:
-    if location in model.nodes:
-        return model.nodes[location]
-    name = location.rstrip("/").rsplit("/", 1)[-1].lstrip("&")
-    if name in model.labels:
-        return model.nodes.get(model.labels[name])
-    same = [n for n in model.nodes.values() if n.name == name]
-    return same[0] if name and len(same) == 1 else None
-
-
-def _place(violation: Violation, model: SoC, expanded: Result, lines: List[str],
-           filename: str) -> Optional[Place]:
-    """Where to look for *violation*: in the checked file if any of its nodes
-    is there, for that is the file its reader works on."""
-    if not expanded.origin:  # a .dtb has no source lines
-        return None
-    nodes = [_node_at(n, model) for n in [violation.location or "", *violation.affected_nodes]]
-    places = [p for p in (_line_of(n, model, expanded, lines, filename) for n in nodes if n) if p]
-    return next((p for p in places if p[0] == filename), places[0] if places else None)
-
-
-def _line_of(node: IRNode, model: SoC, expanded: Result, lines: List[str],
-             filename: str) -> Optional[Place]:
-    """File, line and text of *node*.
-
-    A board file changes most nodes as ``&label { ... }``, so its last such
-    block is preferred to the line of the SoC file that made the node.
-    """
-    labels = [label for label, path in model.labels.items() if path == node.path]
-    if labels:
-        block = re.compile(r"\s*(?:\w+\s*:\s*)*&(?:%s)\s*\{" % "|".join(map(re.escape, labels)))
-        for number in range(len(expanded.origin), 0, -1):
-            path, line = expanded.origin[number - 1]
-            if path == filename and block.match(lines[number - 1]):
-                return path, line, lines[number - 1]
-    number = node.source_line or 0
-    if not 1 <= number <= len(expanded.origin):
-        return None
-    path, line = expanded.origin[number - 1]
-    return path, line, lines[number - 1]
 
 
 def _finding(violation: Violation, place: Optional[Place]) -> Dict[str, Any]:

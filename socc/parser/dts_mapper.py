@@ -582,12 +582,10 @@ class DTSMapper:
         as orphaned by CK-104, even when devices in ``device_clocks`` actively
         reference it (e.g. the SCMI protocol@14 clock controller).
         """
-        for _device_name, clock_list in self.device_clocks.items():
-            for clock_ref in clock_list:
-                provider_name = clock_ref.split(":", 1)[0] if ":" in clock_ref else clock_ref
-                provider = self.clock_tree.providers.get(provider_name)
-                if provider is not None and clock_ref not in provider.outputs:
-                    provider.outputs.append(clock_ref)
+        for clock_ref in dict.fromkeys(ref for refs in self.device_clocks.values() for ref in refs):
+            provider = self.clock_tree.providers.get(clock_ref.split(":", 1)[0])
+            if provider is not None:
+                provider.outputs.append(clock_ref)
 
     def _link_device_supplies(self) -> None:
         """Populate ``Regulator.consumers`` based on ``device_supplies`` links.
@@ -597,10 +595,9 @@ class DTSMapper:
         fire on every regulator defined in the tree.
         """
         for device_name, supplies in self.device_supplies.items():
-            for supply in supplies:
-                reg_name = supply.split(":", 1)[0] if ":" in supply else supply
+            for reg_name in dict.fromkeys(supply.split(":", 1)[0] for supply in supplies):
                 reg = self.power_tree.nodes.get(reg_name)
-                if reg is not None and device_name not in reg.consumers:
+                if reg is not None:
                     reg.consumers.append(device_name)
 
     def _extract_devices(self) -> None:

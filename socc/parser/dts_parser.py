@@ -65,6 +65,7 @@ class TokenType(Enum):
 @dataclass
 class Token:
     """A single lexer token."""
+    __slots__ = ("type", "value", "line", "column")  # there are some 40,000 in a board
     type: TokenType
     value: str
     line: int
@@ -206,25 +207,26 @@ class DTSTokenizer:
             kind = match.lastgroup
             end = match.end()
             if kind == "SKIP":
-                newlines = text.count("\n", pos, end)
-                if newlines:
-                    line += newlines
-                    line_start = text.rfind("\n", pos, end) + 1
+                if end - pos > 1 or text[pos] == "\n":  # mostly one space
+                    newlines = text.count("\n", pos, end)
+                    if newlines:
+                        line += newlines
+                        line_start = text.rfind("\n", pos, end) + 1
                 pos = end
                 continue
 
             at = outer_line or line
             column = pos - line_start + 1
-            if kind == "NAME":
-                add(Token(TokenType.NODE_NAME, match.group("NAME"), at, column))
-                regex = _VALUE_RE
-            elif kind == "SINGLE":
+            if kind == "SINGLE":
                 char = text[pos]
                 add(Token(_SINGLE[char], char, at, column))
                 if char == "{" or char == ";":
                     regex = _NAME_RE
             elif kind == "NUMBER":
                 add(Token(TokenType.NUMBER, match.group(), at, column))
+            elif kind == "NAME":
+                add(Token(TokenType.NODE_NAME, match.group("NAME"), at, column))
+                regex = _VALUE_RE
             elif kind == "PHANDLE":
                 add(Token(TokenType.PHANDLE, match.group(), at, column))
             elif kind == "LABEL":
@@ -335,6 +337,8 @@ _U64 = (1 << 64) - 1
 _MAX_PARENTHESES = 100
 # Linux gives up on deeper trees (FDT_MAX_DEPTH in drivers/of/fdt.c).
 _MAX_NODE_DEPTH = 64
+# Up to this number of children a loop is faster than a table of their names
+_MANY_CHILDREN = 32
 
 
 class DTSParser:
@@ -350,6 +354,8 @@ class DTSParser:
         self._suspects: List[Tuple[Dict[str, Any], str]] = []  # see _check_duplicates
         self._relabelled: Set[str] = set()  # labels seen on a second node
         self._omittable = False
+        # id(node) -> (the node, its children by name), for nodes with many children
+        self._names: Dict[int, Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]] = {}
 
     def _current(self) -> Token:
         """Return the current token."""
@@ -491,6 +497,8 @@ class DTSParser:
             self._merge_node(existing, child, in_tree)
         else:
             parent["children"].append(child)
+            if id(parent) in self._names:
+                self._names[id(parent)][1][child["name"]] = child
             if in_tree:
                 self._index_labels(child)
 
@@ -504,9 +512,15 @@ class DTSParser:
         if known is not node:
             self._relabelled.add(label)
 
-    @staticmethod
-    def _child(parent: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
-        for child in parent["children"]:
+    def _child(self, parent: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+        children = parent["children"]
+        if len(children) > _MANY_CHILDREN:
+            # The table keeps the node alive, so its id is not given to another one
+            if id(parent) not in self._names:
+                self._names[id(parent)] = parent, {
+                    child["name"]: child for child in children if "override" not in child}
+            return self._names[id(parent)][1].get(name)
+        for child in children:
             if child["name"] == name and "override" not in child:
                 return child
         return None
@@ -537,7 +551,10 @@ class DTSParser:
         child = self._child(parent, name)
         if child is None:
             return
-        parent["children"] = [c for c in parent["children"] if c is not child]
+        children = parent["children"]
+        del children[next(i for i, each in enumerate(children) if each is child)]
+        if id(parent) in self._names:
+            del self._names[id(parent)][1][name]
         for node in _walk(child):
             for label in node["labels"]:
                 if self._labels.get(label) is node:
@@ -575,10 +592,14 @@ class DTSParser:
         downstream consumers still see them.
         """
         children = self._root["children"]
-        for child in [c for c in children if "override" in c]:
-            target = self._find_ref("&" + child["name"])
-            if target is not None:
-                children[:] = [c for c in children if c is not child]
+        i = 0
+        while i < len(children):
+            child = children[i]
+            target = self._find_ref("&" + child["name"]) if "override" in child else None
+            if target is None:
+                i += 1
+            else:
+                del children[i]
                 self._merge_node(target, child)
 
     def _check_duplicates(self) -> None:

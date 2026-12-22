@@ -69,6 +69,8 @@ class GEN401OrphanedNode(BaseRule):
         violations: List[Violation] = []
 
         referenced = model.referenced_paths()
+        clock_consumers = {
+            consumer for clock in model.clock_tree.clocks.values() for consumer in clock.consumers}
 
         # simple check: devices with no supplies, clocks, or power-tree entry
         for device_name in list(model.devices.keys()):
@@ -108,10 +110,7 @@ class GEN401OrphanedNode(BaseRule):
             has_clocks = device_name in model.device_clocks
             # check power-tree membership and clock consumers
             in_power_tree = device_name in model.power_tree.nodes
-            in_clock_consumers = any(
-                device_name in clock.consumers
-                for clock in model.clock_tree.clocks.values()
-            )
+            in_clock_consumers = device_name in clock_consumers
 
             if not (has_supplies or has_power_domains or has_clocks or in_power_tree or in_clock_consumers):
                 violations.append(

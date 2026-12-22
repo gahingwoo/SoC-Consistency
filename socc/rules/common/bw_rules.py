@@ -131,7 +131,8 @@ def _has_word(text: str, keyword: str) -> bool:
     "isp" is in "rockchip,rk3399-cif-isp" and in "imx8mp-isp", but "disp-..."
     and "allwinner,sun50i-h6-display-engine" are displays, and "input" is no NPU.
     """
-    return re.search(rf"(?<![a-z]){re.escape(keyword)}", text) is not None
+    return keyword in text and re.search(
+        rf"(?<![a-z]){re.escape(keyword)}", text) is not None
 
 
 def _is_inside(node, consumers: set) -> bool:

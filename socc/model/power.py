@@ -60,9 +60,9 @@ class PowerTree:
         """Add a supply edge: parent powers child."""
         if parent not in self.nodes or child not in self.nodes:
             raise ValueError(f"Node not found: {parent} or {child}")
-        if child not in self.edges[parent]:
-            self.edges[parent].append(child)
+        # A regulator has few inputs, but one input can feed thousands
         if parent not in self.reverse_edges[child]:
+            self.edges[parent].append(child)
             self.reverse_edges[child].append(parent)
 
     def find_supply_chain(self, device_name: str) -> List[str]:
@@ -71,6 +71,7 @@ class PowerTree:
             return [device_name]  # node not in tree
 
         chain = [device_name]
+        seen = {device_name}
         current = device_name
 
         while True:
@@ -79,10 +80,11 @@ class PowerTree:
                 break  # reached root
             # take first parent (DAG may have multiple)
             current = parents[0]
-            if current in chain:
+            if current in seen:
                 # cycle detected, abort
                 chain.append(f"<cycle: {current}>")
                 break
+            seen.add(current)
             chain.append(current)
 
         return chain
@@ -91,28 +93,25 @@ class PowerTree:
         """Detect cycles in the power tree and return all cycle paths."""
         cycles: List[List[str]] = [[name, name] for name in self.self_supplied]
         visited: Set[str] = set()
-        rec_stack: Set[str] = set()
-
-        def dfs(node: str, path: List[str]) -> bool:
-            """DFS helper to detect a cycle from *node*."""
-            visited.add(node)
-            rec_stack.add(node)
-            path.append(node)
-
-            for child in self.edges.get(node, []):
-                if child in rec_stack:
-                    # cycle found
-                    cycle_start = path.index(child)
-                    cycle = path[cycle_start:] + [child]
-                    cycles.append(cycle)
+        for start in self.nodes:
+            if start in visited:
+                continue
+            visited.add(start)
+            path = [start]
+            position = {start: 0}  # name -> index in path
+            pending = [iter(self.edges.get(start, []))]
+            while pending:  # a loop, as a chain can be longer than the call stack
+                child = next(pending[-1], None)
+                if child is None:
+                    pending.pop()
+                    del position[path.pop()]
+                elif child in position:
+                    cycles.append(path[position[child]:] + [child])
                 elif child not in visited:
-                    dfs(child, path[:])
-
-            rec_stack.remove(node)
-
-        for node in self.nodes:
-            if node not in visited:
-                dfs(node, [])
+                    visited.add(child)
+                    position[child] = len(path)
+                    path.append(child)
+                    pending.append(iter(self.edges.get(child, [])))
 
         return cycles
 
