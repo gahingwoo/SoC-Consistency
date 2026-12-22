@@ -1,12 +1,19 @@
 """SoC top-level model."""
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
 from .base import IRNode
 from .clock import ClockTree
 from .power import PowerTree
 from .thermal import ThermalZone
+
+
+def _flatten(value: Any) -> List[Any]:
+    """Flatten a property value (scalar, list or list of lists)."""
+    if isinstance(value, (list, tuple)):
+        return [cell for item in value for cell in _flatten(item)]
+    return [value]
 
 
 @dataclass
@@ -21,6 +28,73 @@ class SoC:
     device_clocks: Dict[str, List[str]] = field(default_factory=dict)  # device -> clock list
     pinmux_config: Dict[str, str] = field(default_factory=dict)  # pin_name -> function (from DTS pinctrl)
     thermal_zones: Dict[str, ThermalZone] = field(default_factory=dict)  # zone name -> ThermalZone
+    nodes: Dict[str, IRNode] = field(default_factory=dict)  # full path -> IRNode, every node in the tree
+    labels: Dict[str, str] = field(default_factory=dict)  # DTS label -> full path
+    is_overlay: bool = False  # /plugin/ source: labels of the base tree are unresolved here
+    phandles: Dict[int, str] = field(default_factory=dict)  # numeric phandle -> full path (decompiled DTB)
+
+    def resolve(self, ref: Union[str, int]) -> Optional[IRNode]:
+        """Return the node a phandle cell points to, or None if it dangles.
+
+        *ref* is a cell as parsed: ``"&label"``, ``"&{/path}"`` or, in a
+        decompiled DTB, the numeric phandle.
+        """
+        if isinstance(ref, int):
+            path = self.phandles.get(ref)
+        elif ref.startswith("&{"):
+            path = ref[2:-1]
+        else:
+            path = self.labels.get(ref.lstrip("&"))
+        return self.nodes.get(path) if path else None
+
+    def phandle_args(
+        self, value: Any, cells_prop: Optional[str]
+    ) -> Iterator[Tuple[Union[str, int], Optional[IRNode], List[int]]]:
+        """Split a phandle list into ``(ref, target node, specifier cells)``.
+
+        *cells_prop* names the target property holding the specifier size
+        (e.g. ``#gpio-cells``); None means plain phandles.  When a reference
+        dangles its specifier size is unknown, so cells up to the next
+        symbolic reference are skipped (numeric phandles: parsing stops).
+        """
+        cells = _flatten(value)
+        i = 0
+        while i < len(cells):
+            ref = cells[i]
+            i += 1
+            if ref == 0:
+                continue  # <0> is an empty entry
+            if not isinstance(ref, int) and not str(ref).startswith("&"):
+                continue
+            target = self.resolve(ref)
+            if target is None:
+                yield ref, None, []
+                if isinstance(ref, int):
+                    return
+                while i < len(cells) and isinstance(cells[i], int):
+                    i += 1
+                continue
+            count = 0
+            if cells_prop is not None:
+                raw = _flatten(target.properties.get(cells_prop, 0))
+                count = raw[0] if raw and isinstance(raw[0], int) else 0
+            yield ref, target, cells[i:i + count]
+            i += count
+
+    @staticmethod
+    def is_enabled(node: IRNode) -> bool:
+        """True if *node* and all its ancestors are enabled.
+
+        An absent ``status`` means enabled; anything but "okay"/"ok" (also
+        "fail-needs-probe") keeps the node and its children from probing.
+        """
+        current: Optional[IRNode] = node
+        while current is not None:
+            status = _flatten(current.properties.get("status", "okay"))
+            if status and status[0] not in ("okay", "ok"):
+                return False
+            current = current.parent
+        return True
 
     @classmethod
     def from_ir(cls, ir_root: IRNode, soc_name: str) -> "SoC":

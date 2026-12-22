@@ -341,6 +341,8 @@ class DTSParser:
                 if tok.value.startswith("/delete"):
                     self._parse_delete_directive(root)
                 else:
+                    if tok.value == "/plugin":
+                        root["plugin"] = True
                     self._skip_directive()
                 continue
 

@@ -78,8 +78,38 @@ class DTSMapper:
             pinmux_config=pinmux_config,
             thermal_zones=thermal_zones,
         )
+        self._index_nodes(soc)
         
         return soc
+
+    def _index_nodes(self, soc: SoC) -> None:
+        """Fill ``soc.nodes`` / ``labels`` / ``phandles`` from the whole tree.
+
+        ``soc.devices`` is a filtered view (no pinctrl groups, regulators,
+        clocks or power controllers); rules that follow references need the
+        unfiltered tree.
+        """
+        def visit(node: Dict[str, Any], path: str, parent: Optional[IRNode]) -> None:
+            ir = IRNode(name=node.get("name", ""), path=path or "/",
+                        properties=node.get("properties", {}), parent=parent,
+                        source_line=node.get("line"))
+            soc.nodes[ir.path] = ir
+            if parent is not None:
+                parent.children.append(ir)
+            for label in node.get("labels", []):
+                soc.labels.setdefault(label, ir.path)
+            phandle = node.get("properties", {}).get("phandle")
+            if isinstance(phandle, list):
+                phandle = phandle[0] if phandle else None
+            if isinstance(phandle, int):
+                soc.phandles[phandle] = ir.path
+            for child in node.get("children", []):
+                visit(child, f"{path}/{child.get('name', '')}", ir)
+
+        soc.is_overlay = bool(self.dts_tree.get("plugin"))
+        for top in self.dts_tree.get("children", []):
+            name = top.get("name", "")
+            visit(top, "" if name == "/" else f"/{name}", None)
 
     def _extract_pinmux(self) -> Dict[str, str]:
         """Walk the DTS tree for pinmux/pinctrl groups and return {pin: function}."""
@@ -161,10 +191,9 @@ class DTSMapper:
         """Walk the DTS tree to build the phandle -> node map."""
         if node.get("type") == "node":
             node_name = node.get("name", "")
-            label = node.get("label")
 
             # use label as phandle key (symbolic references, e.g. &cru)
-            if label:
+            for label in node.get("labels", []):
                 self.phandle_map[f"&{label}"] = node
 
             # also build numeric phandle map for pre-compiled DTS where

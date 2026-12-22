@@ -137,47 +137,35 @@ class DMA002IommuPhandelUndefined(BaseRule):
     severity = "error"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        # Basis: rk3588-base.dtsi, e.g. `iommus = <&rknn_mmu_0>;` where the
+        # label belongs to `rknn_mmu_0: iommu@fdab9000`.  A label names a node,
+        # it is not the node's name, so resolve it before judging the target.
         violations: List[Violation] = []
-        if not model.devices:
-            return violations
-
-        # Collect known IOMMU controller labels
-        known_iommu_labels: set = set()
-        for dev_name, dev_node in model.devices.items():
-            compat = _compat_str(dev_node.properties)
-            if _is_iommu_controller(compat):
-                known_iommu_labels.add(dev_name)
-                known_iommu_labels.add(f"&{dev_name}")
-
-        for dev_name, dev_node in model.devices.items():
-            iommus_val = dev_node.properties.get("iommus")
-            if iommus_val is None:
+        for node in model.nodes.values():
+            if "iommus" not in node.properties:
                 continue
-            # Phandle refs are stored as strings like "&iommu" or lists thereof
-            refs = []
-            if isinstance(iommus_val, str):
-                refs = [iommus_val]
-            elif isinstance(iommus_val, (list, tuple)):
-                refs = [str(v) for v in iommus_val if isinstance(v, str) and v.startswith("&")]
-            for ref in refs:
-                label = ref.lstrip("&")
-                if label not in known_iommu_labels and ref not in known_iommu_labels:
-                    violations.append(self._create_violation(
-                        message=(
-                            f"Device '{dev_name}' iommus references '{ref}' "
-                            f"which is not a defined IOMMU controller."
-                        ),
-                        impact=(
-                            "Dangling phandle — dtc will warn and the kernel "
-                            "will skip IOMMU attachment for this device."
-                        ),
-                        suggestion=(
-                            f"Define the IOMMU controller node with label '{label}', "
-                            "or correct the phandle reference in the iommus property."
-                        ),
-                        location=f"/{dev_name}",
-                        affected_nodes=[dev_name, ref],
-                    ))
+            for ref, target, _ in model.phandle_args(
+                node.properties["iommus"], "#iommu-cells"
+            ):
+                if target is None:
+                    if model.is_overlay:
+                        continue  # defined in the base tree
+                    problem = "is not defined anywhere in the device tree"
+                elif ("#iommu-cells" in target.properties
+                        or _is_iommu_controller(_compat_str(target.properties))):
+                    continue
+                else:
+                    problem = f"is {target.path}, which is not an IOMMU controller"
+                violations.append(self._create_violation(
+                    message=f"Device '{node.name}' iommus references '{ref}', which {problem}.",
+                    impact="The device cannot be attached to an IOMMU.",
+                    suggestion=(
+                        "Point iommus at the label of the IOMMU node that serves "
+                        "this device."
+                    ),
+                    location=node.path,
+                    affected_nodes=[node.name, str(ref)],
+                ))
         return violations
 
 
