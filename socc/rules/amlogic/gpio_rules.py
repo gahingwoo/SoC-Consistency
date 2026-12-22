@@ -5,14 +5,15 @@ Amlogic SoCs use two pinctrl nodes:
 - aobus-pinctrl    (AO domain, compatible: amlogic,meson-*-aobus-pinctrl)
 
 AO-domain GPIO (GPIOAO bank) must reference aobus-pinctrl; all other banks
-use periphs-pinctrl.  Additionally some banks are 1.8V and must not be
-driven at 3.3V.
+use periphs-pinctrl.
 """
 
 from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
+from .._mainline import mainline_data
+from .._peripherals import pad_supplies_above
 from ..base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -86,77 +87,37 @@ class ML201GPIOControllerMissing(BaseRule):
 
 
 class ML202GPIOBankVoltageMismatch(BaseRule):
-    """ML-202: 1.8V GPIO bank driven at 3.3V."""
+    """ML-202: Pads supplied above every mainline board.
+
+    No bank is fixed to 1.8 V: meson-sm1-odroid.dtsi switches TF_IO, the
+    vqmmc-supply of the SD card on bank GPIOC, between 1.8 V and 3.3 V.  Mainline
+    states no pad limit, so the highest vqmmc-supply of its boards is the reference.
+    """
 
     code = "ML-202"
-    name = "GPIO Bank Voltage Mismatch"
+    name = "GPIO Bank Supply Too High"
     description = (
-        "Amlogic GPIO banks GPIOC and GPIOA operate at 1.8V. "
-        "Applying a 3.3V supply to these banks will permanently damage the SoC."
+        "The supply of an Amlogic pin controller or of one of its banks may not exceed "
+        "the highest IO voltage used by the mainline boards of the SoC."
     )
     severity = "error"
 
-    _LOW_VOLTAGE_BANKS = {"gpioc", "gpioa"}
+    # The same on all 67 boards of GXBB, GXL, G12A, G12B and SM1; used for the others
+    _ANY_SOC = {"microvolt": 3_300_000, "boards": 67}
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        violations: List[Violation] = []
-
-        for node_name, node in model.devices.items():
-            name_lower = node_name.lower()
-
-            for prop_name, prop_val in node.properties.items():
-                if not prop_name.lower().endswith("-supply"):
-                    continue
-                prop_lower = prop_name.lower()
-
-                # Bank named in the supply property itself (e.g. vcc-gpioc-supply)
-                matched_bank = None
-                for bank in self._LOW_VOLTAGE_BANKS:
-                    if bank in prop_lower:
-                        # 'gpioa' must not match the AO bank (gpioao)
-                        if bank == "gpioa" and "gpioao" in prop_lower:
-                            continue
-                        matched_bank = bank
-                        break
-
-                # Otherwise: generic supply on a bank-named node (e.g. 'gpioc')
-                if matched_bank is None:
-                    for bank in self._LOW_VOLTAGE_BANKS:
-                        if bank in name_lower:
-                            if bank == "gpioa" and "gpioao" in name_lower:
-                                continue
-                            matched_bank = bank
-                            break
-                if matched_bank is None:
-                    continue
-                bank_label = matched_bank.upper()
-
-                for supply_name in _iter_phandle_names(prop_val):
-                    reg = model.power_tree.nodes.get(supply_name)
-                    if reg is None:
-                        continue
-                    voltage = reg.voltage_max
-                    if voltage > 1.98:
-                        violations.append(
-                            self._create_violation(
-                                message=(
-                                    f"GPIO bank {bank_label} is a 1.8V bank but is supplied "
-                                    f"at {voltage:.1f}V by {supply_name!r}."
-                                ),
-                                impact=(
-                                    f"Overvoltage on {bank_label} will cause permanent IO pad damage. "
-                                    "Maximum safe voltage is 1.98V."
-                                ),
-                                suggestion=(
-                                    f"Change the VDDIO supply for {bank_label} to a 1.8V output. "
-                                    "Verify the vcc-supply phandle in the pinctrl node."
-                                ),
-                                location=f"/soc/pinctrl/{bank_label}",
-                                affected_nodes=[node_name, supply_name],
-                            )
-                        )
-
-        return violations
+        used = mainline_data(context.soc_name).get("max_vqmmc_supply", self._ANY_SOC)
+        return [self._create_violation(
+            message=(
+                f"{prop} of pin controller node {node.name!r} is up to {volts / 1e6:.2f} V "
+                f"({regulator.name}); the highest IO voltage on {used['boards']} mainline "
+                f"boards is {used['microvolt'] / 1e6:.2f} V. Please check the schematic."
+            ),
+            impact="No mainline board runs the pads of this SoC at such a voltage.",
+            suggestion="Check the schematic, then correct the regulator or the reference.",
+            location=node.path,
+            affected_nodes=[node.name, regulator.name],
+        ) for node, prop, regulator, volts in pad_supplies_above(model, used["microvolt"])]
 
 
 class ML203AOPinctrlCrossing(BaseRule):

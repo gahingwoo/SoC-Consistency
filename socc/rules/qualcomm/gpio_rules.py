@@ -2,19 +2,20 @@
 
 Qualcomm SoCs consolidate all GPIO into a single TLMM controller.
 Unlike Rockchip (multi-bank) or Allwinner (PIO banks), TLMM exposes
-all pins through one node.  Voltage is primarily 1.8V on the core
-rails, with some pads configurable via PMIC LDOs.
+all pins through one node.
 
 Common mistakes:
 - TLMM node missing entirely
 - Drive-strength exceeding 16 mA HDRV limit
-- 3.3V signals connected to a 1.8V TLMM pad without a level-shifter
+- TLMM supplied above the IO voltage mainline boards use
 """
 
 import re
 from typing import List
 
 from socc.model import SoC, Violation
+from .._mainline import mainline_data
+from .._peripherals import pad_supplies_above
 from ..base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -73,54 +74,37 @@ class QC201TLMMControllerMissing(BaseRule):
 
 
 class QC202TLMMVoltageConflict(BaseRule):
-    """QC-202: 3.3V device on 1.8V-default TLMM pad."""
+    """QC-202: TLMM pads supplied above every mainline board.
+
+    Mainline states no pad limit.  The IO voltage its boards give is that of the
+    SD card: sdm845-db845c.dts, vqmmc-supply = <&vreg_l13a_2p95>.  Only supplies of
+    the TLMM node count; a GPIO expander may well run at 3.3 V.
+    """
 
     code = "QC-202"
-    name = "TLMM IO Voltage Conflict"
+    name = "TLMM Supply Too High"
     description = (
-        "Qualcomm TLMM pads default to 1.8V IO.  Connecting 3.3V signals without "
-        "a level-shifter or a configurable voltage LDO violates the datasheet and "
-        "can permanently damage the SoC."
+        "A supply of the Qualcomm TLMM may not exceed the highest IO voltage used by "
+        "the mainline boards of the SoC."
     )
     severity = "error"
 
-    _HIGH_VOLTAGE_SUPPLIES = ("vcc_3v3", "vdd_3v3", "3v3", "vccio_3v3", "vbus_3v3")
+    # sdm845 and sm8250; used for SoCs without data
+    _ANY_SOC = {"microvolt": 2_960_000, "boards": 15}
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        violations: List[Violation] = []
-
-        for device_name, supplies in model.device_supplies.items():
-            # Flag TLMM-adjacent peripherals (SDcard, SPI-NOR) directly wired to 3.3V
-            is_gpio_device = any(
-                kw in device_name.lower()
-                for kw in ("gpio", "pinctrl", "tlmm")
-            )
-            if not is_gpio_device:
-                continue
-
-            for supply in supplies:
-                if any(hv in supply.lower() for hv in self._HIGH_VOLTAGE_SUPPLIES):
-                    violations.append(
-                        self._create_violation(
-                            message=(
-                                f"GPIO/pinctrl device {device_name!r} references supply "
-                                f"{supply!r} (3.3V).  Qualcomm TLMM pads are 1.8V by default."
-                            ),
-                            impact=(
-                                "Operating TLMM pads at 3.3V exceeds the absolute maximum rating "
-                                "and can permanently damage the SoC IO cells."
-                            ),
-                            suggestion=(
-                                "Use a 1.8V supply or add a dedicated level-shifter IC. "
-                                "Some boards use a configurable LDO (e.g. L11A at 1.8V/3.0V) "
-                                "controlled by PMIC to support 3.0V SD card signalling."
-                            ),
-                            location=f"/{device_name}",
-                            affected_nodes=[device_name, supply],
-                        )
-                    )
-
-        return violations
+        used = mainline_data(context.soc_name).get("max_vqmmc_supply", self._ANY_SOC)
+        return [self._create_violation(
+            message=(
+                f"{prop} of pin controller node {node.name!r} is up to {volts / 1e6:.2f} V "
+                f"({regulator.name}); the highest IO voltage on {used['boards']} mainline "
+                f"boards is {used['microvolt'] / 1e6:.2f} V. Please check the schematic."
+            ),
+            impact="No mainline board runs the pads of this SoC at such a voltage.",
+            suggestion="Check the schematic, then correct the regulator or the reference.",
+            location=node.path,
+            affected_nodes=[node.name, regulator.name],
+        ) for node, prop, regulator, volts in pad_supplies_above(model, used["microvolt"])]
 
 
 class QC203UARTDebugNodeMissing(BaseRule):

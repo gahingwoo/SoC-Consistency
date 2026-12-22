@@ -1,10 +1,11 @@
 """Find SoC peripherals by what the device tree says, not by parts of a name.
 
-Shared by the vendor rules AW-101 and ML-101.
+unclocked_controllers is shared by the vendor rules AW-101 and ML-101,
+pad_supplies_above by ML-202 and QC-202.
 """
 
 import re
-from typing import Iterator
+from typing import Iterator, Tuple
 
 from socc.model import SoC, IRNode
 
@@ -43,3 +44,26 @@ def unclocked_controllers(model: SoC) -> Iterator[IRNode]:
 def _is_bus_address(node: IRNode) -> bool:
     """True if reg is an address on I2C, SPI, MDIO or USB, i.e. has no size."""
     return node.parent is not None and node.parent.properties.get("#size-cells") in (0, [0])
+
+
+def pad_supplies_above(model: SoC, microvolt: int) -> Iterator[Tuple[IRNode, str, IRNode, int]]:
+    """Yield (node, property, regulator, its maximum) for pads supplied above *microvolt*.
+
+    The node is an enabled pin controller or a bank inside one.  A GPIO expander on
+    I2C ("nxp,pca9539") is none, whatever its node is called.
+    """
+    for node in model.nodes.values():
+        if not model.is_enabled(node) or not any(
+                re.search(r"pinctrl|-tlmm$", compat)
+                for owner in (node, node.parent) if owner is not None
+                for compat in iter_compatibles(owner)):
+            continue
+        for prop, value in node.properties.items():
+            if not prop.endswith("-supply"):
+                continue
+            for _, regulator, _ in model.phandle_args(value, None):
+                volts = regulator.properties.get("regulator-max-microvolt") if regulator else None
+                if isinstance(volts, list):
+                    volts = volts[0] if volts else None
+                if type(volts) is int and volts > microvolt:
+                    yield node, prop, regulator, volts
