@@ -42,8 +42,8 @@ class NET601PinmuxMismatch(BaseRule):
                         f"but DTS configures it as {mm.dts_function!r}"
                     ),
                     impact=(
-                        "Pin assigned to wrong function — may cause bus contention, "
-                        "data corruption, or hardware damage."
+                        "Pin assigned to wrong function: the device on it does not "
+                        "work, and two outputs may drive one net."
                     ),
                     suggestion=(
                         f"Either update the DTS pinctrl group to use function "

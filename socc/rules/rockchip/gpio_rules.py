@@ -176,7 +176,7 @@ class PIN202VoltageMismatch(BaseRule):
                             self._create_violation(
                                 message=f"Device {device_name!r} ({device_volt}V) is connected "
                                         f"to GPIO pin {pin_name!r} ({pin_volt}V): voltage mismatch.",
-                                impact="ESD damage or logic incompatibility; communication will fail.",
+                                impact="The logic levels do not fit; the input may see a voltage above its rating.",
                                 suggestion="Add a level-shifter or reassign to a pin group at the correct voltage.",
                                 location=f"/gpio/{pin_name}",
                                 affected_nodes=[device_name, pin_name],

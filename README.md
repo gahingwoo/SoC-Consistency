@@ -8,7 +8,7 @@
 
 **socc** is a static-analysis and behavioural-simulation tool that catches
 hardware-level bugs in Linux Device Tree Source (DTS) files — the kind that
-pass `dtc` and `dt-schema` validation but still destroy your board at runtime.
+pass `dtc` and `dt-schema` validation but still break your board at runtime.
 
 If you have ever spent a week chasing a suspend-resume panic caused by a
 wrong power-supply phandle, or a silent DMA hang caused by a copy-pasted
@@ -104,7 +104,7 @@ cross-domain constraint rules that no schema can express.
 | DMA channel out of bounds | Channel 48 on 32-channel DMA | Silent DMA failure |
 | Power/clock cycle | Regulator A requires B requires A | Kernel deadlock at boot |
 | Unused DTS nodes | 14 disabled camera nodes in BSP | Larger DTB |
-| Allwinner 3.3V on 1.8V IO | Wrong PMIC rail to PC bank | Permanent IO pad damage |
+| IO bank supply too high | 5 V rail as `vcc-pg-supply` (Allwinner) | Pads above the voltage of any mainline board |
 | Power rail off too early | vcc_io cut before uart0 suspend callback | Kernel panic on suspend |
 | Clock gated with active consumer | pclk_uart gated while UART TX in flight | Data corruption / hang |
 | Missing reset property | spi@ node has no `resets` | Driver cannot recover from warm reset |

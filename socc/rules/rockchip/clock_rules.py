@@ -204,7 +204,7 @@ class CK103FrequencyOutOfRange(BaseRule):
                                 self._create_violation(
                                     message=f"Clock {clock_name!r} frequency {clock.rate/1e9:.2f} GHz "
                                         f"exceeds specification {spec_max/1e9:.2f} GHz.",
-                                    impact="Overclocking causes thermal damage and chip degradation.",
+                                    impact="The clock runs above the limit given in the constraints.",
                                     suggestion="Increase the divider or switch to a lower-frequency source.",
                                     location=f"/clocks/{clock_name}",
                                     affected_nodes=[clock_name],

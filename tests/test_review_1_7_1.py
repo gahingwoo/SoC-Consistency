@@ -4,6 +4,8 @@ Each test has the smallest tree with the mistake, and next to it the shape in
 mainline that must stay without a finding.
 """
 
+import re
+
 import pytest
 from click.testing import CliRunner
 
@@ -191,3 +193,16 @@ def test_output_says_what_was_not_checked(tmp_path):
     assert "✓" not in run("analyze", "memory", "--no-color") + run("analyze", "irq", "--no-color")
     board.write_text('/dts-v1/;\n/ { compatible = "rockchip,rk3588"; };\n')
     assert "the SoC is not known" not in run("check", "--no-cache")
+
+
+def test_suggested_critical_trip_is_accepted():
+    """For sm8250 THM-002 proposed 115 °C, which THM-001 reports: mainline ends at 110 °C."""
+    body = """tsens: thermal-sensor@c263000 { compatible = "x,tsens"; reg = <0xc263000 0x1ff>;
+                  interrupts = <1>; #thermal-sensor-cells = <1>; };
+              thermal-zones { cpu0-thermal { thermal-sensors = <&tsens 1>; trips {
+                  t0 { temperature = <%s>; type = "%s"; }; }; }; };"""
+    model = tree(body % (90000, "active"), "qcom,sm8250", "sm8250")
+    finding = next(v for v in Checker(REGISTRY).check(model, "sm8250") if v.code == "THM-002")
+    proposed = re.search(r"temperature = <(\d+)>", finding.suggestion).group(1)
+    assert not {"THM-001", "THM-002"} & {
+        code for code, _ in codes(body % (proposed, "critical"), "qcom,sm8250", "sm8250")}

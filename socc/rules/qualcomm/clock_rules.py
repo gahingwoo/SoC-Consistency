@@ -101,7 +101,7 @@ class QC102InvalidClockFrequency(BaseRule):
                             f"CPU clock {node_name!r} set to {freq / 1e6:.0f} MHz, "
                             f"which exceeds the Qualcomm max of {self._MAX_CPU_HZ / 1e6:.0f} MHz."
                         ),
-                        impact="Over-clocking causes thermal throttle, instability, or chip damage.",
+                        impact="The clock is above any known Snapdragon CPU; the system may be unstable.",
                         suggestion="Set frequency to the SoC's peak OPP; consult the ACPM/LMFS table.",
                         location=f"/cpus/{node_name}",
                         affected_nodes=[node_name],

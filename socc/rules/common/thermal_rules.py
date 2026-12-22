@@ -210,8 +210,8 @@ class THM001CriticalTripOverTjMax(BaseRule):
                         f"Tj_MAX {tj_max // 1000}°C for {context.soc_name}."
                     ),
                     impact=(
-                        "The SoC will reach permanent damage temperature before "
-                        "this trip point fires.  Thermal protection is ineffective."
+                        "The trip may fire too late to protect the SoC.  The limit is an "
+                        "assumed value, not from a datasheet."
                     ),
                     suggestion=(
                         f"Set temperature ≤ {(tj_max - 5_000) // 1000}°C "
@@ -252,6 +252,8 @@ class THM002MissingCriticalTrip(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
         data = mainline_data(context.soc_name)
+        # what THM-001 accepts
+        highest = data.get("max_trip", {}).get("millicelsius", _tj_max(context.soc_name) - 10_000)
         for zone_name, zone in model.thermal_zones.items():
             if not zone.trips:
                 continue  # empty zone — THM-003 may catch it
@@ -270,13 +272,13 @@ class THM002MissingCriticalTrip(BaseRule):
                     ),
                     impact=(
                         "Without a critical trip, the kernel cannot trigger an "
-                        "emergency shutdown.  Sustained overtemperature will "
-                        "permanently damage the SoC."
+                        "emergency shutdown when the SoC gets too hot."
                     ),
                     suggestion=(
-                        "Add a critical trip point slightly below Tj_MAX, e.g.:\n"
+                        "Add a critical trip point below the junction limit in the "
+                        "datasheet, e.g.:\n"
                         "  cpu_crit: cpu_crit {\n"
-                        f"      temperature = <{_tj_max(context.soc_name) - 10_000}>;\n"
+                        f"      temperature = <{highest}>;\n"
                         "      hysteresis = <0>;\n"
                         "      type = \"critical\";\n"
                         "  };"
