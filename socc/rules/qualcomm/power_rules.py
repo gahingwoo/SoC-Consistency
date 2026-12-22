@@ -134,7 +134,8 @@ class QC003CXRailMissing(BaseRule):
 
     Basis: sdm845.dtsi.  CX and MX are no regulators but domains of rpmhpd, used
     as ``power-domains = <&rpmhpd SDM845_CX>``; a provider without
-    #power-domain-cells offers neither.
+    #power-domain-cells offers neither.  "vreg_pmu_btcmx_0p85" and
+    "vreg_pmu_wlcx_0p8" (qcs9100-ride.dts) are rails of the Wi-Fi chip.
     """
 
     code = "QC-003"
@@ -153,11 +154,11 @@ class QC003CXRailMissing(BaseRule):
             return violations
 
         has_cx = any(
-            "cx" in n.lower() or "vdd_cx" in n.lower()
+            re.fullmatch(r"((vdd|vreg)_?)?cx", n.lower())
             for n in model.power_tree.nodes
         )
         has_mx = any(
-            "mx" in n.lower() or "vdd_mx" in n.lower()
+            re.fullmatch(r"((vdd|vreg)_?)?mx", n.lower())
             for n in model.power_tree.nodes
         )
 
