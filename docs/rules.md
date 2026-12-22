@@ -121,10 +121,10 @@ These rules are reported by the dedicated diagnostic subcommands.
 |---------|-----|------------------------------------------------------------|
 | DG-CP01 | E   | Cycle detected in power supply dependency graph            |
 | DG-CK01 | E   | Cycle detected in clock parent chain                       |
-| DG-OP01 | E   | Regulator references a parent rail that is not declared    |
-| DG-OK01 | E   | Clock references a parent that is not declared             |
-| DG-FP01 | W   | Single power rail drives an unusually high number of loads |
-| DG-FK01 | W   | Single clock provider has an unusually high fan-out        |
+| DG-OP01 | E   | `*-supply` refers to a node that does not exist            |
+| DG-OK01 | E   | `clocks` refers to a node that does not exist              |
+| DG-FP01 | W   | Rail with more consumers than `--fan-out-limit`            |
+| DG-FK01 | W   | Clock with more consumers than `--fan-out-limit`           |
 
 ### `socc check-bounds`
 
@@ -666,35 +666,39 @@ detection and orphan-node checks.
 
 | Code    | Description                                                              |
 |---------|--------------------------------------------------------------------------|
-| DG-CP01 | Directed cycle in the power supply graph. Kernel will deadlock at boot.  |
-| DG-CK01 | Directed cycle in the clock parent chain. Clock framework cannot init.   |
-| DG-OP01 | Regulator names a `vin-supply` parent that is never declared.            |
-| DG-OK01 | Clock names a `clocks` parent that is never declared.                    |
-| DG-FP01 | A single regulator drives more than the configured fan-out limit.        |
-| DG-FK01 | A single clock provider has more consumers than the configured limit.    |
+| DG-CP01 | A regulator is, through `vin-supply`, its own source.                    |
+| DG-CK01 | The same for clocks with one output (`#clock-cells = <0>`). A loop       |
+|         | through a clock controller proves nothing and is not reported.           |
+| DG-OP01 | A `*-supply` property refers to a node that does not exist.              |
+| DG-OK01 | A `clocks` property refers to a node that does not exist.                |
+| DG-FP01 | A regulator has more consumers than `--fan-out-limit` (off by default).  |
+| DG-FK01 | A clock has more consumers than `--fan-out-limit` (off by default).      |
 
 ---
 
 ### BND-xxx — Physical Bounds Auditor (`socc analyze bounds`; on Rockchip also part of `socc check`)
 
 Checks GPIO pin indices, DMA channel numbers, and PWM channel indices against
-the hardware limits stored in the SoC database.
+the size of the controller they name.
 
 | Code    | Description                                                              |
 |---------|--------------------------------------------------------------------------|
 | BND-001 | `gpios` pin index exceeds the physical bank size (e.g., pin 35 on a     |
-|         | 32-pin bank). The driver will panic at probe or silently mis-address.    |
-| BND-002 | DMA channel number exceeds the controller's physical channel count.      |
-| BND-003 | PWM channel index exceeds the controller's physical output count.        |
+|         | 32-pin bank). The request fails at probe.                                |
+| BND-002 | DMA request line the controller does not have.                           |
+| BND-003 | PWM channel the controller does not have.                                |
 
-**Supported SoC hardware limits:**
+**Where the size comes from:**
 
-| SoC      | GPIO pins / bank | DMA channels | PWM channels |
-|----------|-----------------|--------------|--------------|
-| RK3588   | 32              | 32           | 16           |
-| RK3576   | 32              | 32           | 16           |
-| RK3568   | 32              | 32           | 16           |
-| RK3399   | 32              | 32           | 8            |
+| Controller | GPIO pins | DMA request lines | PWM channels |
+|------------|-----------|-------------------|--------------|
+| Rockchip   | 32 per bank | 32 (`arm,pl330`) | 1 per node |
+| Allwinner  | pads per bank, generated from `drivers/pinctrl/sunxi` | `dma-requests` | `drivers/pwm/pwm-sun4i.c` |
+| Amlogic, i.MX | `gpio-ranges` | `dma-requests` | `pwm-meson.c`, `pwm-imx27.c` |
+| Qualcomm   | `gpio-ranges`; SC7280: `pinctrl-sc7280.c` | `dma-requests` | not checked |
+
+Chips on an I2C or SPI bus and controllers that state no size are listed as
+"not checked".
 
 ---
 

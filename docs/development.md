@@ -186,7 +186,11 @@ clocks:
     max_freq_hz: 2000000000
 ```
 
-3. Register the new SoC in `socc/cli.py` inside `_build_registry()`.
+   `socc bootstrap --from-mainline <linux>/arch/arm64/boot/dts/<vendor>/ --soc <soc>`
+   writes a stub with the controllers of the mainline `.dtsi`.
+
+3. Register the new SoC in `socc/commands/_shared.py`: `build_registry()`,
+   `ALL_SOC_CHOICES` and `auto_detect_soc()`.
 
 ---
 

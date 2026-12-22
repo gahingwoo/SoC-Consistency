@@ -79,7 +79,7 @@ cross-domain constraint rules that no schema can express.
 | IRQ collision | Two devices share GIC SPI 45 | -EBUSY or interrupt storm |
 | DMA channel out of bounds | Channel 48 on 32-channel DMA | Silent DMA failure |
 | Power/clock cycle | Regulator A requires B requires A | Kernel deadlock at boot |
-| Zombie DTS nodes | 14 disabled camera nodes in BSP | Bloated DTB, slow boot |
+| Unused DTS nodes | 14 disabled camera nodes in BSP | Larger DTB |
 | Allwinner 3.3V on 1.8V IO | Wrong PMIC rail to PC bank | Permanent IO pad damage |
 | Power rail off too early | vcc_io cut before uart0 suspend callback | Kernel panic on suspend |
 | Clock gated with active consumer | pclk_uart gated while UART TX in flight | Data corruption / hang |
@@ -111,18 +111,18 @@ pip install -e ".[dev]"
 # Run all rules against a DTS file
 socc check board.dts --soc rk3588
 
-# Auto-fix safe violations and write a patch
+# Fix misspelled status / repeated compatible strings, list advice for the rest
 socc fix board.dts --soc rk3588 -o board.patch
 
 # Semantic diff between two DTS / DTB files
 socc smart-diff vendor.dts mainline.dts
 
 # ── analyze group ──────────────────────────────────────────────────────────
-socc analyze gc board.dts --soc rk3588          # zombie-node garbage collector
+socc analyze gc board.dts                       # disabled nodes nothing refers to
 socc analyze memory board.dts                   # MMIO overlap scan
-socc analyze bounds board.dts --soc rk3588      # GPIO/DMA/PWM out-of-bounds
+socc analyze bounds board.dts                   # GPIO/DMA/PWM out-of-bounds
 socc analyze irq board.dts                      # IRQ collision check
-socc analyze deps board.dts                     # power/clock cycle detection
+socc analyze deps board.dts                     # power/clock cycles, dangling references
 
 # ── audit group ────────────────────────────────────────────────────────────
 socc audit bindings board.dts                   # DTS binding audit
@@ -151,14 +151,17 @@ socc sim scenario --demo --scenario all         # try without hardware
 | Command | Description |
 |---------|-------------|
 | `socc check` | Run all rules — output violations by severity |
-| `socc fix` | Auto-generate a DTS patch for safe-to-fix violations |
-| `socc autofix` | Apply fixes in-place |
+| `socc fix` | Show automatic fixes (`-o` writes a patch) and the advice for all other findings |
+| `socc autofix` | Fix a misspelled `status` or a repeated `compatible` string, in-place or as a patch |
 | `socc diff` | Show violations introduced between two DTS versions |
 | `socc smart-diff` | Semantic DTS/DTB diff (ignores labels/phandles/ordering) |
-| `socc explain` | Explain a rule code in plain English with fix examples |
-| `socc rules` | List all enabled rules with IDs and descriptions |
+| `socc explain` | Explain a rule code, a node of a board, or a compatible string |
+| `socc rules` | List all rules of `socc check` with IDs and descriptions |
+| `socc decompile` | Decompile a `.dtb`, with GPIO banks and clock controllers named (Rockchip) |
+| `socc install-hook` | Git hook that checks changed board files before a commit or push |
+| `socc bootstrap` | Write a SoC data stub from a mainline `.dtsi` |
 | `socc init` | Create a `.socc.yaml` config scaffold |
-| `socc version` | Print version and environment information |
+| `socc version` | Print version and supported vendors |
 | `socc self-update` | Upgrade to the latest release from PyPI |
 
 #### `socc check` options
@@ -173,11 +176,11 @@ socc check board.dts --soc rk3588 \
 | Option | Description |
 |--------|-------------|
 | `--soc` | Target SoC (`rk3588`, `sun50i-h616`, `imx8mp`, …) |
-| `--min-severity` | Filter: `info` \| `warning` \| `error` \| `fatal` |
+| `--min-severity` | Filter: `info` \| `warning` \| `error` |
 | `--strict` | Exit non-zero for warnings too (default: only errors block CI) |
-| `--format` | Output: `text` (default) \| `json` \| `html` \| `sarif` |
-| `--netlist` | Cross-check against a KiCad or CSV netlist |
-| `--enable` / `--disable` | Toggle specific rule codes |
+| `--format` | Output: `text` (default) \| `json` \| `sarif` \| `annotations` |
+| `--netlist` | Cross-check against a CSV netlist |
+| `--ignore-rule` | Suppress a rule code (can be repeated) |
 | `-o` | Write output to file |
 
 ---
@@ -210,40 +213,49 @@ socc analyze COMMAND [OPTIONS] DTS_FILE
 | Subcommand | Old flat name | Description |
 |------------|--------------|-------------|
 | `socc analyze memory` | `socc check-memory` | Sweep-line MMIO overlap scanner |
-| `socc analyze deps` | `socc check-deps` | Power/clock dependency cycle detector |
+| `socc analyze deps` | `socc check-deps` | Power/clock cycles and dangling references |
 | `socc analyze bounds` | `socc check-bounds` | GPIO/DMA/PWM physical-bounds auditor |
 | `socc analyze irq` | `socc check-irq` | IRQ collision and reserved-PPI checker |
-| `socc analyze gc` | `socc gc` | Zombie-node garbage collector |
+| `socc analyze gc` | `socc gc` | Lists disabled nodes that nothing in use refers to |
+
+`deps`, `bounds` and `gc` (like `fix`, `diff`, `explain` and `smart-diff`) take
+preprocessed source or a `.dtb`; for raw kernel source add
+`--preprocess --include <linux>/include`.
 
 #### socc analyze gc
 
-Vendor BSPs ship Device Trees with dozens of disabled nodes for unsupported
-board variants.  `gc` identifies unreferenced dead-code nodes and estimates
-DTB savings.
+A SoC `.dtsi` describes every controller, and a board enables those it uses.
+`gc` lists the disabled nodes that no enabled node refers to and estimates
+their size in the DTB.  They are candidates for removal, not errors: keep a node
+that a bootloader or an overlay enables.  The exit code is 0 unless
+`--threshold N` is given.
 
 ```bash
-socc analyze gc rockchip-rk3588-evb.dts
+socc analyze gc rk3588-rock-5b.dts
 ```
 
 ```text
 SOCC DTS ZOMBIE-NODE GARBAGE COLLECTOR
-  Alive nodes   : 47
-  Zombie nodes  : 14
-  Est. DTB savings: 8732 bytes (~8.5 KiB)
+  Alive nodes   : 1132
+  Zombie nodes  : 55
+  Est. DTB savings: 20968 bytes (~20.5 KiB)
 ```
 
 #### socc analyze bounds
 
-Catches copy-paste GPIO/DMA/PWM index errors that compile fine but panic at
-driver probe:
+Catches copy-paste GPIO/DMA/PWM index errors that compile fine but fail at
+driver probe.  The size of a controller comes from its node (`gpio-ranges`,
+`dma-requests`) or from the mainline driver; controllers of unknown size are
+listed as not checked.
 
 ```bash
-socc analyze bounds board.dts --soc rk3588
+socc analyze bounds board.dts
 ```
 
 ```text
 [FATAL] BND-001  /leds/user-led1
-    gpios = ['&gpio4', 35, 0]  — pin 35 is out of range for gpio4 (max: 31)
+    Property  : gpios = ['&gpio4', 35, 0]
+    🔥 Pin index 35 is out of range for gpio4 (valid: 0–31)
 ```
 
 #### socc analyze irq
@@ -280,10 +292,11 @@ Builds directed power/clock graphs and runs DFS cycle detection:
 
 | Rule | Description |
 |------|-------------|
-| `DG-CP01` | Cycle in power dependency graph — kernel deadlock at boot |
-| `DG-CK01` | Cycle in clock dependency graph |
-| `DG-OP01` | Regulator references non-existent parent rail |
-| `DG-OK01` | Clock references non-existent parent |
+| `DG-CP01` | A regulator is, through `vin-supply`, its own source |
+| `DG-CK01` | A single-output clock is, through its parents, its own source |
+| `DG-OP01` | A `*-supply` property refers to a node that does not exist |
+| `DG-OK01` | A `clocks` property refers to a node that does not exist |
+| `DG-FP01` / `DG-FK01` | A rail / clock has more than N consumers (`--fan-out-limit N`) |
 
 ---
 
