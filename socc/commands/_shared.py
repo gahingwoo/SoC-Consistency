@@ -288,7 +288,7 @@ def input_options(command):
     return click.option(
         "--preprocess", "do_preprocess", is_flag=True,
         help="Run cpp first, for source with #include or macros. "
-             "A .dtb is always decompiled with dtc.")(command)
+             "A .dtb is always decompiled.")(command)
 
 
 def load_board(dts_file: str, soc: Optional[str] = None,

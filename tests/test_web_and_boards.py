@@ -166,7 +166,7 @@ def test_damaged_dtb_is_refused():
 def test_dtb_needs_no_dtc(tmp_path, monkeypatch):
     path = tmp_path / "x.dtb"
     path.write_bytes(dtb({"a": b"x\0"}))
-    monkeypatch.setattr(preprocess, "_find_dtc", lambda: None)
+    monkeypatch.setenv("PATH", str(tmp_path))
     assert 'a = "x"' in preprocess.preprocess_file(str(path))
     path.write_bytes(b"\xd0\x0d\xfe\xed cut")
     with pytest.raises(preprocess.UnpreprocessedDTSError, match="cut short"):

@@ -173,7 +173,7 @@ def _run_dt_validate(dts_file: str, use_color=None) -> None:
 @click.option("--binding", "dt_binding", is_flag=True, default=False,
               help="Also run dt-validate (dt-schema) if available; merge findings.")
 @click.option("--preprocess", "do_preprocess", is_flag=True, default=False,
-              help=("Run cpp (DTS) or dtc (DTB) before parsing to expand "
+              help=("Run cpp (DTS) or decompile (DTB) before parsing to expand "
                     "#include / #define / dt-bindings macros."))
 @click.option("--no-preprocess", "no_preprocess", is_flag=True, default=False,
               help="Never preprocess; fail immediately on unprocessed or binary input.")
@@ -1200,19 +1200,19 @@ def _git_changed_files(since_ref: str) -> Optional[set]:
 @click.option("-o", "--output", default=None, metavar="FILE",
               help="Write output to FILE (default: stdout).")
 @click.option("--no-annotate", is_flag=True, default=False,
-              help="Skip SoC-DB annotation and emit raw dtc output only.")
+              help="Do not add comments; print the plain source.")
 def decompile(dtb_file: str, soc: Optional[str], output: Optional[str],
               no_annotate: bool):
     """Decompile a binary .dtb to annotated .dts source.
 
-    Uses dtc for the binary-to-text pass, then cross-references the SoC
-    hardware database to add human-readable inline comments.
+    Prints what dtc prints, but does not need dtc, and adds comments from
+    the SoC data files.
 
     \b
     Examples:
         socc decompile board.dtb --soc rk3588
         socc decompile board.dtb --soc rk3588 -o board_annotated.dts
-        socc decompile board.dtb --no-annotate   # raw dtc output only
+        socc decompile board.dtb --no-annotate   # without comments
     """
     from socc.smartdiff import _decompile_dtb, DTBDecodeError
 
@@ -1280,7 +1280,7 @@ def _decompile_emit(text: str, output: Optional[str]) -> None:
 
 
 def _annotate_dts(raw: str, addr_db: dict, soc_name: Optional[str]) -> str:
-    """Add inline comments to dtc-decompiled DTS text."""
+    """Add inline comments to decompiled DTS text."""
     import re
 
     # dtc prints "label: name@addr {" when the DTB has a __symbols__ node

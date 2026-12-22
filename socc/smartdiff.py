@@ -19,8 +19,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set
@@ -68,27 +66,12 @@ def _fmt_value(key: str, value: Any) -> str:
 # ── DTB decompilation ─────────────────────────────────────────────────────────
 
 def _decompile_dtb(dtb_path: str) -> str:
-    """
-    Convert a binary .dtb to .dts text using ``dtc``.
-
-    Raises DTBDecodeError if dtc is not available.
-    """
-    dtc = shutil.which("dtc")
-    if not dtc:
-        raise DTBDecodeError(
-            "dtc (Device Tree Compiler) not found on PATH. "
-            "Install it with: apt install device-tree-compiler  "
-            "or: brew install dtc"
-        )
-    result = subprocess.run(
-        [dtc, "-I", "dtb", "-O", "dts", "-q", dtb_path],
-        capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        raise DTBDecodeError(
-            f"dtc failed on {dtb_path}:\n{result.stderr}"
-        )
-    return result.stdout
+    """Convert a binary .dtb to .dts text; raises DTBDecodeError."""
+    from socc.preprocess import UnpreprocessedDTSError, preprocess_file
+    try:
+        return preprocess_file(dtb_path)
+    except UnpreprocessedDTSError as exc:
+        raise DTBDecodeError(str(exc)) from None
 
 
 # ── Loading ───────────────────────────────────────────────────────────────────

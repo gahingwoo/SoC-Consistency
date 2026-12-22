@@ -7,7 +7,7 @@
 
 Optional (for regenerating the mainline DTS fixture):
 - `clang` (for C preprocessor expansion of DTS source)
-- `dtc` (Device Tree Compiler, for compiling/decompiling to resolve expressions)
+- `dtc` (Device Tree Compiler; the tests compile boards with it, socc itself reads `.dtb` alone)
 
 ---
 

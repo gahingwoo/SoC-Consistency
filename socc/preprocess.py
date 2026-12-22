@@ -12,10 +12,10 @@ Usage model
     ``None`` for clean input.
 
 * Auto-preprocess (``--preprocess`` flag / ``preprocess=True``):
-    ``preprocess_file(path)`` dispatches to the correct external tool:
-    - DTB binary  →  ``dtc -I dtb -O dts``
-    - DTS/DTSI    →  ``cpp -x assembler-with-cpp -P``
-    Where the tool is not installed, ``socc.fdt`` or ``socc.cpp`` does its job.
+    ``preprocess_file(path)`` chooses by file type:
+    - DTB binary  →  ``socc.fdt``; dtc is not needed
+    - DTS/DTSI    →  ``cpp -x assembler-with-cpp -P``, or ``socc.cpp`` where no
+      C preprocessor is installed
 """
 
 from __future__ import annotations
@@ -177,10 +177,6 @@ def _find_cpp() -> Optional[str]:
     return None
 
 
-def _find_dtc() -> Optional[str]:
-    return shutil.which("dtc")
-
-
 # ── Preprocess dispatcher ────────────────────────────────────────────────────
 
 def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:
@@ -189,7 +185,7 @@ def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:
     Dispatch rules:
 
     * **DTB binary** (magic ``0xd00dfeed`` or ``.dtb`` extension):
-      decompiled via ``dtc -I dtb -O dts``.
+      decompiled by ``socc.fdt``.
     * **DTS / DTSI** (text): run through ``cpp -x assembler-with-cpp -P``.
       The source directory is added to the include search path so that
       relative ``#include`` references resolve correctly.  Any paths in
@@ -204,24 +200,17 @@ def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:
 
 
 def _dtb_to_dts(path: str) -> str:
-    dtc_exe = _find_dtc()
-    if not dtc_exe:
-        from socc.fdt import FdtError, dtb_to_dts
-        try:
-            return dtb_to_dts(Path(path).read_bytes())
-        except FdtError as exc:
-            raise UnpreprocessedDTSError(f"Cannot decompile {path!r}: {exc}") from None
-    result = subprocess.run(
-        [dtc_exe, "-I", "dtb", "-O", "dts", "-o", "-", path],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    if result.returncode != 0:
-        raise UnpreprocessedDTSError(
-            f"dtc failed to decompile {path!r}:\n{result.stderr.strip()}"
-        )
-    return result.stdout
+    """Decompile with socc's own reader, whether dtc is installed or not.
+
+    The text of dtc depends on its version and 1.7.0 (Ubuntu 24.04) loses data:
+    it writes ``<0x40224000 0x3000>`` as ``"@\\"@\\0\\0\\00"``, where the last two
+    bytes read as one octal escape.
+    """
+    from socc.fdt import FdtError, dtb_to_dts
+    try:
+        return dtb_to_dts(Path(path).read_bytes())
+    except (FdtError, OSError) as exc:
+        raise UnpreprocessedDTSError(f"Cannot decompile {path!r}: {exc}") from None
 
 
 def _cpp_preprocess(path: str, include_dirs: Optional[list] = None) -> str:
