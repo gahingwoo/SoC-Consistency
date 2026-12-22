@@ -13,8 +13,10 @@ Diagram types
 ────────────────────────────────────────────────────────────────────────────
   power     — Regulator supply tree  (who powers whom)
   clock     — Clock distribution tree
-  bus       — I²C / SPI / PCIe bus topology
-  full      — All three merged into a single graph
+  bus       — I²C, SPI and MDIO controllers with the devices on them
+  full      — All three: one graph in PlantUML and DOT, one block each in Mermaid
+
+Only enabled nodes are drawn.
 
 ────────────────────────────────────────────────────────────────────────────
 Supported output formats
@@ -22,291 +24,151 @@ Supported output formats
   mermaid   — Mermaid.js graph (embeddable in GitHub Markdown, Obsidian)
   plantuml  — PlantUML component diagram
   dot       — Graphviz DOT language
-
-For academic lab reports: ``--format mermaid`` generates a code block you
-can paste directly into a Markdown document.  GitHub renders it as an
-interactive SVG with zero tooling required.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Tuple
 
+from socc import dt
 from socc.model import SoC
 
 
-# ── ID sanitisation ───────────────────────────────────────────────────────────
+# ── Graph of the enabled parts ────────────────────────────────────────────────
 
 
-def _mid(s: str) -> str:
-    """Convert arbitrary string to a safe Mermaid node ID."""
-    return re.sub(r"[^A-Za-z0-9_]", "_", s).strip("_") or "node"
+class _Graph:
+    """Nodes with unique IDs and labelled edges, independent of the format."""
+
+    def __init__(self) -> None:
+        self.nodes: Dict[str, Tuple[str, str, str]] = {}  # key → (id, label, kind)
+        self.edges: List[Tuple[str, str, str]] = []  # (from key, to key, label)
+
+    def node(self, key: str, label: str, kind: str) -> None:
+        if key not in self.nodes:
+            base = re.sub(r"[^A-Za-z0-9_]", "_", key).strip("_") or "node"
+            taken = {n[0] for n in self.nodes.values()}
+            ident, count = base, 1
+            while ident in taken:
+                count += 1
+                ident = f"{base}_{count}"
+            self.nodes[key] = (ident, label, kind)
+
+    def edge(self, a: str, b: str, label: str = "") -> None:
+        if (a, b, label) not in self.edges:
+            self.edges.append((a, b, label))
 
 
-def _did(s: str) -> str:
-    """Convert to a safe DOT identifier."""
-    return '"' + s.replace('"', '\\"') + '"'
+def _enabled_rails(soc: SoC) -> List[str]:
+    return sorted(name for name in soc.power_tree.nodes
+                  if dt.regulator_node(soc, name) is None
+                  or soc.is_enabled(dt.regulator_node(soc, name)))
 
 
-def _plantuml_id(s: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_]", "_", s).strip("_") or "node"
+def _add_power(graph: _Graph, soc: SoC) -> None:
+    rails = _enabled_rails(soc)
+    paths = {soc.power_tree.nodes[name].path for name in rails}
+    for name in rails:
+        graph.node(f"rail {name}", f"{name}\n{dt.voltage_text(soc, name)}", "rail")
+    for name in rails:
+        parent = soc.power_tree.nodes[name].parent
+        if parent in rails:
+            graph.edge(f"rail {parent}", f"rail {name}")
+    for key, node in dt.devices(soc):
+        for supply in soc.device_supplies.get(key, []) if node.path not in paths else ():
+            if supply in rails:
+                graph.node(f"dev {node.path}", node.name, "device")
+                graph.edge(f"rail {supply}", f"dev {node.path}", "powers")
 
 
-# ── Mermaid generator ─────────────────────────────────────────────────────────
+def _add_clocks(graph: _Graph, soc: SoC) -> None:
+    for name, clk in sorted(soc.clock_tree.clocks.items()):
+        rate = f"\n{clk.rate / 1e6:g} MHz" if clk.rate else ""
+        graph.node(f"clk {name}", f"{name}{rate}", "clock")
+    for name, clk in sorted(soc.clock_tree.clocks.items()):
+        if clk.parent in soc.clock_tree.clocks:
+            graph.edge(f"clk {clk.parent}", f"clk {name}")
+    for key, node in dt.devices(soc):
+        for ref in soc.device_clocks.get(key, []):
+            source = ref if ref in soc.clock_tree.clocks else ref.split(":", 1)[0]
+            graph.node(f"clk {source}", source, "clock")
+            graph.node(f"dev {node.path}", node.name, "device")
+            graph.edge(f"clk {source}", f"dev {node.path}", "clocks")
 
 
-def _mermaid_power_tree(soc: SoC) -> str:
-    """Render the power supply tree as a Mermaid flowchart."""
-    lines = ["graph TD", f"    %% Power tree for {soc.name}"]
-    tree = soc.power_tree
-
-    for name, reg in sorted(tree.nodes.items()):
-        mid_name = _mid(name)
-        # Determine voltage label
-        v_label = ""
-        if hasattr(reg, "voltage_min") and hasattr(reg, "voltage_max"):
-            vmin = getattr(reg, "voltage_min", 0)
-            vmax = getattr(reg, "voltage_max", 0)
-            if vmin > 0 and vmax > 0:
-                if vmin == vmax:
-                    v_label = f"{vmin:.2f}V"
-                else:
-                    v_label = f"{vmin:.2f}–{vmax:.2f}V"
-            elif vmin > 0:
-                v_label = f"{vmin:.2f}V"
-
-        reg_type = getattr(reg, "type", "ldo").upper()
-        node_label = f"{name}\\n({reg_type}{' · ' + v_label if v_label else ''})"
-        lines.append(f"    {mid_name}[\"{node_label}\"]")
-
-    # Edges from parent → child in power tree
-    for name, children in sorted(tree.edges.items()):
-        for child in children:
-            lines.append(f"    {_mid(name)} --> {_mid(child)}")
-
-    # Devices that consume a supply
-    for dev_name, supplies in sorted(soc.device_supplies.items()):
-        mid_dev = _mid("dev_" + dev_name)
-        lines.append(f"    {mid_dev}([{dev_name}])")
-        for supply in supplies:
-            lines.append(f"    {_mid(supply)} -.->|powers| {mid_dev}")
-
-    if len(lines) <= 2:
-        lines.append("    %% (no power tree data extracted)")
-
-    return "\n".join(lines)
-
-
-def _mermaid_clock_tree(soc: SoC) -> str:
-    """Render the clock distribution tree as a Mermaid flowchart."""
-    lines = ["graph LR", f"    %% Clock tree for {soc.name}"]
-    tree = soc.clock_tree
-
-    rendered: Set[str] = set()
-    for clk_name, clk in sorted(tree.clocks.items()):
-        mid_c = _mid(clk_name)
-        if mid_c in rendered:
+def _add_buses(graph: _Graph, soc: SoC) -> None:
+    """I2C, SPI and MDIO controllers with the devices on them."""
+    for node in soc.nodes.values():
+        address = dt.bus_address(node)
+        if dt.bus_of(node) is None or address is None or not soc.is_enabled(node):
             continue
-        rendered.add(mid_c)
-        freq = getattr(clk, "frequency", None) or getattr(clk, "rate", None)
-        freq_label = ""
-        if freq:
-            if freq >= 1e9:
-                freq_label = f" {freq/1e9:.2f}GHz"
-            elif freq >= 1e6:
-                freq_label = f" {freq/1e6:.0f}MHz"
-            elif freq >= 1e3:
-                freq_label = f" {freq/1e3:.0f}kHz"
-            else:
-                freq_label = f" {freq}Hz"
-        parent = getattr(clk, "parent", None)
-        label = f"{clk_name}{freq_label}"
-        shape_open, shape_close = ("((", "))") if "pll" in clk_name.lower() else ("[", "]")
-        lines.append(f'    {mid_c}{shape_open}"{label}"{shape_close}')
-        if parent:
-            lines.append(f"    {_mid(parent)} --> {mid_c}")
-
-    # Device clock consumers
-    for dev_name, clocks in sorted(soc.device_clocks.items()):
-        mid_dev = _mid("dev_" + dev_name)
-        lines.append(f"    {mid_dev}([{dev_name}])")
-        for clk in clocks:
-            lines.append(f"    {_mid(clk)} -.->|feeds| {mid_dev}")
-
-    if len(lines) <= 2:
-        lines.append("    %% (no clock tree data extracted)")
-
-    return "\n".join(lines)
+        graph.node(f"dev {node.parent.path}", node.parent.name, "device")
+        graph.node(f"dev {node.path}", node.name, "device")
+        graph.edge(f"dev {node.parent.path}", f"dev {node.path}", f"0x{address:x}")
 
 
-def _mermaid_bus_topology(soc: SoC) -> str:
-    """Render bus (I2C/SPI/PCIe) topology as a Mermaid flowchart."""
-    lines = ["graph TD", f"    %% Bus topology for {soc.name}"]
-
-    _BUS_KEYWORDS = {
-        "i2c": "I2C", "spi": "SPI", "uart": "UART",
-        "pcie": "PCIe", "usb": "USB", "can": "CAN", "i3c": "I3C",
-    }
-
-    bus_devices: Dict[str, List[str]] = {}
-    other_devices: List[str] = []
-
-    for dev_name, node in sorted(soc.devices.items()):
-        compat = node.properties.get("compatible", "")
-        if isinstance(compat, (list, tuple)):
-            compat = " ".join(str(x) for x in compat).lower()
-        else:
-            compat = str(compat).lower()
-        name_lower = dev_name.lower()
-        matched = False
-        for kw, bus_label in _BUS_KEYWORDS.items():
-            if kw in name_lower or kw in compat:
-                bus_devices.setdefault(bus_label, []).append(dev_name)
-                matched = True
-                break
-        if not matched:
-            other_devices.append(dev_name)
-
-    for bus_label, devices in sorted(bus_devices.items()):
-        bus_id = _mid(f"bus_{bus_label}")
-        lines.append(f'    {bus_id}["{bus_label} Bus"]')
-        for dev in devices:
-            addr = None
-            reg = soc.devices[dev].properties.get("reg")
-            if isinstance(reg, (list, tuple)) and reg:
-                try:
-                    addr = int(reg[0])
-                except (TypeError, ValueError):
-                    pass
-            elif isinstance(reg, (int, float)):
-                addr = int(reg)
-            addr_str = f" @ 0x{addr:x}" if addr else ""
-            dev_id = _mid(dev)
-            lines.append(f'    {dev_id}["{dev}{addr_str}"]')
-            lines.append(f"    {bus_id} --> {dev_id}")
-
-    if len(lines) <= 2:
-        lines.append("    %% (no bus topology data)")
-
-    return "\n".join(lines)
+_PARTS = {"power": _add_power, "clock": _add_clocks, "bus": _add_buses}
 
 
-def _mermaid_full(soc: SoC) -> str:
-    """Merge power, clock and bus diagrams into a single annotated diagram."""
-    return "\n\n".join([
-        "```mermaid\n" + _mermaid_power_tree(soc) + "\n```",
-        "```mermaid\n" + _mermaid_clock_tree(soc) + "\n```",
-        "```mermaid\n" + _mermaid_bus_topology(soc) + "\n```",
-    ])
+def _graph(soc: SoC, *parts: str) -> _Graph:
+    graph = _Graph()
+    for part in parts:
+        _PARTS[part](graph, soc)
+    return graph
 
 
-# ── PlantUML generator ────────────────────────────────────────────────────────
+# ── Renderers ─────────────────────────────────────────────────────────────────
 
 
-def _plantuml_full(soc: SoC) -> str:
-    lines = [
-        "@startuml",
-        f"' Auto-generated by socc generate-diagram for {soc.name}",
-        "skinparam componentStyle rectangle",
-        "",
-        "package \"Power Tree\" {",
-    ]
-    tree = soc.power_tree
-    for name, reg in sorted(tree.nodes.items()):
-        vmin = getattr(reg, "voltage_min", 0)
-        v_label = f" [{vmin:.2f}V]" if vmin else ""
-        lines.append(f'  [{name}{v_label}] as {_plantuml_id(name)}')
+def _mermaid(soc: SoC, part: str) -> str:
+    def text(label: str) -> str:
+        # Entities are the escapes of Mermaid labels
+        return label.replace("&", "&amp;").replace('"', "&quot;").replace(
+            "<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
 
-    lines.append("}")
-    lines.append("")
-    lines.append("package \"Clock Tree\" {")
+    graph = _graph(soc, part)
+    shapes = {"rail": ('["', '"]'), "clock": ('(["', '"])'), "device": ('("', '")')}
+    lines = ["graph LR"]
+    for ident, label, kind in graph.nodes.values():
+        lines.append(f"    n_{ident}{shapes[kind][0]}{text(label)}{shapes[kind][1]}")
+    for a, b, label in graph.edges:
+        arrow = f'-->|"{text(label)}"|' if label else "-->"
+        lines.append(f"    n_{graph.nodes[a][0]} {arrow} n_{graph.nodes[b][0]}")
+    if not graph.nodes:
+        lines.append(f'    none["no {part} data in the device tree"]')
+    return "```mermaid\n" + "\n".join(lines) + "\n```\n"
 
-    for clk_name, clk in sorted(soc.clock_tree.clocks.items()):
-        freq = getattr(clk, "frequency", None) or getattr(clk, "rate", None)
-        f_label = ""
-        if freq:
-            f_label = f" [{freq/1e6:.0f}MHz]" if freq >= 1e6 else f" [{freq}Hz]"
-        lines.append(f'  [{clk_name}{f_label}] as {_plantuml_id(clk_name)}')
 
-    lines.append("}")
-    lines.append("")
-    lines.append("package \"Devices\" {")
-    for dev_name in sorted(soc.devices):
-        lines.append(f'  [{dev_name}] as {_plantuml_id("d_" + dev_name)}')
-    lines.append("}")
-    lines.append("")
+def _plantuml(soc: SoC, parts: List[str]) -> str:
+    def text(label: str) -> str:
+        return label.replace('"', "'").replace("\n", "\\n")
 
-    # Power edges
-    for name, children in sorted(tree.edges.items()):
-        for child in children:
-            lines.append(
-                f"{_plantuml_id(name)} --> {_plantuml_id(child)} : powers"
-            )
-    # Device supply edges
-    for dev, supplies in sorted(soc.device_supplies.items()):
-        for sup in supplies:
-            lines.append(
-                f"{_plantuml_id(sup)} ..> {_plantuml_id('d_' + dev)} : supply"
-            )
-    lines.append("")
+    graph = _graph(soc, *parts)
+    lines = ["@startuml", "skinparam componentStyle rectangle", "left to right direction"]
+    for ident, label, _ in graph.nodes.values():
+        lines.append(f'component "{text(label)}" as n_{ident}')
+    for a, b, label in graph.edges:
+        lines.append(f"n_{graph.nodes[a][0]} --> n_{graph.nodes[b][0]}" + (f" : {text(label)}" if label else ""))
     lines.append("@enduml")
-    return "\n".join(lines)
+    return "\n".join(lines) + "\n"
 
 
-# ── DOT / Graphviz generator ──────────────────────────────────────────────────
+def _dot(soc: SoC, parts: List[str]) -> str:
+    def quote(label: str) -> str:
+        return '"' + label.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
-
-def _dot_full(soc: SoC) -> str:
-    lines = [
-        'digraph soc_topology {',
-        '    rankdir=LR;',
-        f'    label="{soc.name} — SoC Topology";',
-        '    fontsize=14;',
-        '    node [shape=box style=filled];',
-        '',
-        '    // Power supply nodes',
-        '    subgraph cluster_power {',
-        '        label="Power Tree";',
-        '        color=orange;',
-    ]
-    for name in sorted(soc.power_tree.nodes):
-        lines.append(f'        {_did(name)} [fillcolor=lightyellow];')
-    lines.append("    }")
-
-    lines.append("")
-    lines.append("    // Clock nodes")
-    lines.append("    subgraph cluster_clocks {")
-    lines.append('        label="Clocks";')
-    lines.append("        color=blue;")
-    for clk_name in sorted(soc.clock_tree.clocks):
-        lines.append(f'        {_did(clk_name)} [shape=ellipse fillcolor=lightblue];')
-    lines.append("    }")
-
-    lines.append("")
-    lines.append("    // Device nodes")
-    lines.append("    subgraph cluster_devices {")
-    lines.append('        label="Devices";')
-    lines.append("        color=green;")
-    for dev in sorted(soc.devices):
-        lines.append(f'        {_did(dev)} [fillcolor=lightgreen];')
-    lines.append("    }")
-
-    lines.append("")
-    lines.append("    // Power tree edges")
-    for name, children in sorted(soc.power_tree.edges.items()):
-        for child in children:
-            lines.append(f'    {_did(name)} -> {_did(child)} [color=orange];')
-
-    lines.append("")
-    lines.append("    // Clock edges")
-    for clk_name, clk in sorted(soc.clock_tree.clocks.items()):
-        parent = getattr(clk, "parent", None)
-        if parent:
-            lines.append(f'    {_did(parent)} -> {_did(clk_name)} [color=blue style=dashed];')
-
+    graph = _graph(soc, *parts)
+    colors = {"rail": "lightyellow", "clock": "lightblue", "device": "lightgreen"}
+    lines = ["digraph soc_topology {", "    rankdir=LR;",
+             f"    label={quote(soc.name + ' topology')};", "    node [shape=box style=filled];"]
+    for ident, label, kind in graph.nodes.values():
+        lines.append(f"    n_{ident} [label={quote(label)} fillcolor={colors[kind]}];")
+    for a, b, label in graph.edges:
+        lines.append(f"    n_{graph.nodes[a][0]} -> n_{graph.nodes[b][0]}"
+                     + (f" [label={quote(label)}]" if label else "") + ";")
     lines.append("}")
-    return "\n".join(lines)
+    return "\n".join(lines) + "\n"
 
 
 # ── Main API ──────────────────────────────────────────────────────────────────
@@ -329,19 +191,12 @@ def generate_diagram(soc: SoC, fmt: str = "mermaid",
     fmt = fmt.lower()
     diagram_type = diagram_type.lower()
 
+    parts = list(_PARTS) if diagram_type == "full" else [diagram_type]
     if fmt == "mermaid":
-        if diagram_type == "power":
-            return "```mermaid\n" + _mermaid_power_tree(soc) + "\n```\n"
-        if diagram_type == "clock":
-            return "```mermaid\n" + _mermaid_clock_tree(soc) + "\n```\n"
-        if diagram_type == "bus":
-            return "```mermaid\n" + _mermaid_bus_topology(soc) + "\n```\n"
-        return _mermaid_full(soc)
-
+        return "\n".join(_mermaid(soc, part) for part in parts)
     if fmt == "plantuml":
-        return _plantuml_full(soc)
-
+        return _plantuml(soc, parts)
     if fmt == "dot":
-        return _dot_full(soc)
+        return _dot(soc, parts)
 
     raise ValueError(f"Unknown format {fmt!r}. Choose from: {FORMATS}")

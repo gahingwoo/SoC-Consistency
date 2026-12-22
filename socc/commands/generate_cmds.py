@@ -161,18 +161,16 @@ def generate_diagram(dts_file: str, soc: Optional[str], fmt: str,
                      diagram_type: str, output: Optional[str]):
     """Generate a hardware topology diagram (Mermaid, PlantUML, or DOT).
 
+    Draws the enabled regulators, clock controllers and I2C, SPI and MDIO
+    devices.
+
     \b
     Examples:
         socc generate diagram board.dts --format mermaid >> README.md
         socc generate diagram board.dts --format dot -o topology.dot
     """
     from socc.diagram import generate_diagram as _gen_diagram
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     text = _gen_diagram(model, fmt=fmt, diagram_type=diagram_type)
     if output:
         Path(output).write_text(text, encoding="utf-8")
