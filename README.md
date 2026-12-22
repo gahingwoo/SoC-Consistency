@@ -387,10 +387,10 @@ topology, and common pitfalls of each family.
 | Vendor | SoC families | Notes |
 |--------|-------------|-------|
 | Rockchip | PX30, RK3308, RK3326, RK3328, RK3368, RK3399, RK3528, RK3562, RK3566, RK3568, RK3576, **RK3588**, RK3588S | GPIO banks, power domains, CRU |
-| Allwinner | H3, A64, H6, H616, H618, A523, A527 | AXP PMIC supplies, IO bank voltages |
-| Amlogic | GXBB, GXL, G12A, G12B, SM1 | Clock and pin controllers, AO domain |
-| NXP | i.MX8M Plus, i.MX8M Mini | CCM, IOMUXC, power gating |
-| Qualcomm | SC7180, SDM845, SM8250, QCS6490 | GCC, TLMM, RPMh power domains |
+| Allwinner | H2+, H3, H5, A64, H6, H616, H618, A523, A527, D1 | AXP PMIC supplies, IO bank voltages |
+| Amlogic | GXBB, GXL, GXM, AXG, G12A, G12B, SM1, S4, A1, A4, A5, C3, T7 | Clock and pin controllers, AO domain |
+| NXP | i.MX8M Plus, i.MX8M Mini, i.MX8M Nano, i.MX8M Quad, i.MX8ULP, i.MX93, i.MX95 | CCM, IOMUXC (or SCMI firmware), power gating |
+| Qualcomm | SC7180, SC7280, SC8280XP, SDM845, SM8150, SM8250, SM8350, SM8450, QCS6490, QCS9100, MSM8996, MSM8998 | GCC, TLMM, RPM / RPMh power domains |
 | Generic | any ARM/ARM64 | GIC, GPIO, DMA, PWM, IRQ rules |
 
 Adding a new SoC requires only a YAML hardware-constraint file:

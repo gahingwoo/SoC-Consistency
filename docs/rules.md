@@ -361,7 +361,9 @@ and creates the `/dev` entry, but the pads remain in GPIO state — the
 peripheral is electrically disconnected.
 
 Not reported: nodes without `compatible`, `i2c-gpio` buses (the GPIOs select the
-pads), and controllers inside a PMIC on SPMI.
+pads), controllers inside a PMIC on SPMI, and UARTs that no mainline board of
+the SoC gives pins (`uarts_without_pins`, generated from mainline): the boot
+loader has already set up the pads of these consoles.
 
 ---
 
@@ -398,7 +400,8 @@ A trip of a zone that reads an on-die sensor is above the highest such trip on
 the mainline boards of the SoC (`max_trip` in its data file, generated from
 mainline).  This is what mainline uses, not a datasheet limit.  SoCs without
 that value are compared with a built-in, unverified Tj_MAX table.  Zones that
-read a PMIC or a board thermistor are not compared.
+read a PMIC or a board thermistor are not compared.  Of the sensors behind SCMI
+firmware (i.MX95), only those that the SoC dtsi uses count as on-die.
 
 #### THM-002 — Missing critical trip point
 
@@ -407,7 +410,9 @@ read a PMIC or a board thermistor are not compared.
 A thermal zone that reads an on-die sensor defines trip points but none is of
 type `critical`, so it never triggers a shutdown.  Zones whose trips are all
 `hot` only notify and are not reported, nor are zones of a PMIC or a board
-thermistor.
+thermistor, zones that have no critical trip in the SoC dtsi itself
+(`zones_without_critical`, generated from mainline; e.g. all zones of QCS9100),
+and zones that an overlay extends.
 
 ---
 
@@ -536,7 +541,7 @@ never sets the property on other PMICs, so they are not reported.
 
 #### AW-202 — GPIO bank supply too high
 
-**Severity**: error | **Applies to**: A64, H6, H616, H618, A523, A527
+**Severity**: error | **Applies to**: A64, H5, H6, H616, H618, A523, A527, D1
 
 A `vcc-p?-supply` regulator may exceed the highest IO bank voltage used by the
 mainline boards of the SoC (`max_io_bank_supply`, generated from mainline).  No
@@ -585,7 +590,7 @@ impossible.
 
 #### QC-101 — GCC missing
 
-**Severity**: error | **Applies to**: SDM845, SM8250, SM8550, SC7180, QCS6490
+**Severity**: error | **Applies to**: all Qualcomm SoCs
 
 The Global Clock Controller (GCC) is the primary clock provider on Qualcomm
 SoCs.  Without the `gcc` node, every peripheral clock consumer fails to probe.
@@ -596,7 +601,8 @@ SoCs.  Without the `gcc` node, every peripheral clock consumer fails to probe.
 
 CX and MX are domains of the RPM(h) power domain provider (`qcom,*-rpmhpd` or
 `qcom,*-rpmpd`).  Reported if there is no such provider with
-`#power-domain-cells` and no regulator of that name either.
+`#power-domain-cells` and no regulator named `cx` / `vdd_cx` / `vreg_cx` (or
+`mx`) either.
 
 #### QC-202 — TLMM supply too high
 
@@ -609,12 +615,22 @@ boards (`max_vqmmc_supply`), the only pad voltage they state.  It is no datashee
 
 ### NXP i.MX (IMX-xxx)
 
+#### IMX-101 / IMX-301 — Clock or pin controller missing
+
+**Severity**: error | **Applies to**: all i.MX SoCs
+
+There is no enabled CCM / IOMUXC node, and no enabled SCMI clock protocol
+(`protocol@14` with `#clock-cells`) / pin control protocol (`protocol@19`) that
+offers the same through firmware, as on i.MX95.
+
 #### IMX-202 — Core rail missing
 
 **Severity**: error | **Applies to**: all i.MX SoCs
 
-No CPU node has a `cpu-supply` and no regulator is named after VDD_ARM, or a
-PMIC with regulators is described but none is named after VDD_SOC.
+On a board whose regulators are numbered `BUCKn`, as those of the PCA9450 and
+BD718x7: no regulator is named after VDD_SOC, or none is named after VDD_ARM, no
+CPU node has a `cpu-supply` and no CPU is in an SCMI performance domain.  Other
+PMICs, such as the PFUZE100, do not tell which output feeds what.
 
 #### IMX-002 — DRAM power sequencing
 
