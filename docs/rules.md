@@ -48,8 +48,8 @@ descriptions.
 | BUS-404    | E   | Bus         | Two enabled devices share an I2C address (Rockchip)       |
 | IRQ-501    | E   | Interrupt   | Interrupt line assigned to more than one device           |
 | IRQ-502    | W   | Interrupt   | Interrupt priority inverted for critical device           |
-| THM-001    | E   | Thermal     | Critical trip temperature at or above Tj_MAX              |
-| THM-002    | E   | Thermal     | Thermal zone has no `critical` trip point                 |
+| THM-001    | E   | Thermal     | On-die trip above every mainline board, or at Tj_MAX      |
+| THM-002    | E   | Thermal     | On-die thermal zone has no `critical` trip point          |
 | THM-003    | W   | Thermal     | Passive zone has `polling-delay-passive = 0`              |
 | BW-101     | W   | Bandwidth   | Sum of high-BW peripheral budgets saturates DDR           |
 | BW-102     | I   | Bandwidth   | High-BW peripheral enabled without QoS configuration      |
@@ -69,7 +69,7 @@ descriptions.
 | AW-102     | W   | Allwinner   | Invalid CCU clock frequency                               |
 | AW-103     | W   | Allwinner   | R_CCU required for always-on domain                       |
 | AW-201     | E   | Allwinner   | `pio` pinctrl node missing                                |
-| AW-202     | E   | Allwinner   | 1.8V GPIO bank driven from 3.3V supply                    |
+| AW-202     | E   | Allwinner   | GPIO bank supply above every mainline board               |
 | AW-203     | W   | Allwinner   | Excessive GPIO pin assignment for peripheral              |
 | ML-001     | E   | Amlogic     | Device in AO domain uses EE supply (or vice versa)        |
 | ML-002     | E   | Amlogic     | `vddao` supply missing                                    |
@@ -82,7 +82,7 @@ descriptions.
 | ML-203     | E   | Amlogic     | GPIOAO pin configured via `periphs-pinctrl`               |
 | QC-001     | E   | Qualcomm    | RPMh power domain provider missing                        |
 | QC-002     | W   | Qualcomm    | SPMI PMIC bus node missing                                |
-| QC-003     | E   | Qualcomm    | CX power rail missing                                     |
+| QC-003     | E   | Qualcomm    | CX / MX not offered by a power domain provider            |
 | QC-101     | E   | Qualcomm    | GCC clock controller missing                              |
 | QC-102     | W   | Qualcomm    | Clock frequency outside OPP bounds                        |
 | QC-103     | W   | Qualcomm    | DSP subsystem firmware node missing                       |
@@ -354,6 +354,9 @@ A bus controller (I2C, SPI, UART, PWM, CAN, SD/MMC) is enabled
 and creates the `/dev` entry, but the pads remain in GPIO state — the
 peripheral is electrically disconnected.
 
+Not reported: nodes without `compatible`, `i2c-gpio` buses (the GPIOs select the
+pads), and controllers inside a PMIC on SPMI.
+
 ---
 
 ### Memory Map (MEM-xxx)
@@ -381,13 +384,24 @@ interrupt.
 
 ### Thermal (THM-xxx)
 
+#### THM-001 — Trip temperature too high
+
+**Severity**: error | **Applies to**: all SoCs
+
+A trip of a zone that reads an on-die sensor is above the highest such trip on
+the mainline boards of the SoC (`max_trip` in its data file, generated from
+mainline).  This is what mainline uses, not a datasheet limit.  SoCs without
+that value are compared with a built-in, unverified Tj_MAX table.  Zones that
+read a PMIC or a board thermistor are not compared.
+
 #### THM-002 — Missing critical trip point
 
 **Severity**: error | **Applies to**: all SoCs
 
-A thermal zone defines trip points but none is of type `critical`.  Without
-a critical trip, there is no last-resort hardware shutdown path; the SoC
-will continue drawing power past its safe junction temperature.
+A thermal zone that reads an on-die sensor defines trip points but none is of
+type `critical`, so it never triggers a shutdown.  Zones whose trips are all
+`hot` only notify and are not reported, nor are zones of a PMIC or a board
+thermistor.
 
 ---
 
@@ -443,18 +457,27 @@ second entry alongside the vendor string.
 
 ### Allwinner (AW-xxx)
 
-#### AW-202 — 1.8V GPIO bank driven at 3.3V
+#### AW-202 — GPIO bank supply too high
 
-**Severity**: error | **Applies to**: H616, H618, H3, A64
+**Severity**: error | **Applies to**: A64, H6, H616, H618, A523, A527
 
-Certain Allwinner GPIO banks (PC on H616, PG on H3/A64) operate at 1.8V.
-Supplying them from a 3.3V rail permanently damages the IO pads.
+A `vcc-p?-supply` regulator may exceed the highest IO bank voltage used by the
+mainline boards of the SoC (`max_io_bank_supply`, generated from mainline).  No
+bank is fixed to 1.8V: mainline boards run PC and PG at 1.8V or at 3.3V.  No
+mainline H3 board describes these supplies, so H3 is not checked.
 
-**Fix**: ensure the bank's IO supply comes from a 1.8V LDO.
+**Fix**: check the schematic, then correct the regulator or the reference.
 
 ---
 
 ### Amlogic (ML-xxx)
+
+#### ML-201 — Pin controller missing
+
+**Severity**: error | **Applies to**: all Amlogic SoCs
+
+GXBB, GXL, GXM, AXG, G12A, G12B and SM1 need an enabled `*-periphs-pinctrl` and
+an enabled `*-aobus-pinctrl` node; other SoCs need any Amlogic pin controller.
 
 #### ML-001 — AO/EE domain mismatch
 
@@ -483,6 +506,14 @@ impossible.
 The Global Clock Controller (GCC) is the primary clock provider on Qualcomm
 SoCs.  Without the `gcc` node, every peripheral clock consumer fails to probe.
 
+#### QC-003 — CX / MX not available
+
+**Severity**: error | **Applies to**: all Qualcomm SoCs
+
+CX and MX are domains of the RPM(h) power domain provider (`qcom,*-rpmhpd` or
+`qcom,*-rpmpd`).  Reported if there is no such provider with
+`#power-domain-cells` and no regulator of that name either.
+
 #### QC-202 — TLMM voltage conflict
 
 **Severity**: error | **Applies to**: all Qualcomm SoCs
@@ -494,6 +525,13 @@ permanently damage the SoC.
 ---
 
 ### NXP i.MX (IMX-xxx)
+
+#### IMX-202 — Core rail missing
+
+**Severity**: error | **Applies to**: all i.MX SoCs
+
+No CPU node has a `cpu-supply` and no regulator is named after VDD_ARM, or a
+PMIC with regulators is described but none is named after VDD_SOC.
 
 #### IMX-002 — DRAM power sequencing
 
