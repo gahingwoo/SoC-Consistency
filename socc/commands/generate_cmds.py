@@ -93,7 +93,10 @@ def generate_tests(dts_file: str, soc: Optional[str], output: Optional[str]):
 @click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), metavar="SOC", default=None)
 @click.option("-o", "--output", default=None, metavar="FILE")
 def generate_saleae(dts_file: str, soc: Optional[str], output: Optional[str]):
-    """Generate a Saleae Logic 2 workspace JSON from a DTS file.
+    """Generate a list of logic-analyzer channels and settings (JSON).
+
+    Covers the enabled I2C, SPI, UART and CAN controllers, up to 16 channels.
+    The format is socc's own and not verified to load in Logic 2.
 
     \b
     Examples:
@@ -101,16 +104,11 @@ def generate_saleae(dts_file: str, soc: Optional[str], output: Optional[str]):
         socc generate saleae board.dts -o debug_session.json
     """
     from socc.codegen.saleae import render_saleae_workspace
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     json_str = render_saleae_workspace(model, dts_name=Path(dts_file).name)
     out_path = output or (Path(dts_file).stem + "_saleae.json")
     Path(out_path).write_text(json_str, encoding="utf-8")
-    click.echo(f"Saleae Logic 2 workspace written to: {out_path}")
+    click.echo(f"Logic-analyzer setup written to: {out_path}")
 
 
 # ── generate headers ──────────────────────────────────────────────────────────

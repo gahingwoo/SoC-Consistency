@@ -3,18 +3,15 @@
 Usage:
     socc generate-saleae board.dts  [--output board_saleae.json]
 
-Generates a Saleae Logic 2 workspace JSON file that pre-configures:
+Lists for the enabled I2C, SPI, UART and CAN controllers of a board:
 
-  • Digital channels labelled after the actual DTS signal names
-  • Protocol analyzers for detected I2C / SPI / UART / CAN buses
+  • Digital channels, labelled after the DTS label of the controller
+  • Protocol analyzers with their settings
   • Sample rate recommendations based on bus clock rates
 
-The output JSON can be imported directly via:
-    Logic 2  →  File  →  Load Existing Capture / Setup
-
-Note: Saleae Logic 2 workspace JSON schema is documented at
-https://support.saleae.com/faq/technical-faq/export-format
-This generator targets the "preset" (saved setup) format.
+The JSON is a format of socc.  It has not been verified to load in Logic 2; use
+it as a list of the buses, channels and analyzer settings to set up.  Which probe
+is on which signal is up to you: the channel numbers are only consecutive.
 """
 
 from __future__ import annotations
@@ -23,6 +20,7 @@ import json
 from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, List, Optional
 
+from socc import dt
 from socc.model import SoC
 
 
@@ -55,37 +53,9 @@ class SaleaeWorkspace:
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _get_compat(node) -> str:
-    compat = node.properties.get("compatible", "")
-    if isinstance(compat, (list, tuple)):
-        return " ".join(str(c) for c in compat).lower()
-    return str(compat).lower()
-
-
-def _is_enabled(node) -> bool:
-    return node.properties.get("status", "okay") in ("okay", "ok", "")
-
-
-def _get_clock_hz(node) -> Optional[int]:
-    """Try to extract a bus clock rate from DTS properties."""
-    for key in ("clock-frequency", "max-frequency", "spi-max-frequency"):
-        val = node.properties.get(key)
-        if val is None:
-            continue
-        # Parser returns cell values as lists, e.g. <400000> -> [400000]
-        # (and cell arrays as list-of-lists) — unwrap to the first scalar.
-        while isinstance(val, (list, tuple)):
-            if not val:
-                val = None
-                break
-            val = val[0]
-        if val is None:
-            continue
-        try:
-            return int(val)
-        except (TypeError, ValueError):
-            pass
-    return None
+def _first_int(node, key: str) -> Optional[int]:
+    cells = dt.flatten(node.properties.get(key))
+    return cells[0] if cells and type(cells[0]) is int else None
 
 
 def _recommended_sample_rate(bus_hz: Optional[int], analyzer_type: str) -> int:
@@ -100,7 +70,7 @@ def _recommended_sample_rate(bus_hz: Optional[int], analyzer_type: str) -> int:
         }
         return defaults.get(analyzer_type, 8_000_000)
     oversample = 4 if analyzer_type in ("I2C", "Async Serial") else 8
-    # Round up to nearest power-of-2 MHz
+    # Round up to 2^n MHz
     target = bus_hz * oversample
     rate = 1_000_000
     while rate < target:
@@ -108,171 +78,79 @@ def _recommended_sample_rate(bus_hz: Optional[int], analyzer_type: str) -> int:
     return min(rate, 500_000_000)   # cap at 500 MS/s
 
 
-# ── Bus classification ────────────────────────────────────────────────────────
-
-
-_I2C_COMPAT = frozenset({"i2c", "twi"})
-_SPI_COMPAT = frozenset({"spi", "qspi"})
-_UART_COMPAT = frozenset({"uart", "serial", "16550", "pl011", "dw-apb-uart"})
-_CAN_COMPAT  = frozenset({"can", "mcan", "flexcan"})
-
-
-def _kw(text: str, kws) -> bool:
-    return any(k in text for k in kws)
-
-
 # ── Generator ─────────────────────────────────────────────────────────────────
+
+_MAX_CHANNELS = 16   # Logic Pro 16
+
+_SIGNALS = {
+    "I2C": ("SDA", "SCL"),
+    "SPI": ("MOSI", "MISO", "CLK", "CS"),
+    "Async Serial": ("TX", "RX"),
+    "CAN": ("RX",),   # the logic-level output of the transceiver
+}
+_CONTROLLERS = {"i2c": "I2C", "spi": "SPI", "serial": "Async Serial", "uart": "Async Serial", "can": "CAN"}
 
 
 def generate_saleae_workspace(soc: SoC, dts_name: str = "board.dts") -> Dict[str, Any]:
-    """Return a Saleae Logic 2 workspace as a JSON-serialisable dict."""
-    ws = SaleaeWorkspace()
-    ch_index = 0
-    max_sample_rate = ws.sample_rate_hz
+    """Return the channels and analyzers as a JSON-serialisable dict."""
+    ws = SaleaeWorkspace(sample_rate_hz=1_000_000)
+    notes: List[str] = ["Channel numbers are consecutive; connect the probes accordingly."]
+    left_out: List[str] = []
+    console, console_baud = dt.console(soc)
 
-    for dev_name, node in soc.devices.items():
-        if not _is_enabled(node):
+    for node in soc.nodes.values():
+        kind = _CONTROLLERS.get(node.name.split("@")[0])
+        if kind is None or not soc.is_enabled(node) or not dt.regions(node):
             continue
-        compat = _get_compat(node)
-        dev_lower = dev_name.lower()
-        clock_hz = _get_clock_hz(node)
+        name = (dt.labels_of(soc, node) or [node.name])[0].upper()
+        signals = _SIGNALS[kind]
+        first = len(ws.channels)
+        if first + len(signals) > _MAX_CHANNELS:
+            left_out.append(name)
+            continue
+        ws.channels += [SaleaeChannel(first + i, f"{name}_{s}") for i, s in enumerate(signals)]
 
-        # ── I2C bus ───────────────────────────────────────────────────────────
-        if _kw(compat, _I2C_COMPAT) or _kw(dev_lower, _I2C_COMPAT):
-            sda_idx = ch_index
-            scl_idx = ch_index + 1
-            label_base = dev_name.upper().replace("@", "_").replace("/", "_")
+        settings: Dict[str, Any]
+        if kind == "I2C":
+            # i2c.txt: clock-frequency; Linux uses 100 kHz without it
+            rate = _first_int(node, "clock-frequency") or 100_000
+            settings = {"SDA": first, "SCL": first + 1}
+        elif kind == "SPI":
+            rate = max((_first_int(c, "spi-max-frequency") or 0 for c in node.children), default=0) or None
+            settings = {"MOSI": first, "MISO": first + 1, "Clock": first + 2, "Enable": first + 3,
+                        "Clock Phase": 0, "Clock Polarity": 0,
+                        "Significant Bit": "MSB First", "Bits per Transfer": 8}
+            for child in node.children:
+                settings["Clock Phase"] |= "spi-cpha" in child.properties
+                settings["Clock Polarity"] |= "spi-cpol" in child.properties
+        elif kind == "Async Serial":
+            known = node is console and console_baud
+            rate = console_baud if known else 115_200
+            if not known:
+                notes.append(f"{name}: 115200 baud is an assumption, the device tree has no rate.")
+            settings = {"Input Channel": first, "Bit Rate (Bits/s)": rate, "Bits per Frame": 8,
+                        "Stop Bits": 1, "Parity Bit": "No Parity Bit",
+                        "Significant Bit": "LSB First", "Signal inversion": "Non Inverted"}
+        else:
+            rate = 500_000
+            notes.append(f"{name}: 500 kbit/s is an assumption, the bit rate is set at run time.")
+            settings = {"Input Channel": first, "Bit Rate (Bits/s)": rate}
+        ws.sample_rate_hz = max(ws.sample_rate_hz, _recommended_sample_rate(rate, kind))
+        ws.analyzers.append(SaleaeAnalyzer(type=kind, label=f"{name} {kind}", settings=settings))
 
-            ws.channels.append(SaleaeChannel(sda_idx, f"{label_base}_SDA"))
-            ws.channels.append(SaleaeChannel(scl_idx, f"{label_base}_SCL"))
-
-            rate = _recommended_sample_rate(clock_hz, "I2C")
-            max_sample_rate = max(max_sample_rate, rate)
-
-            ws.analyzers.append(SaleaeAnalyzer(
-                type="I2C",
-                label=f"{label_base} I2C",
-                settings={
-                    "SDA": sda_idx,
-                    "SCL": scl_idx,
-                },
-            ))
-            ch_index += 2
-
-        # ── SPI bus ───────────────────────────────────────────────────────────
-        elif _kw(compat, _SPI_COMPAT) or _kw(dev_lower, _SPI_COMPAT):
-            mosi_idx = ch_index
-            miso_idx = ch_index + 1
-            clk_idx  = ch_index + 2
-            cs_idx   = ch_index + 3
-            label_base = dev_name.upper().replace("@", "_").replace("/", "_")
-
-            ws.channels.extend([
-                SaleaeChannel(mosi_idx, f"{label_base}_MOSI"),
-                SaleaeChannel(miso_idx, f"{label_base}_MISO"),
-                SaleaeChannel(clk_idx,  f"{label_base}_CLK"),
-                SaleaeChannel(cs_idx,   f"{label_base}_CS"),
-            ])
-
-            rate = _recommended_sample_rate(clock_hz, "SPI")
-            max_sample_rate = max(max_sample_rate, rate)
-
-            ws.analyzers.append(SaleaeAnalyzer(
-                type="SPI",
-                label=f"{label_base} SPI",
-                settings={
-                    "MOSI": mosi_idx,
-                    "MISO": miso_idx,
-                    "Clock": clk_idx,
-                    "Enable": cs_idx,
-                    "Clock Phase": 0,
-                    "Clock Polarity": 0,
-                    "Significant Bit": "MSB First",
-                    "Bits per Transfer": 8,
-                },
-            ))
-            ch_index += 4
-
-        # ── UART ──────────────────────────────────────────────────────────────
-        elif _kw(compat, _UART_COMPAT) or _kw(dev_lower, _UART_COMPAT):
-            tx_idx = ch_index
-            rx_idx = ch_index + 1
-            baud = clock_hz or 115200
-            label_base = dev_name.upper().replace("@", "_").replace("/", "_")
-
-            ws.channels.extend([
-                SaleaeChannel(tx_idx, f"{label_base}_TX"),
-                SaleaeChannel(rx_idx, f"{label_base}_RX"),
-            ])
-
-            rate = _recommended_sample_rate(baud, "Async Serial")
-            max_sample_rate = max(max_sample_rate, rate)
-
-            ws.analyzers.append(SaleaeAnalyzer(
-                type="Async Serial",
-                label=f"{label_base} UART",
-                settings={
-                    "Input Channel": tx_idx,
-                    "Bit Rate (Bits/s)": baud,
-                    "Bits per Frame": 8,
-                    "Stop Bits": 1,
-                    "Parity Bit": "No Parity Bit",
-                    "Significant Bit": "LSB First",
-                    "Signal inversion": "Non Inverted",
-                },
-            ))
-            ch_index += 2
-
-        # ── CAN ───────────────────────────────────────────────────────────────
-        elif _kw(compat, _CAN_COMPAT) or _kw(dev_lower, _CAN_COMPAT):
-            canh_idx = ch_index
-            canl_idx = ch_index + 1
-            bitrate = clock_hz or 500_000
-            label_base = dev_name.upper().replace("@", "_").replace("/", "_")
-
-            ws.channels.extend([
-                SaleaeChannel(canh_idx, f"{label_base}_CANH"),
-                SaleaeChannel(canl_idx, f"{label_base}_CANL"),
-            ])
-
-            rate = _recommended_sample_rate(bitrate, "CAN")
-            max_sample_rate = max(max_sample_rate, rate)
-
-            ws.analyzers.append(SaleaeAnalyzer(
-                type="CAN",
-                label=f"{label_base} CAN",
-                settings={
-                    "Input Channel": canh_idx,
-                    "Bit Rate (Bits/s)": bitrate,
-                },
-            ))
-            ch_index += 2
-
-        if ch_index >= 64:   # Logic 2 Pro max channels
-            break
-
-    ws.sample_rate_hz = max_sample_rate
-
-    # Serialise to plain dict (Saleae JSON schema)
+    if left_out:
+        notes.append(f"Left out, more than {_MAX_CHANNELS} channels: {', '.join(left_out)}")
     return {
         "version": ws.version,
         "sample_rate_hz": ws.sample_rate_hz,
         "source_dts": dts_name,
+        "notes": notes,
         "digital_channels": [
-            {
-                "channel_index": c.channel_index,
-                "label": c.label,
-                "enabled": c.enabled,
-            }
+            {"channel_index": c.channel_index, "label": c.label, "enabled": c.enabled}
             for c in ws.channels
         ],
         "analyzers": [
-            {
-                "type": a.type,
-                "label": a.label,
-                "settings": a.settings,
-            }
-            for a in ws.analyzers
+            {"type": a.type, "label": a.label, "settings": a.settings} for a in ws.analyzers
         ],
     }
 
