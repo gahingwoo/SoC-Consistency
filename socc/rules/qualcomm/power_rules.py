@@ -45,18 +45,18 @@ class QC001RPMhMissing(BaseRule):
                 for compat in iter_compatibles(node)
                 for rpmh_compat in self._RPMH_COMPATIBLES
             )
-            for node in model.devices.values()
+            # model.devices excludes *power*-named nodes such as
+            # `rpmhpd: power-controller`, so look at the whole tree.
+            for node in (model.nodes or model.devices).values()
         )
 
         if not found:
             # Also check power tree nodes for any rpmh-compatible name.
-            # The mapper excludes *power*-named nodes from model.devices, so
-            # an rpmhpd declared as "power-controller" only shows up here.
             rpmh_in_tree = any(
                 "rpmh" in n.lower()
                 or "rpmpd" in n.lower()
                 or "power-controller" in n.lower()
-                for n in model.power_tree.nodes
+                for n in (*model.power_tree.nodes, *(x.name for x in model.nodes.values()))
             )
             if not rpmh_in_tree:
                 violations.append(
