@@ -25,11 +25,16 @@ def generate_group():
               default="cmd", show_default=True,
               help="cmd: shell script (default).  machine-c: QEMU C machine skeleton.")
 @click.option("--kernel", default="Image", show_default=True, metavar="FILE")
-@click.option("--dtb", default="board.dtb", show_default=True, metavar="FILE")
+@click.option("--dtb", default="", metavar="FILE",
+              help="Device tree for the virt machine (default: the one QEMU generates).")
 @click.option("-o", "--output", default=None, metavar="FILE")
 def generate_qemu(dts_file: str, soc: Optional[str], fmt: str,
                   kernel: str, dtb: str, output: Optional[str]):
     """Generate a QEMU launch script or C machine skeleton from a DTS file.
+
+    The script starts QEMU's generic 'virt' machine with the CPU type, core
+    count and RAM size of the board, not the peripherals of the board. The C
+    source is written for QEMU 11.1.
 
     \b
     Examples:
@@ -37,12 +42,7 @@ def generate_qemu(dts_file: str, soc: Optional[str], fmt: str,
         socc generate qemu board.dts --format machine-c -o hw/arm/myboard.c
     """
     from socc.qemu import build_qemu_spec, render_qemu_command, render_qemu_machine_c
-    soc_name = soc or auto_detect_soc(Path(dts_file).name)
-    try:
-        model = parse_dts_file(dts_file, soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
     spec = build_qemu_spec(model)
     if fmt == "machine-c":
         text = render_qemu_machine_c(spec)
