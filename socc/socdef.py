@@ -34,8 +34,8 @@ Example .socdef (YAML):
       min_kernel: "5.10"
 
 CLI:
-  socc validate-socdef rk3588.socdef
-  socc check board.dts --socdef rk3588.socdef
+  socc socdef validate rk3588.socdef
+  socc socdef check board.dts --socdef rk3588.socdef
 """
 
 from __future__ import annotations

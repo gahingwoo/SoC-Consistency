@@ -111,7 +111,7 @@ def _result_key(file_path: str, soc_name: str, rules_hash: str) -> str:
     """Key for the full violation-result cache."""
     abs_path = os.path.abspath(file_path)
     try:
-        content  = open(abs_path, "rb").read()
+        content  = Path(abs_path).read_bytes()
         # sha1 is used here purely as a fast hash key; no security relevance.
         file_hash = hashlib.sha1(content).hexdigest()  # noqa: S324
     except OSError:

@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import click
+import yaml
 
 from socc.commands._load import load_model
 from socc.commands._shared import Path, Optional
+
+
+def _read_socdef(path: str):
+    from socc.socdef import parse_socdef
+    try:
+        soc_def = parse_socdef(path)
+    except (ValueError, TypeError, AttributeError, yaml.YAMLError, RecursionError) as exc:
+        raise click.ClickException(f"cannot read {path}: {exc}")
+    return soc_def
 
 
 @click.group("socdef")
@@ -20,8 +30,8 @@ def socdef_group():
 @click.option("--color/--no-color", default=True)
 def socdef_validate(socdef_file: str, color: bool):
     """Validate a .socdef hardware constraint definition file."""
-    from socc.socdef import parse_socdef, validate_socdef as _validate
-    soc_def = parse_socdef(socdef_file)
+    from socc.socdef import validate_socdef as _validate
+    soc_def = _read_socdef(socdef_file)
     errors = _validate(soc_def)
     _C = ("\033[1;31m", "\033[1;33m", "\033[1;32m", "\033[0m") if color else ("", "", "", "")
     if not errors:
@@ -43,8 +53,8 @@ def socdef_validate(socdef_file: str, color: bool):
 @click.option("-o", "--output", default=None)
 def socdef_check(dts_file: str, socdef: str, color: bool, output: Optional[str]):
     """Check a DTS file against a vendor .socdef constraint file."""
-    from socc.socdef import parse_socdef, check_dts_against_socdef, render_socdef_violations
-    soc_def = parse_socdef(socdef)
+    from socc.socdef import check_dts_against_socdef, render_socdef_violations
+    soc_def = _read_socdef(socdef)
     soc_model = load_model(dts_file)
     violations = check_dts_against_socdef(soc_model, soc_def)
     text = render_socdef_violations(violations, soc_def, use_color=color and output is None)

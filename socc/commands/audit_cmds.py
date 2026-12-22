@@ -108,6 +108,10 @@ def audit_bom(dts_file: str, bom_csv: str, soc: Optional[str],
     except Exception as exc:
         click.echo(f"Error reading BOM CSV: {exc}", err=True)
         raise SystemExit(1)
+    if not bom_entries:
+        click.echo(f"Error: {bom_csv} has no row with a part number; the first line must name the "
+                   "columns, e.g. RefDes,Part Number,Interface,Bus Number,Address", err=True)
+        raise SystemExit(1)
 
     violations = _audit_bom(model, bom_entries)
     if output_format == "json":
@@ -143,8 +147,11 @@ def audit_kernel(dts_file: str, config: str, compat_db: Optional[str],
     """
     from socc.kernel_audit import run_kernel_audit, render_kernel_audit
     soc_model = load_model(dts_file)
-    report = run_kernel_audit(soc_model, config_path=config, dts_path=dts_file,
-                              extra_db_path=compat_db)
+    try:
+        report = run_kernel_audit(soc_model, config_path=config, dts_path=dts_file,
+                                  extra_db_path=compat_db)
+    except (ValueError, AttributeError, RecursionError) as exc:  # not UTF-8, not a mapping
+        raise click.ClickException(f"cannot read {compat_db or config}: {exc}")
     text = render_kernel_audit(report, use_color=color and output is None)
     if output:
         Path(output).write_text(text)

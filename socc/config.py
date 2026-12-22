@@ -1,7 +1,9 @@
 """Config file loader for .socc.yaml."""
 
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
+
+import click
 import yaml
 
 
@@ -13,6 +15,10 @@ DEFAULT_CONFIG = {
 }
 
 _SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+_CHOICES = {
+    "min_severity": list(_SEVERITY_ORDER),
+    "format": ["text", "json", "sarif", "annotations"],
+}
 
 
 def load_config(cwd: Optional[str] = None) -> dict:
@@ -40,21 +46,36 @@ def load_config(cwd: Optional[str] = None) -> dict:
         if config_path is None:
             return dict(DEFAULT_CONFIG)
 
-    try:
-        with open(config_path) as f:
-            raw = yaml.safe_load(f) or {}
-    except Exception:
-        return dict(DEFAULT_CONFIG)
-
     config = dict(DEFAULT_CONFIG)
-    if "default_soc" in raw:
-        config["default_soc"] = str(raw["default_soc"])
-    if "ignore_rules" in raw and isinstance(raw["ignore_rules"], list):
-        config["ignore_rules"] = [str(r) for r in raw["ignore_rules"]]
-    if "min_severity" in raw and raw["min_severity"] in _SEVERITY_ORDER:
-        config["min_severity"] = raw["min_severity"]
-    if "format" in raw and raw["format"] in ("text", "json", "sarif", "annotations"):
-        config["format"] = raw["format"]
+
+    def warn(problem: str) -> None:
+        click.echo(f"Warning: {config_path}: {problem}", err=True)
+
+    try:
+        raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError) as exc:
+        warn(f"not used, cannot be read ({exc or type(exc).__name__})")
+        return config
+    if raw is None:
+        return config
+    if not isinstance(raw, dict):
+        warn("not used, it must be a mapping such as 'min_severity: warning'")
+        return config
+
+    for key, value in raw.items():
+        if key not in config:
+            warn(f"unknown setting {key!r}; known: {', '.join(config)}")
+        elif key == "ignore_rules":
+            if isinstance(value, list):
+                config[key] = [str(rule) for rule in value]
+            elif value is not None:
+                warn(f"ignore_rules must be a list such as [PWR-101], not {value!r}")
+        elif key == "default_soc":
+            config[key] = str(value)
+        elif value in _CHOICES[key]:
+            config[key] = value
+        else:
+            warn(f"{key} must be one of {', '.join(_CHOICES[key])}, not {value!r}")
     return config
 
 

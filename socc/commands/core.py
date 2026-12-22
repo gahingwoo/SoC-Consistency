@@ -198,6 +198,10 @@ def check(dts_file, soc, output_format, min_severity, ignore_rule,
     resolved_soc           = soc or cfg.get("default_soc", "auto")
     resolved_format        = output_format or cfg.get("format", "text")
     resolved_min_severity  = min_severity or cfg.get("min_severity", "info")
+    try:  # an unknown name would leave out the rules of its vendor
+        resolved_soc       = FuzzySoCType(ALL_SOC_CHOICES).convert(resolved_soc, None, None)
+    except click.BadParameter as exc:
+        raise click.ClickException(f"default_soc in .socc.yaml: {exc.message}")
     ignored                = set(cfg.get("ignore_rules", [])) | set(ignore_rule) | set(skip_rules)
     use_color              = color if color is not None else None
 

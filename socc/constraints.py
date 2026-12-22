@@ -36,7 +36,7 @@ def load_constraints(path: str) -> Dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as handle:
             raw = yaml.safe_load(handle)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError) as exc:
         raise ValueError(f"cannot read {path}: {exc}") from exc
     if not isinstance(raw, dict):
         raise ValueError(f"{path} must be a mapping of sections")
