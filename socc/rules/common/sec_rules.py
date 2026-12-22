@@ -16,10 +16,11 @@ that lead to CVEs.
 
 from __future__ import annotations
 
+import re
 from typing import FrozenSet, List, Optional, Tuple
 
 from socc.model import SoC, Violation
-from socc.rules.base import BaseRule, CheckContext
+from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 from socc.rules.common._classifiers import is_dma_master
 
 
@@ -27,7 +28,7 @@ from socc.rules.common._classifiers import is_dma_master
 
 _SECURE_NAME_KEYWORDS: FrozenSet[str] = frozenset({
     "optee", "op-tee", "tee", "trustzone", "tz",
-    "secure", "atf", "trusted", "sm",
+    "secure", "atf", "tfa", "trusted",
     "sec-region", "fw-ddr",
 })
 
@@ -45,7 +46,6 @@ _CRYPTO_COMPAT: FrozenSet[str] = frozenset({
 
 _DEBUG_COMPAT: FrozenSet[str] = frozenset({
     "coresight", "arm,etm", "arm,ptm", "arm,cti",
-    "arm,cortex-a72-pmu", "arm,cortex-a55-pmu",
     "jtag",
 })
 
@@ -63,6 +63,12 @@ def _get_compatible_str(props: dict) -> str:
 
 def _has_kw(text: str, kws: FrozenSet[str]) -> bool:
     return any(kw in text for kw in kws)
+
+
+def _names_secure_memory(text: str) -> bool:
+    """Match whole words, so that "arm,smmu-v3" or "steer" do not count."""
+    words = f"-{re.sub(r'[^a-z0-9]+', '-', text.lower())}-"
+    return any(f"-{kw}-" in words for kw in _SECURE_NAME_KEYWORDS)
 
 
 def _get_reg_range(props: dict) -> Optional[Tuple[int, int]]:
@@ -113,14 +119,18 @@ class SEC201SecureMemoryLeakage(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        # Find all secure/no-map memory regions
+        # Find the secure memory regions.  model.devices leaves out the children
+        # of /reserved-memory.  no-map alone does not make a region secure:
+        # rk3588-base.dtsi marks the SCMI shmem@10f000 no-map.
         secure_nodes = [
             (name, node)
-            for name, node in model.devices.items()
-            if (
-                "no-map" in node.properties
-                or _has_kw(name.lower(), _SECURE_NAME_KEYWORDS)
-                or _has_kw(_get_compatible_str(node.properties), _SECURE_NAME_KEYWORDS)
+            for name, node in (
+                ((n.name, n) for n in model.nodes.values()) if model.nodes
+                else model.devices.items()
+            )
+            if "reg" in node.properties and (
+                _names_secure_memory(name)
+                or _names_secure_memory(_get_compatible_str(node.properties))
             )
         ]
 
@@ -135,6 +145,8 @@ class SEC201SecureMemoryLeakage(BaseRule):
 
         # Find DMA masters without explicit IOMMU protection
         for dev_name, dev_node in model.devices.items():
+            if not model.is_enabled(dev_node):
+                continue
             compat = _get_compatible_str(dev_node.properties)
             # A DMA engine (pl330 / axi-dmac) can itself reach secure memory, so
             # — unlike the IOMMU rule — we do *not* exclude controller nodes here.
@@ -157,7 +169,10 @@ class SEC201SecureMemoryLeakage(BaseRule):
 
             if mem_region:
                 mem_str = str(mem_region).lower()
-                for sname, _, _ in secure_nodes:
+                for _, region, _ in model.phandle_args(mem_region, None):
+                    if any(region is node for _, node in secure_nodes):
+                        overlaps_secure, overlap_name = True, region.name
+                for sname, _ in secure_nodes:
                     if sname.lower() in mem_str:
                         overlaps_secure = True
                         overlap_name = sname
@@ -203,6 +218,16 @@ class SEC201SecureMemoryLeakage(BaseRule):
 # ── SEC-202 ───────────────────────────────────────────────────────────────────
 
 
+def _is_normal_world_block(node) -> bool:
+    """Rockchip RNG and OTP blocks that mainline drives from Linux.
+
+    rk3588-base.dtsi (rng@fe378000, efuse@fecc0000) and rk3576.dtsi
+    (rng@2a410000, otp@2a580000) enable them for every board.
+    """
+    return any(re.fullmatch(r"rockchip,[a-z0-9]+-(rng|otp|efuse)", c)
+               for c in iter_compatibles(node))
+
+
 class SEC202CryptoAccessibleFromNS(BaseRule):
     """SEC-202: Cryptographic / OTP peripheral accessible from Normal-world.
 
@@ -233,6 +258,8 @@ class SEC202CryptoAccessibleFromNS(BaseRule):
             status = dev_node.properties.get("status", "okay")
             if status not in ("okay", "ok", ""):
                 continue   # already disabled — good
+            if _is_normal_world_block(dev_node):
+                continue
 
             violations.append(
                 self._create_violation(
