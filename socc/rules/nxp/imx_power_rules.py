@@ -12,9 +12,11 @@ IMX-202  Core rail (VDD_ARM / VDD_SOC) missing
     a CPU cluster or the SoC fabric has no controllable supply.
 """
 
+import re
 from typing import List
 
 from socc.model import SoC, Violation
+from .._scmi import PERF, is_scmi_protocol
 from ..base import BaseRule, CheckContext
 
 
@@ -105,9 +107,16 @@ class IMX202CoreRailMissing(BaseRule):
 
     VDD_ARM is the rail the CPU nodes name in cpu-supply, whatever it is called
     (imx8mp-msc-sm2s.dtsi, ``cpu-supply = <&vcc_arm>``; imx8mp-prt8ml.dts, a
-    fan53555), or a regulator of that name (imx8mp-sr-som.dtsi, BUCK2).  Nothing in imx8mp.dtsi consumes VDD_SOC, so it is looked up by
-    name, and only on boards that describe a PMIC with its regulators;
-    imx8mp-prt8ml.dts does not.
+    fan53555), or a regulator of that name (imx8mp-sr-som.dtsi, BUCK2).  Nothing
+    in imx8mp.dtsi consumes VDD_SOC, so it is looked up by name.
+
+    Names prove nothing on a board whose supplies are not numbered BUCKn as those
+    of the PCA9450 and BD718x7 are: imx8mq-evk.dts has a "fsl,pfuze100" with
+    ``sw1ab`` and ``sw1c``, imx8mm-prt8mm.dts and imx8mq-nitrogen.dts only have
+    fan53555 regulators, and neither names VDD_SOC or, the last two, VDD_ARM.
+
+    imx95.dtsi: ``power-domains = <&scmi_perf IMX95_PERF_A55>`` in every CPU node;
+    firmware sets the voltage, so no regulator is described.
     """
 
     code = "IMX-202"
@@ -134,19 +143,25 @@ class IMX202CoreRailMissing(BaseRule):
             "vdd_arm": ("vdd_arm", "vddarm", "buck2", "arm_dvfs"),
             "vdd_soc": ("vdd_soc", "vddsoc", "vcc_soc", "buck1", "soc_dvfs"),
         }
-        has_pmic_regulators = any(n.name == "regulators" for n in model.nodes.values())
+        undecidable = bool(model.nodes) and not any(
+            re.fullmatch(r"buck\d+", n.name.lower()) for n in model.nodes.values())
+        cpus = [n for n in model.nodes.values() if n.properties.get("device_type") == "cpu"]
         for rail, aliases in rail_aliases.items():
             found = any(any(a in n for a in aliases) for n in names)
             if rail == "vdd_arm":
                 found = found or any(
                     regulator is not None
-                    for cpu in model.nodes.values()
-                    if cpu.properties.get("device_type") == "cpu"
+                    for cpu in cpus
                     for _, regulator, _ in model.phandle_args(
                         cpu.properties.get("cpu-supply", []), None)
+                ) or any(
+                    domain is not None and is_scmi_protocol(domain, PERF)
+                    and model.is_enabled(domain)
+                    for cpu in cpus
+                    for _, domain, _ in model.phandle_args(
+                        cpu.properties.get("power-domains", []), "#power-domain-cells")
                 )
-            elif model.nodes and not has_pmic_regulators:
-                found = True
+            found = found or undecidable
             if not found:
                 violations.append(
                     self._create_violation(

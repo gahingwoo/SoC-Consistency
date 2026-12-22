@@ -17,6 +17,7 @@ IMX-102  24 MHz reference oscillator missing
 from typing import List
 
 from socc.model import SoC, Violation
+from .._scmi import CLOCK, scmi_protocol
 from ..base import BaseRule, CheckContext
 
 
@@ -28,7 +29,11 @@ def _compat_of(node) -> str:
 
 
 class IMX101CCMControllerMissing(BaseRule):
-    """IMX-101: CCM (Clock Control Module) provider node missing."""
+    """IMX-101: CCM (Clock Control Module) provider node missing.
+
+    On i.MX95 firmware owns the CCM: the clock provider of imx95.dtsi is the SCMI
+    clock protocol, ``scmi_clk: protocol@14`` with ``#clock-cells``.
+    """
 
     code = "IMX-101"
     name = "CCM Clock Controller Missing (i.MX)"
@@ -60,12 +65,15 @@ class IMX101CCMControllerMissing(BaseRule):
         )
         if not found:
             found = any("ccm" in p.lower() for p in model.clock_tree.providers)
+        if not found:
+            firmware = scmi_protocol(model, CLOCK)
+            found = firmware is not None and "#clock-cells" in firmware.properties
 
         if not found:
             violations.append(
                 self._create_violation(
                     message=(
-                        "No i.MX CCM clock controller (fsl,imx*-ccm) found. "
+                        "No i.MX CCM clock controller (fsl,imx*-ccm) or SCMI clock protocol found. "
                         "The root clock provider is absent from the device tree."
                     ),
                     impact=(

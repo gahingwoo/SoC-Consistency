@@ -17,11 +17,16 @@ import re
 from typing import Dict, List
 
 from socc.model import SoC, Violation
+from .._scmi import PINCTRL, scmi_protocol
 from ..base import BaseRule, CheckContext, iter_compatibles
 
 
 class IMX301IomuxcMissing(BaseRule):
-    """IMX-301: IOMUXC pin controller node missing."""
+    """IMX-301: IOMUXC pin controller node missing.
+
+    On i.MX95 firmware owns the IOMUXC: the pin controller of imx95.dtsi is the
+    SCMI pin control protocol, ``scmi_iomuxc: protocol@19``.
+    """
 
     code = "IMX-301"
     name = "IOMUXC Pin Controller Missing (i.MX)"
@@ -40,13 +45,13 @@ class IMX301IomuxcMissing(BaseRule):
             re.search(r"-iomuxc\d?$", compat)  # imx8ulp.dtsi: iomuxc1
             for node in (model.nodes or model.devices).values() if model.is_enabled(node)
             for compat in iter_compatibles(node)
-        )
+        ) or scmi_protocol(model, PINCTRL) is not None
 
         if not found:
             violations.append(
                 self._create_violation(
                     message=(
-                        "No IOMUXC pin controller (fsl,imx*-iomuxc) found.  "
+                        "No IOMUXC pin controller (fsl,imx*-iomuxc) or SCMI pin control protocol found.  "
                         "Pin multiplexing cannot be configured."
                     ),
                     impact=(
