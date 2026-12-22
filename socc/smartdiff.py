@@ -18,13 +18,12 @@ CLI entry:
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set
+from typing import Any, Dict, Iterator, List, Optional, Set
 
 from socc.model import SoC, IRNode
-from socc.refs import Atom, Ref, atoms, references
+from socc.refs import Atom, Ref, atoms
 
 
 # ── Errors ────────────────────────────────────────────────────────────────────
@@ -76,50 +75,13 @@ def _decompile_dtb(dtb_path: str) -> str:
 
 # ── Loading ───────────────────────────────────────────────────────────────────
 
-class Tree(NamedTuple):
-    model: SoC
-    from_dtb: bool
-    omit: Set[str]  # labels (or names) marked /omit-if-no-ref/
-
-
-_OMIT_RE = re.compile(r"/omit-if-no-ref/\s*(?:&(\w+)|((?:\w+\s*:\s*)*)([\w,.+@-]+))")
-
-
-def load_tree(path: str, preprocess: bool = False, include_dirs: Optional[list] = None) -> Tree:
+def load_tree(path: str, preprocess: bool = False, include_dirs: Optional[list] = None) -> SoC:
     """Load a .dts or .dtb file."""
-    from socc.parser import dts_to_soc, parse_dts
-    from socc.preprocess import (
-        UnpreprocessedDTSError, detect_unpreprocessed, is_dtb, preprocess_file,
-    )
+    from socc.parser import parse_dts_file
+    from socc.preprocess import is_dtb
 
-    from_dtb = is_dtb(path) or path.lower().endswith(".dtb")
-    if from_dtb:
-        text = _decompile_dtb(path)
-    elif preprocess:
-        text = preprocess_file(path, include_dirs=include_dirs)
-    else:
-        text = Path(path).read_text(encoding="utf-8")
-        problem = detect_unpreprocessed(text, path)
-        if problem:
-            raise UnpreprocessedDTSError(problem)
-    omit: Set[str] = set()
-    for ref, labels, name in _OMIT_RE.findall(text):
-        omit.update([ref] if ref else re.findall(r"\w+", labels) or [name])
-    return Tree(dts_to_soc(parse_dts(text)), from_dtb, omit)
-
-
-def _drop_omitted(tree: Tree) -> None:
-    """Remove unreferenced /omit-if-no-ref/ nodes, as dtc does when compiling."""
-    soc = tree.model
-    used = {ref.path for node in soc.nodes.values() for _, ref in references(soc, node)}
-    names: Dict[str, Set[str]] = {}
-    for label, path in soc.labels.items():
-        names.setdefault(path, set()).add(label)
-    dropped = [path for path, node in soc.nodes.items()
-               if path not in used and tree.omit & names.get(path, {node.name})]
-    for path in dropped:
-        for child in [p for p in soc.nodes if p == path or p.startswith(path + "/")]:
-            del soc.nodes[child]
+    binary = is_dtb(path) or path.lower().endswith(".dtb")
+    return parse_dts_file(path, preprocess=preprocess or binary, include_dirs=include_dirs)
 
 
 # ── Comparing values ──────────────────────────────────────────────────────────
@@ -296,10 +258,8 @@ def smart_diff(path_a: str, path_b: str, preprocess: bool = False,
     """
     tree_a = load_tree(path_a, preprocess, include_dirs)
     tree_b = load_tree(path_b, preprocess, include_dirs)
-    if tree_a.from_dtb != tree_b.from_dtb:
-        _drop_omitted(tree_b if tree_a.from_dtb else tree_a)
     return SmartDiffReport(path_a=path_a, path_b=path_b,
-                           entries=diff_trees(tree_a.model, tree_b.model))
+                           entries=diff_trees(tree_a, tree_b))
 
 
 # ── Renderers ─────────────────────────────────────────────────────────────────
