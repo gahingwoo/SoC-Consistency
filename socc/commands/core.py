@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json as _json
 import sys
+from collections import Counter
+from contextlib import contextmanager
 
 import click
 
@@ -14,6 +16,7 @@ from socc.commands._shared import (
     detect_soc_from_model,
     severity_tag, echo, load_config, filter_by_severity, SAMPLE_CONFIG,
     build_sample_model, parse_dts_file, parse_dts_cached, Checker, Path, Optional,
+    input_options, load_board,
     suggest_rule_codes,
 )
 
@@ -670,13 +673,14 @@ _HW_CRITICAL_PROPS = frozenset({
     "compatible", "reg", "status", "clocks", "clock-frequency",
     "assigned-clocks", "assigned-clock-rates", "assigned-clock-parents",
     "interrupts", "interrupt-parent", "interrupts-extended",
-    "resets", "reset-gpios",
-    "power-domains",
+    "interrupt-map",
+    "resets", "power-domains", "phys", "pwms",
     "bus-width", "max-link-speed", "num-lanes",
-    "gpio",
-    "pinctrl-0", "pinctrl-1",
+    "gpio", "gpios",
     "dmas", "dma-channels",
-    "iommus",
+    "iommus", "ranges", "dma-ranges", "opp-hz",
+    "pins", "function", "rockchip,pins", "fsl,pins",
+    "regulator-always-on", "regulator-boot-on",
 })
 # Wildcard suffixes (matched with str.endswith)
 _HW_SUFFIX = ("-supply", "-microvolt", "-microamp", "-ohms", "-gpio", "-gpios")
@@ -699,37 +703,15 @@ def _is_hw_critical(prop: Optional[str]) -> bool:
     return False
 
 
-def _apply_semantic_filter(report: "SmartDiffReport") -> "SmartDiffReport":  # type: ignore[name-defined]
-    """Return a copy of *report* with only hardware-relevant changes.
-
-    Keeps:
-    - CHANGED entries on hardware-critical properties
-    - ADDED / REMOVED whole-node entries only when the node contains or
-      changes a hardware-critical property (they are kept as-is because the
-      content is meaningful — structural duplicates come from phandle nodes
-      that the normaliser already strips)
-
-    Discards:
-    - ADDED / REMOVED entries for individual properties that are not
-      hardware-relevant
-    - CHANGED entries for non-hardware properties
-    """
-    from dataclasses import replace, fields
+def _apply_semantic_filter(report):
+    """Return a copy of *report* with only hardware-relevant changes: those of
+    a hardware-relevant property, and nodes added or removed that have one."""
     from socc.smartdiff import SmartDiffReport
 
-    kept = []
-    for entry in report.entries:
-        if entry.kind == "CHANGED" and _is_hw_critical(entry.prop):
-            kept.append(entry)
-        elif entry.kind in ("ADDED", "REMOVED") and entry.prop is None:
-            # Whole-node add/remove — keep to show structural change
-            kept.append(entry)
-        # prop-level ADDED/REMOVED for non-hw props → dropped (label/phandle noise)
-        elif entry.kind in ("ADDED", "REMOVED") and _is_hw_critical(entry.prop):
-            kept.append(entry)
-
-    filtered = SmartDiffReport(path_a=report.path_a, path_b=report.path_b, entries=kept)
-    return filtered
+    return SmartDiffReport(
+        path_a=report.path_a, path_b=report.path_b,
+        entries=[e for e in report.entries
+                 if any(map(_is_hw_critical, e.contains if e.prop is None else [e.prop]))])
 
 
 # ── smart-diff ───────────────────────────────────────────────────────────────
@@ -742,25 +724,28 @@ def _apply_semantic_filter(report: "SmartDiffReport") -> "SmartDiffReport":  # t
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
 @click.option("--semantic", is_flag=True, default=False,
-              help="Only report changes to hardware-relevant properties "
-                   "(ignores label renames, comment edits, phandle renumbering, "
-                   "and purely structural node additions/removals).")
+              help="Only report changes of hardware-relevant properties (compatible, reg, "
+                   "status, clocks, supplies, GPIOs, ...) and nodes that have one.")
+@input_options
 def smart_diff(file_a: str, file_b: str, output_format: str,
-               color: bool, output: Optional[str], semantic: bool):
+               color: bool, output: Optional[str], semantic: bool,
+               do_preprocess: bool, include_paths: tuple):
     """Semantic diff of two device tree files (.dts or .dtb).
 
-    Strips labels, comments, phandle values, and node ordering — comparing
-    only the hardware-relevant semantic content.
+    Ignores labels, comments, phandle numbers and the order of nodes, and
+    merges &label overrides first, so a .dts can be compared with a .dtb.
 
-    Use --semantic to further filter out ADDED/REMOVED structural noise and
-    focus exclusively on hardware-critical property value changes.
+    \b
+    Exit codes:
+      0  No differences.
+      1  Differences found, or a file could not be read.
     """
     from socc.smartdiff import smart_diff as _smart_diff
-    from socc.smartdiff import render_diff_text, render_diff_markdown, render_diff_json, DTBDecodeError
+    from socc.smartdiff import render_diff_text, render_diff_markdown, render_diff_json
     try:
-        report = _smart_diff(file_a, file_b)
-    except DTBDecodeError as e:
-        click.echo(f"[ERROR] {e}", err=True)
+        report = _smart_diff(file_a, file_b, do_preprocess, list(include_paths))
+    except Exception as e:
+        click.echo(f"Error: {e}", err=True)
         raise SystemExit(1)
 
     if semantic:
