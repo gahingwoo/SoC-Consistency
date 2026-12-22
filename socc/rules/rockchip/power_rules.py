@@ -8,7 +8,7 @@ import yaml
 
 from socc.model import SoC, Violation
 
-from ..base import BaseRule, CheckContext
+from ..base import BaseRule, CheckContext, iter_compatibles
 from ._supplies import core_supplies, supply_consumers, voltage_limits_uv
 
 _DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "soc" / "rockchip"
@@ -179,9 +179,11 @@ class PD006OrphanedRegulator(BaseRule):
         referenced = model.referenced_paths()
         for reg_name in orphaned:
             regulator = model.power_tree.nodes[reg_name]
-            if (regulator.path in referenced or regulator.always_on
-                    or "phandle" in getattr(model.nodes.get(regulator.path), "properties", {})):
-                # Always-on rails feed loads the DTS does not describe, e.g.
+            node = model.nodes.get(regulator.path)
+            is_fixed = node is not None and "regulator-fixed" in iter_compatibles(node)
+            if (regulator.path in referenced or (regulator.always_on and not is_fixed)
+                    or "phandle" in getattr(node, "properties", {})):
+                # Always-on PMIC rails feed loads the DTS does not describe, e.g.
                 # vdd_ddr_s0 in rk3588-rock-5b-5bp-5t.dtsi.
                 continue
             violations.append(
@@ -372,7 +374,7 @@ def mainline_data(soc_name: str) -> Dict[str, Any]:
 
 def _mainline_supply_ranges(soc_name: str) -> Dict[Tuple[str, str], Dict[str, Any]]:
     return {(e["block"], e["property"]): e
-            for e in mainline_data(soc_name).get("supply_ranges", [])}
+            for e in (mainline_data(soc_name).get("supply_ranges") or [])}
 
 
 class PD011SupplyOutsideMainlineRange(BaseRule):

@@ -10,6 +10,7 @@ CPU / GPU / NPU supply over all mainline boards.  Do not edit the block by hand.
 
 from __future__ import annotations
 
+import re
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -35,6 +36,11 @@ SOCS = {
     "rk3528": ("rk3528.dtsi", ("rk3528",)),
     "rk3328": ("rk3328.dtsi", ("rk3328", "rk3318")),
     "rk3308": ("rk3308.dtsi", ("rk3308",)),
+    "rk3399": ("rk3399-base.dtsi", ("rk3399",)),
+    "rk3368": ("rk3368.dtsi", ("rk3368",)),
+    "rk3326": ("rk3326.dtsi", ("rk3326",)),
+    "px30": ("px30.dtsi", ("px30",)),
+    "rk3562": ("rk3562.dtsi", ("rk3562",)),
 }
 CLOCK_CONTROLLERS = {"cru": "Clock Reset Unit", "pmucru": "PMU Clock Reset Unit"}
 
@@ -47,6 +53,15 @@ def base_address(node) -> int:
     reg = node.properties["reg"]
     first = reg[0] if isinstance(reg[0], list) else reg
     return (first[0] << 32) | first[1]  # #address-cells = <2> in both dtsi
+
+
+def needs_arm_tree(source: Path) -> bool:
+    """True if *source* includes ``<arm/...>`` directly or through a dtsi."""
+    text = source.read_text(encoding="utf-8")
+    if "#include <arm/" in text:
+        return True
+    local = [source.parent / name for name in re.findall(r'^#include "([^"]+)"', text, re.M)]
+    return any(needs_arm_tree(path) for path in local if path.is_file())
 
 
 def survey_board(tree: Path, board: Path, soc: str):
@@ -93,6 +108,9 @@ def generate(tree: Path, soc: str) -> str:
 
     ranges = defaultdict(lambda: [None, None, set()])
     boards = sorted(b for p in prefixes for b in (tree / DTS_DIR).glob(f"{p}*.dts"))
+    # A few boards include arch/arm files, which the sparse tree lacks.
+    skipped = [b for b in boards if needs_arm_tree(b)]
+    boards = [b for b in boards if b not in skipped]
     busiest = 0
     with ProcessPoolExecutor() as pool:
         surveys = list(pool.map(survey_board, [tree] * len(boards), boards, [soc] * len(boards)))
@@ -107,9 +125,10 @@ def generate(tree: Path, soc: str) -> str:
         "",
         f"# Lowest regulator-min-microvolt and highest regulator-max-microvolt over the",
         f"# {len(boards)} mainline boards {DTS_DIR}/{'*, '.join(prefixes)}*.dts.",
+        *([f"# Not counted, as they include arch/arm files: {len(skipped)}."] if skipped else []),
         "# `boards` counts those that describe the supply. This is what mainline uses,",
         "# not a datasheet limit.",
-        "supply_ranges:",
+        "supply_ranges:" if ranges else "supply_ranges: []",
     ]
     for (block, prop), (low, high, users) in sorted(ranges.items()):
         lines.append(f"  - {{block: {block}, property: {prop}, min_uv: {low}, "
