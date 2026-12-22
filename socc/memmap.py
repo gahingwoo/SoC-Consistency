@@ -555,7 +555,7 @@ def detect_overlaps(soc: SoC, regions: List[MemRegion]) -> List[MemIssue]:
 
         active.append(r)
 
-    return issues
+    return _merge_ram_issues(issues)
 
 
 def windows_in_dtsi(soc: SoC) -> List[Dict[str, Any]]:
@@ -594,6 +594,37 @@ def windows_in_dtsi(soc: SoC) -> List[Dict[str, Any]]:
 def _reg_name(region: MemRegion) -> str:
     names = _flatten(region.node.properties.get("reg-names", []))
     return str(names[region.index]) if region.index < len(names) else ""
+
+
+def _merge_ram_issues(issues: List[MemIssue]) -> List[MemIssue]:
+    """One finding instead of one per device if RAM reaches into the registers.
+
+    memory@0 { reg = <0 0x40000000>; } in bcm2837-rpi-3-b.dts covers all 30 register
+    windows from 0x3f000000.
+    """
+    merged: List[MemIssue] = []
+    first: Dict[Tuple[str, int], MemIssue] = {}
+    others: Dict[Tuple[str, int], List[str]] = {}
+    for issue in issues:  # in the order of the addresses
+        ram, inner = issue.node_a, issue.node_b
+        if issue.rule_id != "MM-002" or inner is None or not _is_ram(ram) or (
+                _is_ram(inner) or _is_reserved(inner) or not _inside(inner, ram)):
+            merged.append(issue)
+            continue
+        key = ram.node_path, ram.index
+        if key in first:
+            others.setdefault(key, []).append(f"{inner.node_name} (0x{inner.base:X})")
+        else:
+            first[key] = issue
+            merged.append(issue)
+    for key, names in others.items():
+        issue = first[key]
+        issue.description += (f", and so do {len(names)} more windows: "
+                              + ", ".join(names[:4]) + (", ..." if len(names) > 4 else ""))
+        issue.suggestion = (
+            "Correct the size of the memory node, or the addresses of these devices: RAM must "
+            "not cover registers. If the boot loader fills in the size, write 0.")
+    return merged
 
 
 def detect_single_node_problems(regions: List[MemRegion]) -> List[MemIssue]:
