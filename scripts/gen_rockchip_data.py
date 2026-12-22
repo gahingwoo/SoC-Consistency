@@ -55,13 +55,14 @@ def base_address(node) -> int:
     return (first[0] << 32) | first[1]  # #address-cells = <2> in both dtsi
 
 
-def needs_arm_tree(source: Path) -> bool:
-    """True if *source* includes ``<arm/...>`` directly or through a dtsi."""
+def lacks_arm_file(tree: Path, source: Path) -> bool:
+    """True if *source* includes, also through a dtsi, an ``<arm/...>`` file the tree lacks."""
     text = source.read_text(encoding="utf-8")
-    if "#include <arm/" in text:
+    if any(not (tree / "arch/arm/boot/dts" / name).is_file()
+           for name in re.findall(r"^#include <arm/([^>]+)>", text, re.M)):
         return True
     local = [source.parent / name for name in re.findall(r'^#include "([^"]+)"', text, re.M)]
-    return any(needs_arm_tree(path) for path in local if path.is_file())
+    return any(lacks_arm_file(tree, path) for path in local if path.is_file())
 
 
 def survey_board(tree: Path, board: Path, soc: str):
@@ -108,8 +109,8 @@ def generate(tree: Path, soc: str) -> str:
 
     ranges = defaultdict(lambda: [None, None, set()])
     boards = sorted(b for p in prefixes for b in (tree / DTS_DIR).glob(f"{p}*.dts"))
-    # A few boards include arch/arm files, which the sparse tree lacks.
-    skipped = [b for b in boards if needs_arm_tree(b)]
+    # rk3399pro-rock-pi-n10.dts includes arch/arm files the sparse tree lacks.
+    skipped = [b for b in boards if lacks_arm_file(tree, b)]
     boards = [b for b in boards if b not in skipped]
     busiest = 0
     with ProcessPoolExecutor() as pool:
@@ -125,7 +126,7 @@ def generate(tree: Path, soc: str) -> str:
         "",
         f"# Lowest regulator-min-microvolt and highest regulator-max-microvolt over the",
         f"# {len(boards)} mainline boards {DTS_DIR}/{'*, '.join(prefixes)}*.dts.",
-        *([f"# Not counted, as they include arch/arm files: {len(skipped)}."] if skipped else []),
+        *([f"# Not counted, as they include arch/arm files missing here: {len(skipped)}."] if skipped else []),
         "# `boards` counts those that describe the supply. This is what mainline uses,",
         "# not a datasheet limit.",
         "supply_ranges:" if ranges else "supply_ranges: []",

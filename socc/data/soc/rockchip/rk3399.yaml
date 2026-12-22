@@ -25,15 +25,15 @@ gpio_banks:
     base: 0xff790000
 
 # Lowest regulator-min-microvolt and highest regulator-max-microvolt over the
-# 37 mainline boards arch/arm64/boot/dts/rockchip/rk3399*.dts.
-# Not counted, as they include arch/arm files: 6.
+# 42 mainline boards arch/arm64/boot/dts/rockchip/rk3399*.dts.
+# Not counted, as they include arch/arm files missing here: 1.
 # `boards` counts those that describe the supply. This is what mainline uses,
 # not a datasheet limit.
 supply_ranges:
-  - {block: cortex-a53, property: cpu-supply, min_uv: 700000, max_uv: 1500000, boards: 36}
-  - {block: cortex-a72, property: cpu-supply, min_uv: 600000, max_uv: 1500000, boards: 36}
-  - {block: gpu, property: mali-supply, min_uv: 600000, max_uv: 1500000, boards: 35}
+  - {block: cortex-a53, property: cpu-supply, min_uv: 700000, max_uv: 1500000, boards: 41}
+  - {block: cortex-a72, property: cpu-supply, min_uv: 600000, max_uv: 1500000, boards: 41}
+  - {block: gpu, property: mali-supply, min_uv: 600000, max_uv: 1500000, boards: 40}
 
 # Most nodes supplied by one regulator on any of these boards
-max_supply_consumers: 9
+max_supply_consumers: 11
 # END GENERATED

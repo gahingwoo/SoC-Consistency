@@ -30,6 +30,7 @@ SPARSE_PATHS = (
     "/arch/arm64/boot/dts/qcom/",
     "/arch/arm64/boot/dts/rockchip/",
     "/drivers/pinctrl/sunxi/",  # pads per bank; the dtsi does not have them
+    "/drivers/regulator/axp20x-regulator.c",  # output ranges of the AXP PMICs
     "/include/dt-bindings/",
     "/include/uapi/linux/",
     "/scripts/dtc/include-prefixes/",
