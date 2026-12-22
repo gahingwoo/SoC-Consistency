@@ -103,6 +103,8 @@ class DTSTokenizer:
             if self._peek() == '\n':
                 self._advance()
     
+    _ESCAPES = {'a': '\a', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v'}
+
     def _read_string(self) -> str:
         """Read a quoted string, handling escape sequences."""
         quote = self._advance()  # "
@@ -114,14 +116,18 @@ class DTSTokenizer:
             if char == '\\':
                 self._advance()
                 next_char = self._advance()
-                if next_char == 'n':
-                    result.append('\n')
-                elif next_char == 't':
-                    result.append('\t')
-                elif next_char == '\\':
-                    result.append('\\')
-                elif next_char == '"':
-                    result.append('"')
+                if next_char in self._ESCAPES:
+                    result.append(self._ESCAPES[next_char])
+                elif next_char == 'x':
+                    digits = ''
+                    while len(digits) < 2 and (self._peek() or ' ') in '0123456789abcdefABCDEF':
+                        digits += self._advance() or ''
+                    result.append(chr(int(digits or '0', 16)))
+                elif next_char and next_char in '01234567':
+                    digits = next_char
+                    while len(digits) < 3 and (self._peek() or ' ') in '01234567':
+                        digits += self._advance() or ''
+                    result.append(chr(int(digits, 8) & 0xFF))
                 else:
                     result.append(next_char or '')
             elif char == '"':

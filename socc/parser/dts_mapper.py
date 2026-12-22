@@ -25,6 +25,21 @@ def _get_int_prop(props: Dict[str, Any], key: str, default: int = 0) -> int:
         return default
 
 
+def _decode_u32_string(value: Any) -> Any:
+    """Undo dtc's guess that a 32-bit cell is text.
+
+    When decompiling, dtc prints ``<800000>`` (bytes 00 0c 35 00) as
+    ``"", "\\f5"``.  Return the integer cell, or *value* if it is not such a
+    guess (e.g. an unexpanded macro, which parses as a one-element list).
+    """
+    parts = [value] if isinstance(value, str) else value
+    if (not isinstance(parts, list) or not all(isinstance(p, str) for p in parts)
+            or (isinstance(value, list) and len(value) < 2)):
+        return value
+    raw = b"".join(p.encode("latin-1", "replace") + b"\0" for p in parts)
+    return [int.from_bytes(raw, "big")] if len(raw) == 4 else value
+
+
 class DTSMapper:
     """Maps a DTS tree to the SoC data model."""
     
@@ -42,6 +57,9 @@ class DTSMapper:
     
     def map(self) -> SoC:
         """Map the DTS tree to a SoC model."""
+        # pass 0: restore voltages of a decompiled DTB
+        self._normalise_voltages(self.dts_tree)
+
         # pass 1: collect all nodes and build phandle map
         self._collect_phandles(self.dts_tree)
         
@@ -84,6 +102,14 @@ class DTSMapper:
         
         return soc
 
+    def _normalise_voltages(self, node: Dict[str, Any]) -> None:
+        props = node.get("properties", {})
+        for name, value in props.items():
+            if name.endswith("-microvolt"):
+                props[name] = _decode_u32_string(value)
+        for child in node.get("children", []):
+            self._normalise_voltages(child)
+
     def _index_nodes(self, soc: SoC) -> None:
         """Fill ``soc.nodes`` / ``labels`` / ``phandles`` from the whole tree.
 
@@ -106,9 +132,16 @@ class DTSMapper:
             if isinstance(phandle, int):
                 soc.phandles[phandle] = ir.path
             for child in node.get("children", []):
+                if child.get("name", "").startswith("__"):
+                    continue
                 visit(child, f"{path}/{child.get('name', '')}", ir)
 
-        soc.is_overlay = bool(self.dts_tree.get("plugin"))
+        # /__fixups__ marks a compiled overlay; /__*__ nodes are dtc metadata
+        soc.is_overlay = bool(self.dts_tree.get("plugin")) or any(
+            child.get("name") == "__fixups__"
+            for top in self.dts_tree.get("children", [])
+            for child in top.get("children", [])
+        )
         for top in self.dts_tree.get("children", []):
             name = top.get("name", "")
             visit(top, "" if name == "/" else f"/{name}", None)
@@ -189,7 +222,7 @@ class DTSMapper:
         traverse(self.dts_tree)
         return zones
 
-    def _collect_phandles(self, node: Dict[str, Any], path: str = "/") -> None:
+    def _collect_phandles(self, node: Dict[str, Any], path: str = "") -> None:
         """Walk the DTS tree to build the phandle -> node map."""
         if node.get("type") == "node":
             node_name = node.get("name", "")
@@ -197,6 +230,9 @@ class DTSMapper:
             # use label as phandle key (symbolic references, e.g. &cru)
             for label in node.get("labels", []):
                 self.phandle_map[f"&{label}"] = node
+            if node_name != "/":
+                path = f"{path}/{node_name}"
+                self.phandle_map[f"&{{{path}}}"] = node
 
             # also build numeric phandle map for pre-compiled DTS where
             # &cru has been replaced with its numeric phandle value
@@ -280,23 +316,9 @@ class DTSMapper:
         actual_name = node.get("label") or node_name
         
         # extract voltage range
-        voltage_min = 3.3
-        voltage_max = 3.3
-        
-        # look for microvolt properties
-        if "regulator-min-microvolt" in props:
-            min_uv = props.get("regulator-min-microvolt", 3300000)
-            # value may be a list or scalar
-            if isinstance(min_uv, list) and len(min_uv) > 0:
-                min_uv = min_uv[0]
-            voltage_min = float(min_uv) / 1_000_000
-        
-        if "regulator-max-microvolt" in props:
-            max_uv = props.get("regulator-max-microvolt", 3300000)
-            if isinstance(max_uv, list) and len(max_uv) > 0:
-                max_uv = max_uv[0]
-            voltage_max = float(max_uv) / 1_000_000
-        
+        voltage_min = _get_int_prop(props, "regulator-min-microvolt", 3300000) / 1_000_000
+        voltage_max = _get_int_prop(props, "regulator-max-microvolt", 3300000) / 1_000_000
+
         # detect regulator type from node name
         reg_type = "unknown"
         name_lower = node_name.lower()
