@@ -8,12 +8,12 @@ extracts chip part numbers and bus addresses, then cross-references them
 against the ``compatible`` strings and ``reg`` addresses in the device tree.
 
 Mismatches are reported as violations — e.g., the BOM lists an INA219 at
-I2C address 0x40 but the DTS expects a MAX1617 at the same address.
+I2C address 0x40 but the DTS expects a TMP102 at the same address.
 
 ── BOM CSV format ────────────────────────────────────────────────────────────
 Supported column names (case-insensitive, any subset is accepted):
   RefDes | Ref       — component designator (U14, R12 …)
-  PartNumber | Part  — manufacturer part number  (INA219AIDR, MAX1617AEE …)
+  PartNumber | Part  — manufacturer part number  (INA219AIDR, DS3231SN …)
   Manufacturer | Mfr — manufacturer name
   Description | Desc — free-text description
   Interface | Bus    — bus type keyword (I2C, SPI, UART, …)
@@ -39,7 +39,9 @@ from socc.model import SoC
 # ── Chip database ─────────────────────────────────────────────────────────────
 # Maps normalised part-number keywords to (expected_compatible, description).
 # The key is lowercased and stripped of package/temp-grade suffixes.
-# Multiple compatible strings mean the part goes by different names.
+# Multiple compatible strings mean the part goes by different names.  Each one is
+# in Documentation/devicetree/bindings or a driver of the kernel commit in
+# scripts/mainline_tree.py.
 
 @dataclass
 class _ChipInfo:
@@ -58,13 +60,12 @@ _CHIP_DB: Dict[str, _ChipInfo] = {
     "pac1934": _ChipInfo(["microchip,pac1934"],                "4-Ch Power Monitor",                  "I2C"),
 
     # ── Temperature sensors ────────────────────────────────────────────────────
-    "max1617": _ChipInfo(["dallas,max1617", "maxim,max1617"],  "Remote Temperature Sensor",           "I2C"),
     "tmp102":  _ChipInfo(["ti,tmp102"],                        "Digital Temperature Sensor",          "I2C"),
     "tmp112":  _ChipInfo(["ti,tmp112"],                        "Digital Temperature Sensor",          "I2C"),
-    "lm75":    _ChipInfo(["national,lm75", "lm75"],            "Temperature Sensor",                  "I2C"),
+    "lm75":    _ChipInfo(["national,lm75"],            "Temperature Sensor",                  "I2C"),
     "lm75a":   _ChipInfo(["national,lm75a"],                   "Temperature Sensor",                  "I2C"),
     "adt7490": _ChipInfo(["adi,adt7490"],                       "Fan Controller + Temperature",        "I2C"),
-    "emc2305": _ChipInfo(["smsc,emc2305"],                     "Fan Controller",                      "I2C"),
+    "emc2305": _ChipInfo(["microchip,emc2305"],                     "Fan Controller",                      "I2C"),
     "nct7802": _ChipInfo(["nuvoton,nct7802"],                  "Hardware Monitor",                    "I2C"),
 
     # ── PMICs ─────────────────────────────────────────────────────────────────
@@ -76,14 +77,13 @@ _CHIP_DB: Dict[str, _ChipInfo] = {
     "axp803":  _ChipInfo(["x-powers,axp803"],                  "Allwinner AXP PMIC",                  "I2C"),
     "axp813":  _ChipInfo(["x-powers,axp813"],                  "Allwinner AXP PMIC",                  "I2C"),
     "bd71847": _ChipInfo(["rohm,bd71847"],                     "ROHM PMIC",                           "I2C"),
-    "pf5030":  _ChipInfo(["nxp,pf5030"],                      "NXP PMIC",                            "I2C"),
     "mp8859":  _ChipInfo(["mps,mp8859"],                       "MPS PMIC",                            "I2C"),
     "tps65132": _ChipInfo(["ti,tps65132"],                     "TI Dual Output PMIC",                 "I2C"),
     "tps65185": _ChipInfo(["ti,tps65185"],                     "TI e-Paper PMIC",                     "I2C"),
 
     # ── RTC ───────────────────────────────────────────────────────────────────
     "ds1307":  _ChipInfo(["dallas,ds1307"],                    "RTC",                                 "I2C"),
-    "ds3231":  _ChipInfo(["dallas,ds3231"],                    "RTC with Temperature",                "I2C"),
+    "ds3231":  _ChipInfo(["maxim,ds3231"],                    "RTC with Temperature",                "I2C"),
     "pcf8563":  _ChipInfo(["nxp,pcf8563"],                    "RTC",                                 "I2C"),
     "rv3028":   _ChipInfo(["microcrystal,rv3028"],             "RTC",                                 "I2C"),
     "rv8263":   _ChipInfo(["microcrystal,rv8263"],             "RTC",                                 "I2C"),
@@ -92,9 +92,8 @@ _CHIP_DB: Dict[str, _ChipInfo] = {
     "mpu6050": _ChipInfo(["invensense,mpu6050"],               "6-Axis IMU",                          "I2C"),
     "mpu9250": _ChipInfo(["invensense,mpu9250"],               "9-Axis IMU",                          "I2C"),
     "bmi160":  _ChipInfo(["bosch,bmi160"],                     "6-Axis IMU",                          "I2C"),
-    "bmi280":  _ChipInfo(["bosch,bmi280"],                     "6-Axis IMU",                          "I2C"),
     "lsm6dsl": _ChipInfo(["st,lsm6dsl"],                       "6-Axis IMU",                          "I2C"),
-    "icm42688": _ChipInfo(["invensense,icm42688p"],            "6-Axis IMU",                          "SPI"),
+    "icm42688": _ChipInfo(["invensense,icm42688"],            "6-Axis IMU",                          "SPI"),
 
     # ── Environmental sensors ─────────────────────────────────────────────────
     "bmp280":  _ChipInfo(["bosch,bmp280"],                     "Pressure + Temperature",              "I2C"),
@@ -113,28 +112,20 @@ _CHIP_DB: Dict[str, _ChipInfo] = {
     "ov5640":  _ChipInfo(["ovti,ov5640"],                      "5MP MIPI Camera Sensor",              "I2C"),
     "ov8858":  _ChipInfo(["ovti,ov8858"],                      "8MP MIPI Camera Sensor",              "I2C"),
     "imx219":  _ChipInfo(["sony,imx219"],                      "8MP MIPI Camera Sensor",              "I2C"),
-    "imx477":  _ChipInfo(["sony,imx477"],                      "12MP MIPI Camera Sensor",             "I2C"),
-
-    # ── Ethernet ──────────────────────────────────────────────────────────────
-    "yt8531":  _ChipInfo(["motorcomm,yt8531c"],                "Gigabit Ethernet PHY",                "MDIO"),
-    "rtl8211f": _ChipInfo(["realtek,rtl8211f"],                "Gigabit Ethernet PHY",                "MDIO"),
-    "ksz9031":  _ChipInfo(["micrel,ksz9031"],                  "Gigabit Ethernet PHY",                "MDIO"),
 
     # ── NOR Flash (SPI) ───────────────────────────────────────────────────────
-    "w25q128":  _ChipInfo(["winbond,w25q128", "jedec,spi-nor"], "128Mb NOR Flash",                   "SPI"),
-    "w25q256":  _ChipInfo(["winbond,w25q256", "jedec,spi-nor"], "256Mb NOR Flash",                   "SPI"),
-    "gd25q128": _ChipInfo(["gigadevice,gd25q128", "jedec,spi-nor"], "128Mb NOR Flash",              "SPI"),
+    "w25q128":  _ChipInfo(["jedec,spi-nor"], "128Mb NOR Flash",                   "SPI"),
+    "w25q256":  _ChipInfo(["jedec,spi-nor"], "256Mb NOR Flash",                   "SPI"),
+    "gd25q128": _ChipInfo(["jedec,spi-nor"], "128Mb NOR Flash",              "SPI"),
 
     # ── EEPROM ────────────────────────────────────────────────────────────────
     "at24c256": _ChipInfo(["atmel,24c256"],                    "256Kb I2C EEPROM",                    "I2C"),
     "at24c512": _ChipInfo(["atmel,24c512"],                    "512Kb I2C EEPROM",                    "I2C"),
-    "m24512":   _ChipInfo(["st,m24512"],                       "512Kb I2C EEPROM",                    "I2C"),
 
     # ── GPIO expanders ────────────────────────────────────────────────────────
     "pca9555":  _ChipInfo(["nxp,pca9555"],                     "16-bit GPIO Expander",                "I2C"),
     "pca9554":  _ChipInfo(["nxp,pca9554"],                     "8-bit GPIO Expander",                 "I2C"),
     "pcf8574":  _ChipInfo(["nxp,pcf8574"],                     "8-bit GPIO Expander",                 "I2C"),
-    "tca9555":  _ChipInfo(["ti,tca9555"],                      "16-bit GPIO Expander",                "I2C"),
 }
 
 
@@ -260,7 +251,7 @@ def parse_bom_csv(path: str) -> List[BOMEntry]:
 
 
 def _normalise_part(raw: str) -> str:
-    """Lower case up to the first separator: "MAX1617AEE+T" → "max1617aee"."""
+    """Lower case up to the first separator: "LM75AIM+T" → "lm75aim"."""
     return re.split(r"[^a-z0-9]", raw.strip().lower())[0]
 
 
