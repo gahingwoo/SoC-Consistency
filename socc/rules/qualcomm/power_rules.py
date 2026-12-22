@@ -97,7 +97,7 @@ class QC002SPMIMissing(BaseRule):
                 for compat in iter_compatibles(node)
                 for spmi_compat in self._SPMI_COMPATIBLES
             )
-            for node in model.devices.values()
+            for node in model.devices.values() if model.is_enabled(node)
         )
 
         # also accept if power tree has pmic-labelled nodes

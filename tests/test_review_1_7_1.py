@@ -106,3 +106,11 @@ def test_input_of_a_regulator_that_is_no_regulator():
               regulator-vcc3v3 { compatible = "regulator-fixed"; vin-supply = <&%s>; };"""
     assert codes(body % "gpio1") == [("PD-001", "/regulator-vcc3v3")]
     assert not codes(body % "vcc5v0")
+
+
+def test_disabled_spmi_bus():
+    """&spmi_bus { status = "disabled"; }; the other missing-controller rules look at status."""
+    body = 'spmi@c440000 { compatible = "qcom,spmi-pmic-arb"; reg = <0xc440000 0x1100>; status = "%s"; };'
+    for status, missing in (("okay", False), ("disabled", True)):
+        found = {code for code, _ in codes(body % status, "qcom,sm8250", "sm8250")}
+        assert ("QC-002" in found) == missing
