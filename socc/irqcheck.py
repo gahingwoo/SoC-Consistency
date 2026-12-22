@@ -737,7 +737,9 @@ def render_irq_text(report: IRQReport, use_color: bool = True) -> str:
     )
     lines.append("")
 
-    if not report.issues:
+    if not report.issues and not report.total_claims:
+        lines.append("No enabled node has an interrupt that could be checked.")
+    elif not report.issues:
         lines.append(f"{C['OK']}[✓] No IRQ collisions or routing errors found.{C['RESET']}")
     else:
         for issue in report.issues:

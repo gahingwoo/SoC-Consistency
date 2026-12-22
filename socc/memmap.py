@@ -597,7 +597,9 @@ def render_memmap_report(report: MemMapReport, use_color: bool = True) -> str:
         )
     lines.append("")
 
-    if not report.issues and not report.undecoded:
+    if not report.issues and not report.undecoded and not report.regions:
+        lines.append("No enabled node has a window at a CPU address; nothing was compared.")
+    elif not report.issues and not report.undecoded:
         lines.append(f"{C['GREEN']}[✓] No memory map conflicts detected.{C['RESET']}")
     else:
         for issue in report.issues:

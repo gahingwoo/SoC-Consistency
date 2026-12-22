@@ -5,7 +5,9 @@ mainline that must stay without a finding.
 """
 
 import pytest
+from click.testing import CliRunner
 
+from socc.cli import cli
 from socc.commands._shared import build_registry
 from socc.engine import Checker
 from socc.irqcheck import check_irq
@@ -172,3 +174,20 @@ def test_copied_interrupt_of_an_external_chip():
     for pins in ("pinctrl-0 = <&a>;", ""):
         report = check_irq(tree(body % (7, pins)))
         assert not report.issues and len(report.shared) == 1
+
+
+# ── nothing checked is no pass ───────────────────────────────────────────────
+
+def test_output_says_what_was_not_checked(tmp_path):
+    board = tmp_path / "board.dts"
+    board.write_text('/dts-v1/;\n/ { compatible = "ti,am625"; };\n')
+
+    def run(*args):
+        result = CliRunner().invoke(cli, [*args, str(board)])
+        assert result.exit_code == 0
+        return result.output
+    assert "the SoC is not known" in run("check", "--no-cache")
+    assert "nothing was compared" in run("analyze", "memory", "--no-color")
+    assert "✓" not in run("analyze", "memory", "--no-color") + run("analyze", "irq", "--no-color")
+    board.write_text('/dts-v1/;\n/ { compatible = "rockchip,rk3588"; };\n')
+    assert "the SoC is not known" not in run("check", "--no-cache")
