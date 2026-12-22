@@ -206,3 +206,43 @@ def test_guest_of_a_hypervisor_has_no_pins_and_clocks():
     uart = bus("serial@30a60000", "fsl,imx8mm-uart")
     assert codes(check(host % "pci-host-ecam-generic" + uart, "fsl,imx8mm"), "error") == []
     assert {"IMX-101", "PIN-301"} <= set(codes(check(host % "a,pcie" + uart, "fsl,imx8mm"), "error"))
+
+
+# ── MM-006: unit address and reg ─────────────────────────────────────────────
+
+def misnamed(body, soc="rockchip,px30"):
+    return [f["message"].split("'")[1] for f in check(body, soc)["findings"] if f["code"] == "MM-006"]
+
+
+@pytest.mark.parametrize("body", [
+    "/ { rng@ff0b0000 { reg = <0xff0b0400 0x80>; }; };",  # px30.dtsi of Rockchip's kernel
+    # counted in decimal: rk3562.dtsi of Rockchip's kernel, aw21036 LEDs, ipq8074 ADC channels
+    "/ { p { #address-cells = <1>; #size-cells = <0>; pd_vdpu@11 { reg = <11>; }; }; };",
+    '/ { l { compatible = "a,leds"; #address-cells = <1>; #size-cells = <0>; led@36 { reg = <36>; }; }; };',
+    '/ { a { compatible = "qcom,spmi-vadc"; #address-cells = <1>; #size-cells = <0>; channel@131 { reg = <131>; }; }; };',
+    # mt8195.dtsi: two fuse cells in one word
+    "/ { usb3-tx-imp@184,1 { reg = <0x184 0x1>; bits = <0 5>; }; };",
+    # mt7622.dtsi
+    '/ { interrupt-controller@10300000 { compatible = "arm,gic-400"; reg = <0x10310000 0x1000>; }; };',
+])
+def test_other_ways_to_name_an_address(body):
+    assert misnamed(body) == []
+
+
+@pytest.mark.parametrize("body,name", [
+    ("/ { serial@3000 { reg = <0x4000 0x18>; }; };", "serial@3000"),
+    ("/ { mac-address@0 { reg = <0x514 6>; }; };", "mac-address@0"),
+    ("/ { rng@ff0b0000 { reg = <0xff0c0400 0x80>; }; };", "rng@ff0b0000"),
+    ("/ { rkvdec@ff36000 { reg = <0xff360000 0x400>; }; };", "rkvdec@ff36000"),  # rk3328.dtsi, 6.1 kernel
+    ("/ { usb3-intr@8ec,3 { reg = <0x8ed 0x1>; bits = <0 5>; }; };", "usb3-intr@8ec,3"),  # mt7987a.dtsi, OpenWrt
+    ("/ { i2c@1000 { #address-cells = <1>; #size-cells = <0>; rtc@51 { reg = <51>; }; }; };", "rtc@51"),
+    ('/ { t@1000 { compatible = "a,x-i2c"; #address-cells = <1>; #size-cells = <0>; rtc@51 { reg = <51>; }; }; };',
+     "rtc@51"),
+])
+def test_wrong_unit_address(body, name):
+    assert misnamed(body) == [name]
+
+
+def test_missing_cell_sizes_are_named():
+    found = check("/ { sfc { flash@0 { reg = <0>; }; }; };")["findings"]
+    assert "'sfc' has no #address-cells and #size-cells" in found[0]["message"]

@@ -157,8 +157,11 @@ class RegNameMismatchRule(BaseRule):
             if leftover:
                 violations.append(self._create_violation(
                     message=f"reg of {node.name!r} {leftover}.",
-                    impact="The address or size is decoded from the wrong cells.",
-                    suggestion="Give every address and size the number of cells the parent bus defines.",
+                    impact=("Where Linux maps registers it splits reg by these sizes and gets a wrong "
+                            "address.  Code that reads reg itself, as for SPI chip selects "
+                            "and display or camera ports, is not affected."),
+                    suggestion=("Give every address and size the number of cells that the parent "
+                                "defines, or correct #address-cells and #size-cells of the parent."),
                     location=node.path,
                     affected_nodes=[node.name],
                 ))
@@ -169,20 +172,16 @@ class RegNameMismatchRule(BaseRule):
                 continue
             last = unit.split(",")[-1]
             wanted = int(last, 16)
-            decimal = (node.name.startswith(("power-domain@", "dai-link@"))
-                       or node.parent.name.startswith("mdio")
-                       or _numbers_its_children(node.parent))
-            if decimal and last.isdigit() and any(start == int(last) for start, _ in regions):
-                # `power-domain@RK3588_PD_GPU` in rk3588-base.dtsi expands to a
-                # decimal unit address; `dai-link@25 { reg = <LPASS_CDC_DMA_VA_TX0>; }`
-                # (25) in sc7280-idp.dtsi is an audio port number; MDIO addresses are
-                # decimal by habit
-                # (rk3582-radxa-e54c.dts, ethernet-switch@29).
+            if (last.isdigit() and _numbers_its_children(node.parent)
+                    and any(start == int(last) for start, _ in regions)):
                 continue
             # A unit address a little above the base is fine, a whole other
-            # block that a too large size happens to cover is not.
+            # block that a too large size happens to cover is not.  Nor is it wrong to
+            # name the page a block starts in: rng@ff0b0000 in Rockchip's px30.dtsi
+            # (6.1 kernel) uses the registers from 0xff0b0400 on.
             if any(
                 start <= address < start + min(max(size, 1), 0x1000)
+                or (address and address % 0x1000 == 0 and size and 0 < start - address < 0x1000)
                 for start, size in regions
                 for address in {wanted, (start >> 32 << 32) | wanted}
             ):
@@ -195,7 +194,8 @@ class RegNameMismatchRule(BaseRule):
                     f"Node is named {node.name!r} (address 0x{wanted:08x}) but its reg "
                     f"property declares base address 0x{actual:08x}."
                 ),
-                impact="One of the two addresses is wrong; Linux uses the one in reg.",
+                impact=("Linux uses the address in reg.  If that one is right, the name only "
+                        "misleads; if the name is right, the driver gets the wrong registers."),
                 suggestion=(
                     f"Rename the node to {node.name.split('@')[0]}@{actual:x}, or correct reg."
                 ),
@@ -206,21 +206,32 @@ class RegNameMismatchRule(BaseRule):
 
 
 def _numbers_its_children(node) -> bool:
-    """Bindings that number their children in decimal.
+    """True if reg of the children is a number, not an address on a bus.
 
-    kodiak.dtsi, compute-cb@11 with ``reg = <11>`` below "qcom,fastrpc", and
-    sdm845-db845c.dts, dai@22 with ``reg = <QUATERNARY_MI2S_RX>`` (22) below
-    "qcom,q6afe-dais".
+    Such children are often counted in decimal: `power-domain@RK3588_PD_GPU` in
+    rk3588-base.dtsi, `dai-link@25 { reg = <LPASS_CDC_DMA_VA_TX0>; }` (25) in
+    sc7280-idp.dtsi, compute-cb@11 below "qcom,fastrpc" in kodiak.dtsi, led@10 of an LED
+    driver in sm8250-retroidpocket-rp5.dts (Armbian), channel@76 of an ADC in ipq8074.dtsi, and by habit the
+    addresses on MDIO (rk3582-radxa-e54c.dts, ethernet-switch@29).  On I2C and SPMI
+    `rtc@51 { reg = <51>; }` is a forgotten 0x.
     """
-    return any(c in ("qcom,fastrpc", "qcom,q6afe-dais") for c in iter_compatibles(node))
+    if node.name.startswith("mdio"):
+        return True
+    return node.properties.get("#size-cells") in (0, [0]) and not (
+        re.match(r"(i2c|i3c|spmi)(@|-?\d|$)", node.name)
+        or any(re.search(r"i[23]c(-|$)|spmi-pmic-arb", c) for c in iter_compatibles(node)))
 
 
 def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
     """Bindings whose unit address is not simply the first reg address."""
     if "arm,gic-400" in iter_compatibles(node):
         # rk3308.dtsi: interrupt-controller@ff580000 names the GIC aperture;
-        # the distributor in reg starts 4 KiB into it.
-        return regions[0][0] == wanted + 0x1000
+        # the distributor in reg starts 4 KiB into it, or 64 KiB (mt7622.dtsi).
+        return regions[0][0] - wanted in (0x1000, 0x10000)
+    if "bits" in node.properties and "," in unit:
+        # Cells of a fuse block that share a word: usb3-tx-imp@184,1 with
+        # ``reg = <0x184 0x1>; bits = <0 5>;`` in mt8195.dtsi
+        return regions[0][0] == int(unit.split(",")[0], 16)
     if (_cell_count(node.parent, "#address-cells", 2) == 2
             and _cell_count(node.parent, "#size-cells", 1) == 0):
         # Two independent numbers, the first of which is the unit address:
@@ -271,7 +282,10 @@ def _incomplete_reg(node) -> str:
             + _cell_count(node.parent, "#size-cells", 1))
     count = len(_flatten(reg))
     if step and count and count % step:
-        return f"has {count} cells, but each entry needs {step}"
+        undefined = [p for p in ("#address-cells", "#size-cells") if p not in node.parent.properties]
+        return (f"has {count} cell{'s' * (count != 1)}, but each entry needs {step}"
+                + (f": its parent {node.parent.name!r} has no {' and '.join(undefined)}, so the "
+                   f"defaults 2 and 1 apply" if undefined else ""))
     return ""
 
 
