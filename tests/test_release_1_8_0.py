@@ -1,6 +1,7 @@
 """Faults found in the review of release 1.8.0, all without network or kernel tree."""
 
 import inspect
+import json
 import os
 import re
 import shutil
@@ -12,6 +13,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from mainline_tree import ensure_tree  # noqa: E402
+from socc import preprocess  # noqa: E402
 from socc.api import check_source
 from socc.cli import cli
 from socc.commands._shared import build_registry
@@ -300,3 +304,28 @@ def test_update_does_not_overwrite_a_push_during_its_run(tmp_path):
                             stderr=subprocess.STDOUT, universal_newlines=True)
     assert result.returncode != 0
     assert git("origin", "rev-parse", "mainline-update") == main
+
+
+@pytest.mark.parametrize("with_cpp", [True, False])
+def test_board_outside_the_kernel_tree_finds_the_dtsi_of_its_soc(tmp_path, monkeypatch, with_cpp):
+    board = tmp_path / "my-board.dts"
+    board.write_text('/dts-v1/;\n#include <dt-bindings/gpio/gpio.h>\n#include "rk3588.dtsi"\n'
+                     '/ { compatible = "me,board", "rockchip,rk3588"; };\n')
+    if not with_cpp:
+        monkeypatch.setattr(preprocess, "_find_cpp", lambda: None)
+    text = preprocess.preprocess_file(str(board), [str(ensure_tree())])
+    assert "serial@feb50000" in text
+
+
+def test_line_of_a_new_node_of_the_board_after_preprocessing(tmp_path):
+    """As in Armbian's rk3588-cyber-aib.dts, where the line of &i2c2 was given for the regulator."""
+    board = tmp_path / "my-board.dts"
+    board.write_text('/dts-v1/;\n#include "rk3588.dtsi"\n/ {\n\tcompatible = "me,board", "rockchip,rk3588";\n'
+                     '\tmy_switch: my-switch-regulator {\n\t\tcompatible = "regulator-fixed";\n'
+                     '\t\tregulator-name = "x";\n\t\tpinctrl-0 = <&my_en>;\n\t};\n};\n'
+                     '&pinctrl { my { my_en: my-en { rockchip,pins = <0 15 0 &pcfg_pull_none>; }; }; };\n'
+                     '&i2c2 {\n\tpinctrl-0 = <&i2c2m0_xfer>;\n\tstatus = "okay";\n};\n')
+    result = CliRunner().invoke(cli, ["check", str(board), "--preprocess", "--include", str(ensure_tree()),
+                                      "--format", "json"])
+    found = [v for v in json.loads(result.output[result.output.index("{"):])["violations"] if v["code"] == "PIN-203"]
+    assert [(v["location"], v["line"]) for v in found] == [("/my-switch-regulator", 5)]

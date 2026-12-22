@@ -190,16 +190,21 @@ def _find_cpp() -> Optional[str]:
 
 def include_path(path: str, include_dirs: Optional[Sequence] = None) -> List[str]:
     """Directories to search for the files that *path* includes: its own, *include_dirs*,
-    and the header directories of the kernel source trees that one of these is in."""
+    and the header directories of the kernel source trees that one of these is in.  Last come
+    the directories of the chip makers there, for the ``#include "rk3588.dtsi"`` of a board
+    that is not in the tree itself."""
     given = [str(Path(path).parent), *map(str, include_dirs or ())]
-    found = list(given)
+    found, makers = list(given), []
     for directory in given:
         start = Path(directory).resolve()
         for root in (start, *start.parents):
             if (root / "include" / "dt-bindings").is_dir() and (root / "arch").is_dir():
                 found += [str(root / "include"), str(root / "scripts" / "dtc" / "include-prefixes")]
+                makers += [str(d) for arch in ("arm64", "arm", "riscv")
+                           for d in sorted((root / "arch" / arch / "boot" / "dts").glob("*/"))
+                           if d.is_dir()]
                 break
-    return list(dict.fromkeys(found))
+    return list(dict.fromkeys(found + makers))
 
 
 def preprocess_file(path: str, include_dirs: Optional[list] = None) -> str:

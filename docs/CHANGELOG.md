@@ -5,6 +5,75 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.8.0] — 2026-12-23
+
+`check`, `analyze memory` and `analyze irq` now cover 92 more SoCs, tested on 1,234
+mainline boards in all, and boards that are not in mainline can be checked too.
+
+### Upgrade notes
+
+- `check` can report errors on boards that passed: PIN-203, BUS-404, PD-010, PD-012,
+  BND-001/002/003 and CK-101 now run for every supported SoC, and twelve rules that could
+  not fire on real boards now work (AW-103, AW-203, CK-103, IMX-001, IMX-002, IMX-302,
+  ML-001, NET-601, PD-008, QC-102, QC-103, QC-203).
+- PIN-203 gives one finding for all pads that the same devices share, not one per pad.
+- New warning GEN-402: a property uses a label or macro that nothing defines. It counts
+  with `--strict`.
+- On a vendor kernel's tree, or a SoC without data, rules that compare with mainline boards
+  no longer apply. For a vendor tree the text, JSON, SARIF and annotations say so.
+- Findings point to the last `&label { }` block of the checked file, also with
+  `--preprocess`. A `socc-ignore` comment counts there and at the node.
+- `audit bindings` also lists enabled nodes whose compatible strings no mainline board
+  uses (JSON: `unknown`). They do not change the exit code.
+- meta-socc: inherit the class in the kernel or U-Boot recipe, not in `local.conf`. The
+  build now stops if the DTS does not exist.
+
+### Fixed
+
+- Security: a file called `@name.dts` or `-name.dts` could pass options to the C compiler
+  with `--preprocess`, and so write files. Update before you check trees of others.
+- Errors after `--preprocess` name the file and line of your source, not of the expanded
+  text.
+- Many false findings on boards of patched and vendor kernels, and advice that could break
+  a board (PD-006, PWR-101, GEN-401).
+- CK-106 reports devices that assign different rates to one clock, not every shared clock.
+- A device tree with thousands of nodes or a long supply chain no longer takes minutes or
+  hits the recursion limit, and one written in a single line no longer gives a huge report.
+- `analyze irq` reads the interrupts of BCM2835 to BCM2837, and says what can go wrong when
+  chips share an edge-triggered pin. `analyze memory` gives one finding, not dozens, for RAM
+  that covers registers.
+- `smart-diff` with a `.dtb` built with `dtc -@`: unused pin groups are no differences.
+- `viz pinmap` works for i.MX 8M Plus and lists the pads of Allwinner and Qualcomm boards.
+- `audit amp` gives the same report each time.
+- meta-socc: the layer loads and builds socc from PyPI. No image was built with it yet.
+
+### Added
+
+- 92 SoCs: TI K3, MediaTek, NVIDIA Tegra, Broadcom (Raspberry Pi 2 to 5), CIX Sky1, NXP
+  Layerscape and S32, and more from Allwinner, Amlogic, NXP i.MX and Qualcomm.
+- `check --skip-missing` checks a board although its source tree lacks labels, files or
+  macros, and says that the check is incomplete (SE-002).
+- `--preprocess` and `--include` for the `audit`, `generate`, `viz`, `sim` and `socdef`
+  commands that read a board, except `audit matrix`, `audit overlay` and `sim trace`.
+- The headers of the kernel tree that a board is in are found without `--include`;
+  otherwise `--include <linux>` is enough, also for the `.dtsi` of the SoC.
+- `socc.api.check_source()`: `skip_missing`, and the keys `note`, `incomplete`, `missing*`,
+  `vendor_tree` and `vendor_blocks`. It is now documented in the README.
+
+### Changed
+
+- Messages say what Linux does and what to check, and suggest commands that can be copied.
+- docs/rules.md lists the rules whose numbers are not verified.
+- The data is regenerated from new mainline releases once a month, in a pull request.
+
+### Known limits
+
+- On a vendor kernel's tree `analyze memory` can report many overlaps that the vendor means.
+- A board for a mainline kernel much newer than socc's data can be taken for a vendor tree;
+  the note then says what was left out.
+
+---
+
 ## [1.7.1] — 2026-12-22
 
 `analyze`, `sim`, `audit`, `generate`, `viz`, `fix` and `diff` are now tested on real

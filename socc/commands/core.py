@@ -34,9 +34,8 @@ def _hint_for_missing(message: str, dts_file: str, include_paths) -> str:
     skip = f"check the rest of the board and list what is missing:\n{command}{given} --skip-missing"
     if re.search(r"(?i:no such file)|file not found", message):  # clang, gcc, socc.cpp
         return ("socc looks for included files next to the board, in the kernel source tree that it is\n"
-                "in, and in the directories that you name. To name a kernel source tree and the\n"
-                "directory of the .dtsi file of the SoC:\n"
-                f"{command} --include <linux> --include <linux>/arch/arm64/boot/dts/<vendor>\n"
+                "in, and in the directories that you name. To name a kernel source tree:\n"
+                f"{command} --include <linux>\n"
                 f"If that kernel does not have the file, {skip}")
     if re.search(r"Label or path .* not found", message):
         return ("The name is misspelled, or the board is written for another kernel, such as a patched\n"

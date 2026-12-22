@@ -13,6 +13,7 @@ Place = Tuple[str, int, str]  # file, line, text of the line
 _OVERRIDE = re.compile(r"\s*(?:\w+\s*:\s*)*&(?:(\w+)|\{([^{}]*)\})\s*\{")
 
 
+_NODE = re.compile(r"\s*(?:\w+\s*:\s*)*([\w,.+@-]+)\s*\{")
 _LINE_NUMBER = re.compile(r"\bline (\d+)")
 _MACRO_HINT = re.compile(r"; if it is a macro, run with --preprocess and --include <linux>/include")
 
@@ -52,7 +53,13 @@ class Places:
             self._labels.setdefault(path, []).append(label)
         # label, or path of `&{/path} {` -> its last block in *filename*
         self._overrides: Dict[str, int] = {}
+        # name of a node -> the lines that begin it, where source_line is of no use
+        self._begins: Dict[str, List[int]] = {}
         for number, ((path, _), text) in enumerate(zip(origin, lines), 1):
+            if only_overrides:
+                begin = _NODE.match(text)
+                if begin:
+                    self._begins.setdefault(begin.group(1), []).append(number)
             match = _OVERRIDE.match(text) if path == filename else None
             if match:
                 self._overrides[match.group(1) or match.group(2)] = number
@@ -81,8 +88,12 @@ class Places:
         block is preferred to the line of the SoC file that made the node.
         """
         names = [node.path, *self._labels.get(node.path, ())]
-        number = max(self._overrides.get(name, 0) for name in names) or (
-            0 if self._only_overrides else node.source_line or 0)
+        number = max(self._overrides.get(name, 0) for name in names)
+        if not number and self._only_overrides:
+            begins = self._begins.get(node.name, [])
+            number = begins[0] if len(begins) == 1 and len(self._by_name[node.name]) == 1 else 0
+        elif not number:
+            number = node.source_line or 0
         if not 1 <= number <= len(self._origin):
             return None
         return (*self._origin[number - 1], self._lines[number - 1])
@@ -93,8 +104,9 @@ def set_lines(violations: List[Violation], model: SoC, source: str, filename: st
     """Set ``line`` of the findings that are about a node in the file *filename*.
 
     *source* is its text.  If the C preprocessor ran first, the lines of the parsed
-    text are not those of the file, so only the ``&label { ... }`` blocks count, which
-    the preprocessor leaves alone.  Others are looked up by name in socc.suppress.
+    text are not those of the file, so the ``&label { ... }`` blocks count, which the
+    preprocessor leaves alone, and nodes whose name stands there once.  Others are looked
+    up by name in socc.suppress.
     """
     lines = _strip_comments(source).split("\n")
     finder = Places(model, lines, [(filename, number) for number in range(1, len(lines) + 1)],
