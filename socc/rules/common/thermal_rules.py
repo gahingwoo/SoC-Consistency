@@ -7,7 +7,8 @@ Rules
 ─────
 THM-001  Trip of an on-die sensor above what mainline uses, or at Tj_MAX
 THM-002  On-die thermal zone has no critical trip point (no last resort shutdown)
-THM-003  Passive cooling zone has polling-delay-passive = 0 (throttling never fires)
+THM-003  Passive zone is not polled and its sensor has no interrupt
+THM-005  On-die zone has a passive trip but nothing to cool with
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from typing import Dict, Iterator, List, Tuple
 
 from socc.model import SoC, ThermalTrip, ThermalZone, Violation
 from socc.rules._mainline import mainline_data
-from socc.rules.base import BaseRule, CheckContext
+from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 
 # ── Known Tj_MAX database (millicelsius) ──────────────────────────────────────
@@ -75,6 +76,40 @@ def _tj_max(soc_name: str) -> int:
     return _TJ_MAX_MC["_default"]
 
 
+def _sensors(model: SoC, zone_name: str) -> list:
+    """The nodes a zone reads; None for a sensor that does not resolve."""
+    zone = model.nodes.get(f"/thermal-zones/{zone_name}")
+    if zone is None:
+        return []
+    return [sensor for _, sensor, _ in model.phandle_args(
+        zone.properties.get("thermal-sensors", []), "#thermal-sensor-cells")]
+
+
+def _sensor_has_interrupt(model: SoC, zone_name: str) -> bool:
+    """True if every sensor of the zone has an interrupt.
+
+    thermal-zones.yaml: a delay of 0 "disables the polling timers ... and assumes
+    that the thermal sensors in this zone support interrupts".  That holds for
+    cpu0-thermal in sun50i-a64.dtsi (thermal-sensor@1c25000) and quiet-thermal in
+    qcm6490-fairphone-fp5.dts (adc-tm@3400).
+    """
+    sensors = _sensors(model, zone_name)
+    return bool(sensors) and all(
+        sensor is not None and {"interrupts", "interrupts-extended"} & set(sensor.properties)
+        for sensor in sensors)
+
+
+def _is_throttled_by_hardware(model: SoC, zone_name: str) -> bool:
+    """True for a CPU zone of a SoC whose Limits Management Hardware is enabled.
+
+    sdm845.dtsi: lmh@17d70800 limits the clock of the CPUs at 95 °C by itself
+    (qcom,lmh-temp-high-millicelsius), so cpu0-thermal needs no cooling-maps.
+    """
+    return zone_name.startswith("cpu") and any(
+        compat.endswith("-lmh") and "cpus" in node.properties and model.is_enabled(node)
+        for node in model.nodes.values() for compat in iter_compatibles(node))
+
+
 def _sensor_is_on_die(model: SoC, zone_name: str) -> bool:
     """False if the zone reads a sensor of another chip or a board thermistor.
 
@@ -85,12 +120,7 @@ def _sensor_is_on_die(model: SoC, zone_name: str) -> bool:
     io-channels.  The junction limit of the SoC says nothing about those.
     An unresolved sensor counts as on-die, so that the zone is still checked.
     """
-    zone = model.nodes.get(f"/thermal-zones/{zone_name}")
-    if zone is None:
-        return True
-    for _, sensor, _ in model.phandle_args(
-        zone.properties.get("thermal-sensors", []), "#thermal-sensor-cells"
-    ):
+    for sensor in _sensors(model, zone_name):
         if sensor is None:
             continue
         if "io-channels" in sensor.properties:
@@ -237,19 +267,17 @@ class THM002MissingCriticalTrip(BaseRule):
 
 
 class THM003PassiveZeroPollingDelay(BaseRule):
-    """THM-003: Passive cooling zone has polling-delay-passive = 0.
+    """THM-003: Passive zone is not polled and its sensor has no interrupt.
 
-    A passive cooling zone with polling-delay-passive = 0 disables the
-    periodic thermal monitoring loop.  CPU frequency throttling will never
-    activate, causing sustained overtemperature without any throttle response.
+    polling-delay-passive = 0 turns off the timer that samples the temperature
+    while the zone is throttled.  That is fine if the sensor has an interrupt.
     """
 
     code = "THM-003"
     name = "Passive Zone Zero Polling Delay"
     description = (
-        "A thermal zone that has passive trip points also has "
-        "polling-delay-passive = 0.  This disables the DTPM throttling loop, "
-        "making the passive trip permanently ineffective."
+        "A thermal zone with a passive trip has polling-delay-passive = 0, but its "
+        "sensor has no interrupt, so nothing samples the temperature while throttling."
     )
     severity = "warning"
 
@@ -257,16 +285,16 @@ class THM003PassiveZeroPollingDelay(BaseRule):
         violations: List[Violation] = []
         for zone_name, zone in model.thermal_zones.items():
             has_passive = any(t.trip_type == "passive" for t in zone.trips)
-            if has_passive and zone.polling_delay_passive == 0:
+            if (has_passive and zone.polling_delay_passive == 0
+                    and not _sensor_has_interrupt(model, zone_name)):
                 violations.append(self._create_violation(
                     message=(
                         f"Thermal zone '{zone_name}' has passive trip(s) but "
-                        f"polling-delay-passive = 0.  Throttling loop is disabled."
+                        f"polling-delay-passive = 0, and its sensor has no interrupt."
                     ),
                     impact=(
-                        "CPU/GPU frequency will never be throttled in response to "
-                        "temperature.  The board will hit critical trip or Tj_MAX "
-                        "without any preceding throttle step."
+                        "Nothing samples the temperature while the zone is throttled; "
+                        "Linux reacts late or not at all."
                     ),
                     suggestion=(
                         "Set polling-delay-passive to a non-zero value, e.g. "
@@ -331,6 +359,10 @@ class THM005MissingCoolingDevice(BaseRule):
     ``cooling-device`` reference (typically a DVFS-capable CPU or GPU node).
     Without it the kernel cannot perform frequency scaling and the passive
     trip becomes a no-op.
+
+    Not reported: zones of a PMIC or a board thermistor, whose passive trips
+    mainline uses as a notification (pm6150.dtsi, pm6150-thermal), and CPU zones
+    that the hardware throttles (sdm845.dtsi).
     """
 
     code = "THM-005"
@@ -346,7 +378,8 @@ class THM005MissingCoolingDevice(BaseRule):
         violations: List[Violation] = []
         for zone_name, zone in model.thermal_zones.items():
             has_passive = any(t.trip_type == "passive" for t in zone.trips)
-            if not has_passive:
+            if (not has_passive or not _sensor_is_on_die(model, zone_name)
+                    or _is_throttled_by_hardware(model, zone_name)):
                 continue
             has_cooling = bool(zone.cooling_devices)
             if not has_cooling:
