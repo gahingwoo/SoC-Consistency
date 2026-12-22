@@ -106,27 +106,31 @@ def viz_pinmap(dts_file: Optional[str], soc_name: str, output: Optional[str],
         socc viz pinmap board.dts --soc rk3588 --format xlsx -o rk3588_pins.xlsx
         socc viz pinmap --soc rk3588 --format csv -o pins.csv
     """
+    from socc.visualize.pinmap import UNVERIFIED_NOTICE, render_bga_heatmap, rockchip_board_pads
+
     dts_pinmux = None
+    board_pads = None
     if dts_file and not no_dts:
         try:
             model = parse_dts_cached(dts_file, soc_name)
             dts_pinmux = model.pinmux_config or None
+            board_pads = rockchip_board_pads(model) or None
         except Exception as e:
             click.echo(f"Warning: could not parse DTS for cross-reference: {e}", err=True)
 
     if fmt == "html":
-        from socc.visualize.pinmap import render_bga_heatmap
         out_path = output or f"{soc_name}-pinmap.html"
         try:
             result = render_bga_heatmap(soc_name=soc_name, output_path=out_path,
-                                        dts_pinmux=dts_pinmux)
+                                        dts_pinmux=dts_pinmux, board_pads=board_pads)
             click.echo(f"Pinout heatmap written to: {result}")
+            click.echo(f"Warning: {UNVERIFIED_NOTICE}", err=True)
         except ValueError as e:
             click.echo(f"Error: {e}", err=True)
             raise SystemExit(1)
     else:
         # xlsx / csv — build pin table from pinmux_config
-        _export_pin_table(soc_name, dts_pinmux, output, fmt)
+        _export_pin_table(soc_name, board_pads or dts_pinmux, output, fmt)
 
 
 # ── viz power-seq ─────────────────────────────────────────────────────────────
@@ -167,7 +171,7 @@ def viz_power_seq(dts_file: Optional[str], soc: Optional[str],
 
 _PIN_HEADERS = [
     "Pin Name", "GPIO Bank", "Pin Index", "Alt Function",
-    "Direction", "Pull", "Drive Strength mA", "Net / Peripheral",
+    "Direction", "Pull", "Drive Strength", "Net / Peripheral",
 ]
 
 
@@ -188,14 +192,14 @@ def _build_pin_rows(soc_name: str, dts_pinmux: Optional[dict]) -> list:
                     "Alt Function":     attrs.get("function", ""),
                     "Direction":        attrs.get("direction", ""),
                     "Pull":             attrs.get("bias", ""),
-                    "Drive Strength mA": attrs.get("drive_strength", ""),
+                    "Drive Strength":   attrs.get("drive_strength", ""),
                     "Net / Peripheral": attrs.get("peripheral", ""),
                 })
             else:
                 rows.append({
                     "Pin Name": pin_name, "GPIO Bank": "", "Pin Index": "",
                     "Alt Function": str(attrs), "Direction": "", "Pull": "",
-                    "Drive Strength mA": "", "Net / Peripheral": "",
+                    "Drive Strength": "", "Net / Peripheral": "",
                 })
     if not rows:
         rows.append({h: f"(no DTS pinmux data for {soc_name})" if h == "Pin Name" else ""

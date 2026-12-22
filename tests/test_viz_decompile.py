@@ -79,6 +79,69 @@ def test_pinmap_without_bga_data(tmp_path):
     assert rows["A1"] == "uart0"
 
 
+def pinmap(dts, out, fmt, *args):
+    result = CliRunner().invoke(viz_group, [
+        "pinmap", str(dts), "--soc", "rk3588", "--format", fmt, "-o", str(out), *args])
+    assert result.exception is None, result.output
+    return out.read_text(), result.output
+
+
+def pin_table(dts, out):
+    text, _ = pinmap(dts, out, "csv")
+    return {row["Pin Name"]: row for row in csv.DictReader(text.splitlines())}
+
+
+def test_pinmap_lists_the_pads_of_the_board(tmp_path):
+    """Expected values are read off rk3588-rock-5b.dts and the files it includes."""
+    dts = tmp_path / "rk3588-rock-5b.dts"
+    dts.write_text(board_text(dts.name))
+    pads = pin_table(dts, tmp_path / "pins.csv")
+
+    uart = pads["GPIO0_B5"]  # uart2m0_xfer = <0 RK_PB5 10 &pcfg_pull_up>, ...
+    assert (uart["Alt Function"], uart["Pull"]) == ("uart2m0-xfer (mux 10)", "up")
+    assert uart["Net / Peripheral"] == "/serial@feb50000"
+    hdmi = pads["GPIO4_B1"]  # hdmi0_tx_on_h = <4 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>
+    assert hdmi["Alt Function"].startswith("GPIO") and hdmi["Pull"] == "none"
+    assert "/hdmi@fde80000" in hdmi["Net / Peripheral"]
+    assert pads["GPIO0_A5"]["Drive Strength"] == "level 1"  # pcfg_pull_up_drv_level_1
+
+    # A disabled node uses no pad; a compiled board gives the same table.
+    dtb = compile_dtb(dts.read_text(), tmp_path / "board.dtb")
+    flat = tmp_path / "flat.dts"
+    subprocess.run(["dtc", "-q", "-I", "dtb", "-O", "dts", "-o", str(flat), str(dtb)], check=True)
+    assert pin_table(flat, tmp_path / "flat.csv") == pads
+    dts.write_text(dts.read_text() + '\n&uart2 { status = "disabled"; };\n')
+    assert set(pads) - set(pin_table(dts, tmp_path / "off.csv")) == {"GPIO0_B5", "GPIO0_B6"}
+
+
+def test_pinmap_lists_gpios_without_pinctrl(tmp_path):
+    dts = tmp_path / "board.dts"
+    dts.write_text("""/dts-v1/; / {
+        gpio3: gpio@fec40000 { gpio-controller; #gpio-cells = <2>; };
+        led { gpios = <&gpio3 13 0>; };
+        off { status = "disabled"; gpios = <&gpio3 14 0>; };
+    };""")
+    pads = pin_table(dts, tmp_path / "pins.csv")
+    assert {name: row["Net / Peripheral"] for name, row in pads.items()} == {"GPIO3_B5": "/led"}
+
+
+def test_pinmap_page_shows_the_board_and_says_the_balls_are_unverified(tmp_path):
+    dts = tmp_path / "rk3588-rock-5b.dts"
+    dts.write_text(board_text(dts.name))
+    page, output = pinmap(dts, tmp_path / "pins.html", "html")
+    for text in (page, output):
+        assert "not been checked against a datasheet" in text
+    pads = pin_table(dts, tmp_path / "pins.csv")
+    assert "Pads used by the board ({})".format(len(pads)) in page
+    assert all("<td>{}</td>".format(name) in page for name in pads)
+    # Ball B2 is named GPIO0_A1 in rk3588.yaml.
+    assert re.search(r'title="B2: GPIO0_A1  \[DTS: [^"]*/tsadc@fec00000\]"[^>]*#fff', page)
+
+    page, _ = pinmap(dts, tmp_path / "plain.html", "html", "--no-dts")
+    assert "Pads used by the board" not in page
+    assert "not been checked against a datasheet" in page
+
+
 # ── decompile ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("name", BOARDS)
