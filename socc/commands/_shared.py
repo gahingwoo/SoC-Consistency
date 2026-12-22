@@ -143,6 +143,25 @@ def build_registry(extra_rules_dirs: Optional[list] = None) -> RuleRegistry:
     return registry
 
 
+# Other names of SoCs that share a dtsi (qcom/*.dtsi) with a supported one
+_QUALCOMM_ALIASES = {
+    "apq8096": "msm8996",   # apq8096-db820c.dts
+    "lemans": "qcs9100",    # lemans-evk.dts and qcs9100-ride.dts include lemans.dtsi
+    "sa8775p": "qcs9100",
+    "qrb5165": "sm8250",    # qrb5165-rb5.dts
+    "sa8155p": "sm8150",    # sa8155p.dtsi
+    "sa8295p": "sc8280xp",  # sa8295p-adp.dts and sa8540p-ride.dts include sa8540p.dtsi
+    "sa8540p": "sc8280xp",
+    "sm7125": "sc7180",     # sm7125.dtsi
+    "sm7325": "sc7280",     # sm7325.dtsi includes kodiak.dtsi
+}
+
+
+def _word(name: str, text: str) -> bool:
+    """True if *text* has *name* at the start of a word ("d1-" is not in "board1-")."""
+    return re.search(rf"(?<![a-z0-9]){name}", text) is not None
+
+
 def auto_detect_soc(filename: str) -> str:
     """Infer SoC family from a DTS filename (lower-cased)."""
     fn = filename.lower()
@@ -159,13 +178,14 @@ def auto_detect_soc(filename: str) -> str:
         return "sun50i-h6"
     if "sun50i-a64" in fn or "a64" in fn:
         return "sun50i-a64"
-    if "sun8i-h3" in fn or "h3-" in fn or "-h3." in fn:
-        return "sun8i-h3"
+    # H5 and H2+ first: sun50i-h5-libretech-all-h3-cc.dts, sun8i-h2-plus-libretech-all-h3-cc.dts
+    if "sun50i-h5" in fn or _word("h5-", fn):
+        return "sun50i-h5"
     if "sun8i-h2" in fn or "h2-plus" in fn:
         return "sun8i-h2-plus"
-    if "sun50i-h5" in fn or "h5-" in fn:
-        return "sun50i-h5"
-    if "sun20i-d1" in fn or "d1-" in fn:
+    if "sun8i-h3" in fn or _word("h3-", fn) or "-h3." in fn:
+        return "sun8i-h3"
+    if "sun20i-d1" in fn or _word("d1-", fn):
         return "sun20i-d1"
     if "sun55i-a527" in fn or "a527" in fn or "t527" in fn:
         return "sun55i-a527"
@@ -176,8 +196,12 @@ def auto_detect_soc(filename: str) -> str:
     if "sun55i-a523" in fn or "a523" in fn or "sun55i-h728" in fn:  # sun55i-h728-x96qpro+.dts
         return "sun55i-a523"
 
-    for chip in ["sdm845", "sm8250", "sm8350", "sm8450", "sc7180", "sc7280", "sc8280xp", "qcs6490", "qcs9100", "msm8998"]:
+    for chip in ["sdm845", "sm8150", "sm8250", "sm8350", "sm8450", "sc7180", "sc7280", "sc8280xp",
+                 "qcs6490", "qcs9100", "msm8996", "msm8998"]:
         if chip in fn:
+            return chip
+    for alias, chip in _QUALCOMM_ALIASES.items():
+        if alias in fn:
             return chip
 
     # The family name is unambiguous, the chip name is not: "s905d" is GXL, but
@@ -188,7 +212,12 @@ def auto_detect_soc(filename: str) -> str:
     if "qcm6490" in fn:  # QCS6490 boards declare "qcom,qcm6490", both use kodiak.dtsi
         return "qcs6490"
 
-    if "amlogic-a5" in fn or "a113x2" in fn:  # amlogic-a5-a113x2-av400.dts; not AXG
+    # meson-s4-s905y4-khadas-vim1s.dts, amlogic-a5-a113x2-av400.dts; S7, S7D and
+    # A9 are other SoCs
+    match = re.search(r"(?:meson|amlogic)-(a1|a4|a5|c3|s4|t7)(?![a-z0-9])", fn)
+    if match:
+        return f"amlogic-{match.group(1)}"
+    if "a113x2" in fn:  # not AXG
         return "amlogic-a5"
     if "gxbb" in fn or "s905." in fn or "s905-" in fn:
         return "meson-gxbb"
@@ -205,7 +234,7 @@ def auto_detect_soc(filename: str) -> str:
         return "meson-sm1"
     if "axg" in fn or "a113d" in fn or "a113x" in fn:
         return "meson-axg"
-    if "t7" in fn or "a311d2" in fn:
+    if _word("t7(?![a-z0-9])", fn) or "a311d2" in fn:  # not in mt7986
         return "amlogic-t7"
 
     for chip in ["rk3528", "rk3308", "px30", "rk3326", "rk3368", "rk3562"]:
@@ -217,7 +246,7 @@ def auto_detect_soc(filename: str) -> str:
         return "rk3588"
 
     for chip in ["imx8mp", "imx8mq", "imx8mm", "imx8mn", "imx8ulp", "imx93", "imx95"]:
-        if chip in fn:
+        if re.search(rf"{chip}(?!\d)", fn):  # imx952-evk.dts includes imx952.dtsi, not imx95.dtsi
             return chip
     if "imx8m" in fn:
         return "imx8mp"
@@ -236,7 +265,9 @@ def detect_soc_from_model(model) -> str:
     # The SoC comes last ("radxa,rock-5b", "rockchip,rk3588"); board names may
     # contain another vendor's chip name.
     for compat in reversed(compatible if isinstance(compatible, list) else [compatible]):
-        soc = auto_detect_soc(str(compat).split(",")[-1])
+        vendor, _, name = str(compat).rpartition(",")
+        # "amlogic,a4" alone is too short to be recognised
+        soc = auto_detect_soc(f"amlogic-{name}" if vendor == "amlogic" else name)
         if soc != "unknown":
             return soc
     return "unknown"

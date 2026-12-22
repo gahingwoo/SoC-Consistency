@@ -19,6 +19,7 @@ from .gpio_rules import (
 QUALCOMM_SOC_NAMES = {
     "sdm845",     # Snapdragon 845 — DB845c, various phones
     "sm8250",     # Snapdragon 865 — RB5, flagship phones (2020)
+    "sm8150",     # SM8150, SA8155P
     "sm8350",     # Snapdragon 888 — RB5 Gen2
     "sm8450",     # Snapdragon 8 Gen1
     "sc7180",     # SC7180 — ARM Chromebooks (Acer Spin 513, HP x2 11)
@@ -26,6 +27,7 @@ QUALCOMM_SOC_NAMES = {
     "sc8280xp",   # Snapdragon 8cx Gen3 — ThinkPad X13s, Surface Pro 9 (5G)
     "qcs6490",    # QCS6490 / Snapdragon 778G industrial — Qualcomm RB3 Gen2
     "qcs9100",    # QCS9100 — edge AI platform (preview)
+    "msm8996",    # MSM8996, APQ8096 — DB820c
     "msm8998",    # Snapdragon 835 (legacy, still seen in dev boards)
 }
 
