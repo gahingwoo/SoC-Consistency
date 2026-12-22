@@ -79,12 +79,15 @@ def _check_core_supply(model: SoC) -> List[CasualtyEvent]:
     ranges = {(r["block"], r["property"]): r
               for r in mainline_data(model.name).get("supply_ranges") or []}
     events: List[CasualtyEvent] = []
+    reported = set()
     for supply in core_supplies(model):
         limit = ranges.get((supply.block, supply.prop))
         _, high = voltage_limits_uv(supply.regulator)
         if (limit is None or high is None or high <= limit["max_uv"]
+                or supply.regulator.path in reported
                 or not model.is_enabled(supply.consumer)):
             continue
+        reported.add(supply.regulator.path)
         events.append(CasualtyEvent(
             severity="FATAL",
             device_path=supply.consumer.path,

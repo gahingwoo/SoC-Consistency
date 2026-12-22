@@ -20,7 +20,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from socc.model import SoC
+from socc import dt
 from socc.parser import parse_dts_file
+from socc.smoke import _check_core_supply
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -37,6 +39,7 @@ class BoardProfile:
     voltages: Dict[str, float]      # supply-name → V
     devices: Set[str]               # set of device names (with status okay)
     includes: List[str]             # .dtsi files this board includes
+    core_problems: List[str] = field(default_factory=list)  # see socc.smoke
 
 
 @dataclass
@@ -54,6 +57,7 @@ class VariantMatrix:
     boards_dir: str
     profiles: List[BoardProfile] = field(default_factory=list)
     issues: List[MatrixIssue] = field(default_factory=list)
+    skipped: List[str] = field(default_factory=list)  # files that do not parse
     change_summary: str = ""        # human description of the change being evaluated
 
     @property
@@ -98,20 +102,15 @@ def _soc_clocks(soc: SoC) -> Dict[str, float]:
 def _soc_voltages(soc: SoC) -> Dict[str, float]:
     """Extract supply-name → V from the power tree."""
     result: Dict[str, float] = {}
-    for name, reg in soc.power_tree.nodes.items():
-        v = getattr(reg, "voltage_max", 0) or 0
+    for name in soc.power_tree.nodes:
+        v = dt.voltage_range(soc, name)[1]
         if v:
             result[name] = float(v)
     return result
 
 
 def _soc_devices(soc: SoC) -> Set[str]:
-    enabled: Set[str] = set()
-    for dev_name, node in soc.devices.items():
-        status = node.properties.get("status", "okay")
-        if status in ("okay", "ok"):
-            enabled.add(dev_name)
-    return enabled
+    return {name for name, _ in dt.devices(soc)}
 
 
 def _profile_from_soc(soc: SoC, dts_path: str) -> BoardProfile:
@@ -124,27 +123,45 @@ def _profile_from_soc(soc: SoC, dts_path: str) -> BoardProfile:
         voltages=_soc_voltages(soc),
         devices=_soc_devices(soc),
         includes=includes,
+        core_problems=[f"{e.trigger} {e.physical_impact}" for e in _check_core_supply(soc)],
     )
 
 
-def scan_boards_dir(boards_dir: str) -> List[BoardProfile]:
-    """Parse every .dts file found recursively under boards_dir."""
+def scan_boards_dir(boards_dir: str, skipped: Optional[List[str]] = None) -> List[BoardProfile]:
+    """Parse every .dts file found recursively under boards_dir.
+
+    Files that do not parse are appended to *skipped* with the reason.
+    """
+    from socc.commands._shared import detect_soc_from_model
     profiles: List[BoardProfile] = []
     for p in sorted(Path(boards_dir).rglob("*.dts")):
         try:
             soc = parse_dts_file(str(p))
-            profiles.append(_profile_from_soc(soc, str(p)))
-        except Exception:
-            # Non-fatal: skip unparseable files
+        except Exception as exc:
+            if skipped is not None:
+                skipped.append(f"{p}: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}")
             continue
+        soc.name = detect_soc_from_model(soc)
+        profiles.append(_profile_from_soc(soc, str(p)))
     return profiles
+
+
+def _by_soc(profiles: List[BoardProfile]) -> List[List[BoardProfile]]:
+    """Only boards with the same SoC are variants of each other."""
+    groups: Dict[str, List[BoardProfile]] = {}
+    for bp in profiles:
+        groups.setdefault(bp.soc_name, []).append(bp)
+    return list(groups.values())
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Analysis passes
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Voltage safety thresholds (V)
+# The limits below are typical values chosen by socc without a source; every
+# message that uses one says so.
+
+# Limits by the voltage in the rail name (V), for a proposed change
 _ABSOLUTE_MAX: Dict[str, float] = {
     "1v8": 2.0,
     "1v2": 1.35,
@@ -152,7 +169,7 @@ _ABSOLUTE_MAX: Dict[str, float] = {
     "3v3": 3.6,
 }
 
-# Maximum safe clock frequencies for common domains (Hz)
+# PLL limits by name (Hz)
 _CLOCK_MAX: Dict[str, float] = {
     "pll_audio": 1_200_000_000,
     "pll_npll":  1_800_000_000,
@@ -200,7 +217,7 @@ def _check_clock_cross_sku(profiles: List[BoardProfile]) -> List[MatrixIssue]:
                     ),
                     detail=(
                         f"If the base .dtsi is updated to {max_hz/1e6:.0f} MHz, "
-                        f"this board's hardware may not support it (limit: {limit/1e6:.0f} MHz)."
+                        f"this board's hardware may not support it (limit assumed by socc: {limit/1e6:.0f} MHz)."
                     ),
                     suggestion=(
                         f"Override '{clk}' in {board_name}.dts, or ensure all SKUs "
@@ -212,84 +229,52 @@ def _check_clock_cross_sku(profiles: List[BoardProfile]) -> List[MatrixIssue]:
 
 
 def _check_voltage_cross_sku(profiles: List[BoardProfile]) -> List[MatrixIssue]:
-    """Flag supply voltage differences that could brick lower-spec boards."""
-    issues: List[MatrixIssue] = []
+    """Core supplies above all mainline boards, and rails that differ between SKUs."""
+    issues = [MatrixIssue(
+        severity="FATAL", board_name=bp.name, category="voltage", description=problem,
+        detail="Compare the voltage with a mainline board and check the schematic.",
+    ) for bp in profiles for problem in bp.core_problems]
 
-    all_supplies: Dict[str, Dict[str, float]] = {}
+    all_supplies: Dict[str, Dict[float, List[str]]] = {}
     for bp in profiles:
         for supply, v in bp.voltages.items():
-            all_supplies.setdefault(supply, {})[bp.name] = v
+            all_supplies.setdefault(supply, {}).setdefault(v, []).append(bp.name)
 
-    for supply, board_vals in all_supplies.items():
-        vals = list(board_vals.values())
-        if len(set(vals)) <= 1:
-            continue
-
-        max_v = max(vals)
-        min_v = min(vals)
-        if max_v - min_v < 0.05:
+    for supply, boards in sorted(all_supplies.items()):
+        if max(boards) - min(boards) < 0.05:
             continue  # < 50 mV difference is noise
-
-        supply_low = supply.lower()
-        # Detect domain
-        for domain_key, abs_max in _ABSOLUTE_MAX.items():
-            if domain_key in supply_low:
-                if max_v > abs_max:
-                    boards_at_min = [b for b, v in board_vals.items() if v == min_v]
-                    issues.append(MatrixIssue(
-                        severity="FATAL",
-                        board_name=", ".join(boards_at_min),
-                        category="voltage",
-                        description=(
-                            f"Supply '{supply}' reaches {max_v:.2f}V on some SKUs; "
-                            f"boards with {domain_key.replace('v', 'V')} silicon "
-                            f"have abs-max {abs_max:.2f}V"
-                        ),
-                        detail=(
-                            f"{min_v:.2f}V-rated boards would be destroyed if base "
-                            f"supply is bumped to {max_v:.2f}V."
-                        ),
-                        suggestion=(
-                            f"Add per-board override in the relevant .dts files, "
-                            f"or source a higher-rated regulator for all SKUs."
-                        ),
-                    ))
-                break
+        issues.append(MatrixIssue(
+            severity="WARNING",
+            board_name=", ".join(sorted({b for names in boards.values() for b in names})),
+            category="voltage",
+            description=f"Regulator '{supply}' has a different maximum voltage on these boards",
+            detail="; ".join(f"{v:.3f} V: {', '.join(names)}" for v, names in sorted(boards.items())),
+            suggestion="If the boards share the part on this rail, compare with the schematic.",
+        ))
 
     return issues
 
 
 def _check_device_divergence(profiles: List[BoardProfile]) -> List[MatrixIssue]:
-    """Warn when a device is present on some SKUs but absent on others."""
+    """List devices that are enabled on some SKUs only."""
     issues: List[MatrixIssue] = []
     if len(profiles) < 2:
         return issues
 
-    all_devices: Set[str] = set()
-    for bp in profiles:
-        all_devices |= bp.devices
+    # Devices that the same boards have in common go into one entry
+    groups: Dict[Tuple[str, ...], List[str]] = {}
+    for dev in sorted(set().union(*(bp.devices for bp in profiles))):
+        present = tuple(bp.name for bp in profiles if dev in bp.devices)
+        if len(present) < len(profiles):
+            groups.setdefault(present, []).append(dev)
 
-    for dev in sorted(all_devices):
-        present = [bp.name for bp in profiles if dev in bp.devices]
-        absent  = [bp.name for bp in profiles if dev not in bp.devices]
-        if not present or not absent:
-            continue
-        # Only report if > half the boards miss it and dev looks significant
-        if len(absent) < len(profiles) // 2:
-            continue
+    for present, devices in sorted(groups.items()):
         issues.append(MatrixIssue(
-            severity="WARNING",
-            board_name=", ".join(absent),
+            severity="INFO",
+            board_name=", ".join(present),
             category="device",
-            description=f"Device '{dev}' enabled on [{', '.join(present)}] but absent on this board",
-            detail=(
-                "A base .dtsi driver update or pinctrl change for this device "
-                "may silently break boards that don't have the hardware."
-            ),
-            suggestion=(
-                f"Ensure '{dev}' node has status='disabled' in {', '.join(absent)} "
-                "if the hardware is not populated."
-            ),
+            description=f"{len(devices)} device(s) enabled on {len(present)} of {len(profiles)} boards",
+            detail=", ".join(devices),
         ))
 
     return issues
@@ -342,6 +327,18 @@ def simulate_change_impact(
 ) -> List[MatrixIssue]:
     """Propagate a single proposed change across all known SKUs."""
     issues: List[MatrixIssue] = []
+    name = change.entity_name
+
+    def has(bp: BoardProfile) -> bool:
+        return name in {"clock": bp.clocks, "supply": bp.voltages}.get(change.entity_type, bp.devices)
+
+    if not any(map(has, profiles)):
+        return [MatrixIssue(
+            severity="WARNING", board_name="all boards", category=change.entity_type,
+            description=f"No board describes a {change.entity_type} named '{name}'",
+            detail="Nothing was compared. Device trees name few clocks; use the DTS label for a "
+                   "supply and the node name for a device.",
+        )]
 
     try:
         new_hz = float(change.new_value.rstrip("MmGgHhzZ").strip()) * (
@@ -359,7 +356,15 @@ def simulate_change_impact(
         new_v = None
 
     for bp in profiles:
-        if change.entity_type == "clock":
+        if not has(bp):
+            continue
+        if change.entity_type == "device":
+            issues.append(MatrixIssue(
+                severity="INFO", board_name=bp.name, category="device",
+                description=f"'{name}' is enabled on this board",
+                detail=f"The change to {change.new_value} affects it.",
+            ))
+        elif change.entity_type == "clock":
             current_hz = bp.clocks.get(change.entity_name, 0.0)
             if new_hz and new_hz > current_hz:
                 # Check against limits
@@ -378,8 +383,8 @@ def simulate_change_impact(
                         ),
                         detail=(
                             f"Board '{bp.name}' currently uses {current_hz/1e6:.0f} MHz. "
-                            f"New value {new_hz/1e6:.0f} MHz exceeds safe limit "
-                            f"{limit/1e6:.0f} MHz."
+                            f"New value {new_hz/1e6:.0f} MHz exceeds the limit that socc "
+                            f"assumes, {limit/1e6:.0f} MHz."
                         ),
                         suggestion=(
                             f"Override '{change.entity_name}' in {bp.name}.dts "
@@ -415,13 +420,20 @@ def simulate_change_impact(
                             ),
                             detail=(
                                 f"Board '{bp.name}' will see {new_v:.3f}V "
-                                f"(abs-max for {domain_key} domain: {abs_max:.2f}V)."
+                                f"(limit assumed by socc for {domain_key} rails: {abs_max:.2f}V)."
                             ),
                             suggestion=(
-                                "Verify PMIC output capability and IC absolute-maximum ratings."
+                                "Check the ratings of all parts on the rail against their datasheets."
                             ),
                         ))
                         break
+                else:
+                    issues.append(MatrixIssue(
+                        severity="WARNING", board_name=bp.name, category="voltage",
+                        description=f"'{name}' {change.old_value} → {change.new_value}",
+                        detail=f"Board '{bp.name}' has {current_v:.3f}V today.",
+                        suggestion="Check the ratings of all parts on the rail against their datasheets.",
+                    ))
 
     return issues
 
@@ -434,9 +446,10 @@ def run_matrix_audit(
     boards_dir: str,
     proposed_change: Optional[PropagatedChange] = None,
 ) -> VariantMatrix:
-    profiles = scan_boards_dir(boards_dir)
+    skipped: List[str] = []
+    profiles = scan_boards_dir(boards_dir, skipped)
 
-    matrix = VariantMatrix(boards_dir=boards_dir, profiles=profiles)
+    matrix = VariantMatrix(boards_dir=boards_dir, profiles=profiles, skipped=skipped)
 
     if proposed_change:
         matrix.change_summary = (
@@ -446,9 +459,10 @@ def run_matrix_audit(
         )
         matrix.issues.extend(simulate_change_impact(profiles, proposed_change))
     else:
-        matrix.issues.extend(_check_clock_cross_sku(profiles))
-        matrix.issues.extend(_check_voltage_cross_sku(profiles))
-        matrix.issues.extend(_check_device_divergence(profiles))
+        for group in _by_soc(profiles):
+            matrix.issues.extend(_check_clock_cross_sku(group))
+            matrix.issues.extend(_check_voltage_cross_sku(group))
+            matrix.issues.extend(_check_device_divergence(group))
         matrix.issues.extend(_check_shared_base(profiles))
 
     # Sort: FATAL first
@@ -496,8 +510,10 @@ def render_matrix_report(matrix: VariantMatrix, use_color: bool = True) -> str:
         n_devices = len(bp.devices)
         lines.append(
             f"  ▸ {bp.name:<30s}  "
-            f"{n_clocks} clocks  {n_supplies} supplies  {n_devices} devices"
+            f"{bp.soc_name}  {n_clocks} clocks  {n_supplies} supplies  {n_devices} devices"
         )
+    for problem in matrix.skipped:
+        lines.append(c("WARNING", f"  ▸ SKIPPED {problem}"))
 
     lines.append("")
     if not matrix.issues:

@@ -207,10 +207,13 @@ def audit_matrix(boards_dir: str, change_type: Optional[str], change_name: Optio
                  color: bool, output: Optional[str]):
     """Multi-SKU supply-chain variant matrix audit.
 
+    Compares the preprocessed .dts files of a directory, SoC by SoC. Exits with
+    1 if there is a fatal issue or a file cannot be read.
+
     \b
     Example:
-      socc audit matrix boards/ --change-type clock --change-name pll_audio
-        --change-from 1.0GHz --change-to 1.2GHz
+      socc audit matrix boards/ --change-type supply --change-name vcc_1v8_s0
+        --change-from 1.8V --change-to 3.3V
     """
     from socc.matrix_audit import run_matrix_audit, PropagatedChange, render_matrix_report
     change = None
@@ -224,7 +227,9 @@ def audit_matrix(boards_dir: str, change_type: Optional[str], change_name: Optio
         click.echo(f"[INFO] Report written to {output}")
     else:
         click.echo(text)
-    if matrix.fatal_count > 0:
+    if not matrix.profiles:
+        click.echo(f"Error: no readable .dts file in {boards_dir}", err=True)
+    if matrix.fatal_count > 0 or matrix.skipped or not matrix.profiles:
         raise SystemExit(1)
 
 
