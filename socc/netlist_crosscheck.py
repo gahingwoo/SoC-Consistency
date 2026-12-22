@@ -29,7 +29,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from socc import dt
 from socc.model import SoC
+from socc.overlay.merger import used_pads
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -81,6 +83,7 @@ def _parse_kicad_net(text: str) -> List[NetlistPin]:
     _name_re = re.compile(r'\(name\s+"?([^"\n)]+)"?\)')
     _node_re = re.compile(
         r'\(node\s+\(ref\s+"?([^"\n)]+)"?\)\s+\(pin\s+"?([^"\n)]+)"?\)'
+        r'(?:\s+\(pinfunction\s+"?([^"\n)]+)"?\))?'
     )
 
     for line in text.splitlines():
@@ -98,7 +101,8 @@ def _parse_kicad_net(text: str) -> List[NetlistPin]:
             m = _node_re.search(line)
             if m:
                 pins.append(NetlistPin(ref=m.group(1).strip(),
-                                        pin=m.group(2).strip(),
+                                        # pin is the ball number, e.g. "AF23"
+                                        pin=(m.group(3) or m.group(2)).strip(),
                                         net=current_net))
 
     return pins
@@ -172,30 +176,15 @@ _IGNORE_NETS = frozenset({"unconnected", "nc", "dnp", "reserved"})
 
 
 def _extract_dts_pinctrl(soc: SoC) -> Dict[str, str]:
-    """
-    Return {logical_function → pin_name} from DTS pinmux config.
+    """Return {pad: use} for the pads that enabled devices select."""
+    return {pad: "; ".join(f"{function} for {', '.join(sorted(users))}"
+                           for function, users in sorted(uses.items()))
+            for pad, uses in used_pads(soc).items()}
 
-    e.g. {"i2c3_sda": "GPIO4_C2", "i2c3_scl": "GPIO4_C3"}
 
-    This is best-effort; real pinmux config lives in a separate YAML/DTSI
-    file.  We extract what we can from pinctrl-0 / pinctrl-names properties.
-    """
-    result: Dict[str, str] = {}
-    for dev_name, node in soc.devices.items():
-        pinctrl = node.properties.get("pinctrl-0") or node.properties.get("pinctrl-names")
-        if not pinctrl:
-            continue
-        # pinctrl-0 may be a handle reference (string) or list of strings
-        pin_str = " ".join(str(v) for v in (pinctrl if isinstance(pinctrl, list) else [pinctrl]))
-        # Parse "gpio4_c2" or "GPIO4_C2" style references
-        for m in re.finditer(r"gpio(\d+)_([a-h])(\d+)", pin_str, re.I):
-            bank  = m.group(1)
-            group = m.group(2).upper()
-            num   = m.group(3)
-            pin_name = f"GPIO{bank}_{group}{num}"
-            func_key = f"{dev_name.split('@')[0]}_pin{num}"
-            result[func_key] = pin_name
-    return result
+def _names_pad(pin: str, pad: str) -> bool:
+    """True if the netlist pin name contains *pad*; PB1 is not in PB10."""
+    return re.search(rf"(?<![a-z0-9]){re.escape(pad.lower())}(?![0-9])", pin.lower()) is not None
 
 
 @dataclass
@@ -226,9 +215,12 @@ def crosscheck_netlist_vs_dts(
         pin_low = (pin.pin or "").lower()
         is_functional = any(
             kw in pin_low
-            for kw in ("sda", "scl", "mosi", "miso", "sck", "tx", "rx", "cs",
+            for kw in ("sda", "scl", "mosi", "miso", "sck", "tx",
                         "can_", "can-", "uart", "spi", "i2c")
         )
+        # Unused inputs and chip selects are tied to a rail on purpose
+        if re.search(r"(?<![a-z])(rxd?|csn?|cts)(?![a-z])", pin_low):
+            is_functional = False
         is_power_rail = net_low in _POWER_RAILS or net_low.startswith("gnd")
         if is_functional and is_power_rail:
             results.append(CrossCheckResult(
@@ -237,21 +229,20 @@ def crosscheck_netlist_vs_dts(
                 dts_claim=f"Signal '{pin.pin}' expected to carry data",
                 pcb_reality=f"Pin {pin.ref}/{pin.pin} is connected to '{pin.net}' (power/ground rail)",
                 description=(
-                    f"Functional signal '{pin.pin}' is shorted to power rail "
-                    f"'{pin.net}'. Driving this pin from software will create "
-                    "a dead short."
+                    f"The signal '{pin.pin}' is wired to the rail '{pin.net}', so it "
+                    "cannot toggle, and an output would drive against the rail."
                 ),
                 fix=(
-                    f"Check the PCB layout around {pin.ref} pin {pin.pin}. "
-                    "Verify no via accidentally connects to the ground plane."
+                    f"Check {pin.ref} pin {pin.pin} in the schematic, unless it is "
+                    "strapped on purpose."
                 ),
             ))
 
     # ── Check 2: DTS pin assignments vs netlist net names ─────────────────
     dts_pins = _extract_dts_pinctrl(soc)
-    for func, dts_pin in dts_pins.items():
+    for dts_pin, func in dts_pins.items():
         # Find this pin in the netlist
-        matching = [p for p in netlist.pins if dts_pin.lower() in p.pin.lower()]
+        matching = [p for p in netlist.pins if _names_pad(p.pin, dts_pin)]
         if not matching:
             continue
         for m in matching:
@@ -276,9 +267,21 @@ def crosscheck_netlist_vs_dts(
                     ),
                 ))
 
+    if dts_pins and not any(_names_pad(p.pin, pad) for pad in dts_pins for p in netlist.pins):
+        example = ", ".join(sorted(dts_pins)[:3])
+        results.append(CrossCheckResult(
+            severity="WARNING",
+            rule_id="PCB-000",
+            dts_claim=f"DTS uses {len(dts_pins)} pads, e.g. {example}",
+            pcb_reality="No pin name in the netlist contains any of these pad names",
+            description="The pins of the SoC could not be compared.",
+            fix="Export the netlist with pin functions, or name the pins like the pads.",
+        ))
+
     # ── Check 3: VCC supply net voltage consistency ────────────────────────
-    for supply_name, reg in soc.power_tree.nodes.items():
-        v_max = getattr(reg, "voltage_max", 0) or 0
+    reported = set()
+    for supply_name in soc.power_tree.nodes:
+        v_max = dt.voltage_range(soc, supply_name)[1]
         if not v_max:
             continue
         # Find PCB nets that could match this supply
@@ -289,7 +292,8 @@ def crosscheck_netlist_vs_dts(
         ]
         for nc in net_candidates:
             # Check if the connected device pins look like IO pins with known limits
-            if "1v8" in nc.net.lower() and v_max > 2.0:
+            if "1v8" in nc.net.lower() and v_max > 2.0 and nc.net not in reported:
+                reported.add(nc.net)
                 results.append(CrossCheckResult(
                     severity="FATAL",
                     rule_id="PCB-003",
@@ -297,12 +301,12 @@ def crosscheck_netlist_vs_dts(
                     pcb_reality=f"PCB net '{nc.net}' appears to be a 1.8V domain",
                     description=(
                         f"Supply {supply_name} at {v_max:.2f}V drives a PCB net "
-                        f"'{nc.net}' that implies a 1.8V domain. Over-voltage will "
-                        "destroy IO cells."
+                        f"'{nc.net}' whose name says 1.8V. One of the two is wrong, "
+                        "or the net name is misleading."
                     ),
                     fix=(
-                        f"Check the DTS 'regulator-max-microvolt' for {supply_name}. "
-                        "Use a 1.8V-rated LDO or level-shifter for this net."
+                        f"Compare 'regulator-max-microvolt' of {supply_name} with the "
+                        "schematic before powering the board."
                     ),
                 ))
 

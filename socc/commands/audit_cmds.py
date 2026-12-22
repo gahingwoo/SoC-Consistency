@@ -327,9 +327,14 @@ def audit_overlay(base_dts: str, overlays: tuple, soc: str,
 @click.option("-o", "--output", default=None)
 def audit_netlist(dts_file: str, netlist_file: str, netlist_format: Optional[str],
                   color: bool, output: Optional[str]):
-    """Cross-check DTS pinctrl assignments against an EDA PCB netlist."""
+    """Cross-check DTS pinctrl assignments against an EDA PCB netlist.
+
+    Reads KiCad .net files and CSV files (RefDes,Pin,Net or PinName,Net). SoC
+    pins are matched by pad name (GPIO4_C2, PB8, ...), which has to be part of
+    the pin name in the netlist. Exits with 1 if there is a fatal mismatch.
+    """
     from socc.netlist_crosscheck import parse_netlist, crosscheck_netlist_vs_dts, render_crosscheck_report
-    soc_model = parse_dts_file(dts_file)
+    soc_model = load_model(dts_file)
     netlist = parse_netlist(netlist_file, fmt=netlist_format)
     results = crosscheck_netlist_vs_dts(soc_model, netlist)
     text = render_crosscheck_report(results, netlist_path=netlist_file, dts_path=dts_file,
