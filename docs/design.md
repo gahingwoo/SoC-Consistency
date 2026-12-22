@@ -155,11 +155,18 @@ given SoC and aggregates the resulting `Violation` list.
 
 ## Parser Limitations
 
-The DTS parser is a hand-written recursive-descent parser that handles the DTS
-text format after C preprocessor expansion.  It does not perform preprocessing
-itself.  Files containing `#include` or `/include/` directives must be
-preprocessed (e.g. with `clang -E` and optionally compiled and decompiled with
-`dtc`) before being passed to the parser.
+The DTS parser is a hand-written recursive-descent parser for DTS text after C
+preprocessor expansion.  `--preprocess` runs `cpp` first, or `dtc` for a `.dtb`;
+without it, a file with `#include` or `/include/` is an error.
+
+dtc is the reference: `tests/test_parser_dtc.py` compares every property of
+mainline boards and overlays with the compiled binary.  Known differences:
+
+- A file without `/dts-v1/` is read as a fragment that may refer to nodes it
+  does not contain.
+- A reference to a missing label in a property value is left to the rules.
+- A property or node defined and then deleted in the same body is gone.
+- Escaped bytes that are not valid UTF-8 (`"\xff"`) become Latin-1 characters.
 
 The test fixture `data/examples/rk3588s-orangepi-5.dts` was produced exactly
 this way from the mainline Linux kernel source.
