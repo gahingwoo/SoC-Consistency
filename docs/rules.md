@@ -90,6 +90,7 @@ report begins with SE-002, which lists them.
 | COMP-101   | W   | Compat      | Deprecated vendor BSP compatible string                   |
 | GEN-401    | I   | General     | <a id="gen-401"></a>Device node without registers or any reference            |
 | GEN-402    | W   | General     | <a id="gen-402"></a>Property uses a label or macro that nothing defines       |
+| REF-101    | E   | References  | Entry with a cell too few or too many for its provider    |
 | PWR-101    | W   | Power mgmt  | `regulator-always-on` on non-critical peripheral rail     |
 | PWR-102    | W   | Power mgmt  | RK8xx PMIC node missing `wakeup-source`                   |
 | AW-001     | E   | Allwinner   | <a id="aw-001"></a>AXP PMIC supply missing                                   |
@@ -539,6 +540,26 @@ Not reported: zones of a PMIC or a board thermistor, where the trip only notifie
 and trips that the SoC dtsi itself leaves without a cooling device
 (`zones_without_cooling` in the data file), such as those of H616 and QCS9100.  A trip
 added by the board, or a zone that lost the `cooling-maps` of the dtsi, is reported.
+
+---
+
+### References (REF-xxx) and `status`
+
+These rules look at `<&provider cells...>`.  What Linux does with them is taken from the
+mainline drivers; the functions are named in `socc/rules/common/reference_rules.py`.
+
+#### <a id="ref-101"></a>REF-101 — Wrong number of cells
+
+**Severity**: error | **Applies to**: all SoCs
+
+An entry of `clocks`, `resets`, `power-domains`, `dmas`, `phys`, `pwms`, `iommus`, `*-gpios`,
+`interrupts-extended` and so on has more or fewer cells than `#clock-cells` and the like of
+its provider ask for, or the provider has no such property.  Linux then takes the next phandle
+for an argument, or an argument for a phandle.  `interrupts` must be a multiple of
+`#interrupt-cells`.  `<0>` is an empty entry and valid.
+
+In a compiled tree a missing cell shows where the next entry begins in the middle.  It cannot
+be told from the numbers if the misread phandle happens to be a provider too.
 
 ---
 

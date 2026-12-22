@@ -82,6 +82,11 @@ def _size(node: IRNode, prop: str) -> int:
     return value[0] if value and type(value[0]) is int else 0
 
 
+def specifier_cells(prop: str) -> Optional[str]:
+    """The provider's property that gives the size of an entry of *prop*, e.g. "#clock-cells"."""
+    return next((cells for pattern, cells in _SPECIFIER if pattern.fullmatch(prop)), None)
+
+
 def _layout(soc: SoC, node: IRNode, prop: str) -> Optional[Tuple[int, Tuple[str, ...], int]]:
     """Return ``(cells before the phandle, target #cells properties, cells after)``."""
     if prop == "interrupt-map":

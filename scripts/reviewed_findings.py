@@ -239,6 +239,10 @@ CHECK = [
     ("*", "THM-003", "cpu-thermal"), ("*", "THM-003", "pcb-bottom-thermal"),
     ("*", "THM-003", "pcb-top-thermal"), ("*", "THM-003", "sdram0-thermal"),
     ("*", "THM-003", "sdram1-thermal"), ("*", "THM-003", "ufs-thermal"),
+    # ── references ──
+    # sdx75.dtsi: interconnects = <&system_noc MASTER_SDCC_1 &mc_virt SLAVE_EBI1>, ... without
+    # the tags that #interconnect-cells = <2> needs; every other node of the file has them
+    ("sdx75-idp.dts", "REF-101", "mmc@8804000"),
 ]
 
 # socc analyze memory and irq: (boards, code, node names)
