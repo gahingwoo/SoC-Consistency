@@ -1171,32 +1171,11 @@ def decompile(dtb_file: str, soc: Optional[str], output: Optional[str],
         _decompile_emit(raw_dts, output)
         return
 
-    soc_name = soc or auto_detect_soc(p.name)
-    addr_db: dict = {}
-    if soc_name:
-        try:
-            from socc.parser.dts_mapper import load_soc_constraints
-            constraints = load_soc_constraints(soc_name)
-            if constraints:
-                for bank in constraints.get("gpio_banks", []):
-                    base = bank.get("base")
-                    if base:
-                        b = int(base, 16) if isinstance(base, str) else int(base)
-                        addr_db[b] = (
-                            f"GPIO{bank.get('bank', '?')} "
-                            f"({bank.get('pins', '?')}-pin, "
-                            f"{bank.get('voltage', '?')}V)"
-                        )
-                for cp in constraints.get("clock_providers", []):
-                    base = cp.get("base")
-                    if base:
-                        b = int(base, 16) if isinstance(base, str) else int(base)
-                        addr_db[b] = (
-                            f"{cp.get('name', 'CRU').upper()} - "
-                            f"{cp.get('description', '')}"
-                        )
-        except Exception:
-            pass
+    soc_name = soc if soc and soc != "auto" else auto_detect_soc(p.name)
+    addr_db = _peripheral_addresses(soc_name)
+    if not addr_db:
+        click.echo(f"Warning: no peripheral address data for SoC {soc_name!r}; "
+                   "output is not annotated.", err=True)
 
     annotated = _annotate_dts(raw_dts, addr_db, soc_name)
     _decompile_emit(annotated, output)
@@ -1205,6 +1184,24 @@ def decompile(dtb_file: str, soc: Optional[str], output: Optional[str],
             click.style(f"[socc] Annotated DTS written to {output}", fg="green"),
             err=True,
         )
+
+
+def _peripheral_addresses(soc_name: str) -> dict:
+    """Map base address -> comment, from the data generated from mainline Linux.
+
+    Only Rockchip data files are generated; the others are unverified and list
+    several GPIO banks at one base, so an address does not identify a bank.
+    """
+    from socc.rules.rockchip.power_rules import mainline_data
+
+    data = mainline_data(soc_name)
+    addr_db = {}
+    for bank in data.get("gpio_banks") or []:
+        pins = f" ({bank['pins']} pins)" if "pins" in bank else ""
+        addr_db[bank["base"]] = f"GPIO{bank['bank']}{pins}"
+    for cp in data.get("clock_providers") or []:
+        addr_db[cp["base"]] = f"{cp['name'].upper()} - {cp['description']}"
+    return addr_db
 
 
 def _decompile_emit(text: str, output: Optional[str]) -> None:
@@ -1218,7 +1215,9 @@ def _annotate_dts(raw: str, addr_db: dict, soc_name: Optional[str]) -> str:
     """Add inline comments to dtc-decompiled DTS text."""
     import re
 
-    _NODE_ADDR  = re.compile(r'^(\s*)([A-Za-z0-9_,+/-]+)@([0-9a-fA-F]+)\s*\{')
+    # dtc prints "label: name@addr {" when the DTB has a __symbols__ node
+    _NODE_ADDR  = re.compile(
+        r'^(\s*(?:\w+:\s*)*)([A-Za-z0-9_,+/-]+)@([0-9a-fA-F]+)\s*\{')
     _STATUS_VAL = re.compile(r'status\s*=\s*"(okay|disabled|fail[^"]*)"')
 
     from socc import __version__
@@ -1226,8 +1225,9 @@ def _annotate_dts(raw: str, addr_db: dict, soc_name: Optional[str]) -> str:
     banner = (
         "/*\n"
         f" * Decompiled by socc v{__version__}{soc_tag}\n"
-        " * Peripheral addresses annotated from hardware constraint database.\n"
-        " * This file is auto-generated - review before use.\n"
+        + (" * Peripheral addresses annotated from hardware constraint database.\n"
+           if addr_db else "")
+        + " * This file is auto-generated - review before use.\n"
         " */\n\n"
     )
 
@@ -1237,7 +1237,7 @@ def _annotate_dts(raw: str, addr_db: dict, soc_name: Optional[str]) -> str:
     for line in lines:
         nm = _NODE_ADDR.match(line)
         if nm:
-            indent, node_name, addr_hex = nm.group(1), nm.group(2), nm.group(3)
+            addr_hex = nm.group(3)
             comment_parts = []
             try:
                 addr_int = int(addr_hex, 16)
@@ -1248,7 +1248,7 @@ def _annotate_dts(raw: str, addr_db: dict, soc_name: Optional[str]) -> str:
 
             if comment_parts:
                 annotation = "  /* " + " | ".join(comment_parts) + " */"
-                line = f"{indent}{node_name}@{addr_hex}{annotation} {{\n"
+                line = line[:nm.end(3)] + annotation + line[nm.end(3):]
 
         out.append(line)
 

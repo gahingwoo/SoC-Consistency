@@ -1,9 +1,11 @@
-"""``socc viz pinmap`` on mainline RK3588 / RK3576 boards.
+"""``socc viz pinmap`` and ``socc decompile`` on mainline RK3588 / RK3576 boards.
 
 Needs the same tools as test_mainline_rockchip.py.
 """
 
 import csv
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,12 +16,32 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from mainline_tree import board_files, ensure_tree, preprocess  # noqa: E402
+from socc.commands.core import decompile  # noqa: E402
 from socc.commands.viz_cmds import viz_group  # noqa: E402
+
+BOARDS = [b.name for b in board_files(ensure_tree())]
 
 
 def board_text(name):
     tree = ensure_tree()
     return preprocess(tree, next(b for b in board_files(tree) if b.name == name))
+
+
+def compile_dtb(text, dtb, *flags):
+    subprocess.run(["dtc", "-q", *flags, "-I", "dts", "-O", "dtb", "-o", str(dtb)],
+                   input=text, universal_newlines=True, check=True)
+    return dtb
+
+
+def run_decompile(source, out, *args):
+    result = CliRunner().invoke(decompile, [str(source), "-o", str(out), *args])
+    assert result.exception is None, result.output
+    return out.read_text(), result.output
+
+
+def annotations(text):
+    """Map "name@addr" to its comment for every annotated node."""
+    return dict(re.findall(r"^\s*(?:\w+: )*(\S+@[0-9a-f]+)  /\* (.*) \*/ \{$", text, re.M))
 
 
 # ── viz pinmap ───────────────────────────────────────────────────────────────
@@ -55,3 +77,65 @@ def test_pinmap_without_bga_data(tmp_path):
     with out.open(newline="") as handle:
         rows = {row["Pin Name"]: row["Alt Function"] for row in csv.DictReader(handle)}
     assert rows["A1"] == "uart0"
+
+
+# ── decompile ────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name", BOARDS)
+def test_decompile_annotates_mainline_boards(tmp_path, name):
+    """Each comment must agree with the board's own gpioN aliases and CRU node."""
+    text = board_text(name)
+    plain = compile_dtb(text, tmp_path / name.replace(".dts", ".dtb"))
+    out, _ = run_decompile(plain, tmp_path / "plain.dts")
+    aliases = dict(re.findall(r'^\t\tgpio(\d) = "/(?:\S+/)*(gpio@[0-9a-f]+)";', out, re.M))
+    assert len(aliases) == 5
+    expected = {node: "GPIO{} (32 pins)".format(bank) for bank, node in aliases.items()}
+    cru = re.search(r'^\t+(clock-controller@[0-9a-f]+)  .*\{\n\t+compatible = "rockchip,rk35\d\d-cru"',
+                    out, re.M)
+    expected[cru.group(1)] = "CRU - Clock Reset Unit"
+    assert annotations(out) == expected
+
+    # With __symbols__ (dtc -@) recent dtc versions print "label: node@addr {".
+    symbols = compile_dtb(text, tmp_path / name.replace(".dts", "-sym.dtb"), "-@")
+    out, _ = run_decompile(symbols, tmp_path / "symbols.dts")
+    assert annotations(out) == expected
+
+
+def test_decompile_only_adds_comments(tmp_path):
+    dtb = compile_dtb(board_text("rk3588-rock-5b.dts"), tmp_path / "rk3588.dtb")
+    out, _ = run_decompile(dtb, tmp_path / "out.dts")
+    assert annotations(out)
+    again = compile_dtb(out, tmp_path / "again.dtb")
+    assert again.read_bytes() == dtb.read_bytes()
+
+
+def test_decompile_keeps_the_rest_of_the_line(tmp_path):
+    dts = tmp_path / "rk3588.dts"
+    dts.write_text("/dts-v1/;\n/ {\n\tgpio0: gpio@fd8a0000 { gpio-controller; };\n};\n")
+    out, _ = run_decompile(dts, tmp_path / "out.dts")
+    assert "gpio0: gpio@fd8a0000  /* GPIO0 (32 pins) */ { gpio-controller; };\n" in out
+
+
+def test_decompile_rk3566_uses_the_rk3568_data(tmp_path):
+    dts = tmp_path / "board.dts"
+    dts.write_text("/dts-v1/;\n/ {\n\tgpio@fdd60000 {\n\t};\n};\n")
+    out, _ = run_decompile(dts, tmp_path / "out.dts", "--soc", "rk3566")
+    assert annotations(out) == {"gpio@fdd60000": "GPIO0 (32 pins)"}
+
+
+def test_decompile_soc_auto_is_detected_from_the_file_name(tmp_path):
+    dts = tmp_path / "rk3588.dts"
+    dts.write_text("/dts-v1/;\n/ {\n\tgpio@fd8a0000 {\n\t};\n};\n")
+    out, _ = run_decompile(dts, tmp_path / "out.dts", "--soc", "auto")
+    assert annotations(out) == {"gpio@fd8a0000": "GPIO0 (32 pins)"}
+
+
+@pytest.mark.parametrize("soc", ["sun50i-a64", "meson-g12a", "sm8250"])
+def test_decompile_says_when_it_cannot_annotate(tmp_path, soc):
+    """Several A64 banks share 0x01c20800, so naming one of them would be wrong."""
+    dts = tmp_path / "board.dts"
+    dts.write_text("/dts-v1/;\n/ {\n\tpinctrl@1c20800 {\n\t};\n};\n")
+    out, output = run_decompile(dts, tmp_path / "out.dts", "--soc", soc)
+    assert annotations(out) == {}
+    assert "annotated from" not in out
+    assert "no peripheral address data for SoC '{}'".format(soc) in output
