@@ -4,6 +4,7 @@ Needs git (network on first use; see scripts/mainline_tree.py), dtc, and clang
 or gcc.  A missing prerequisite is a failure, not a skip.
 """
 
+import inspect
 import json
 import subprocess
 import sys
@@ -32,6 +33,13 @@ def tree():
 @pytest.fixture(scope="session")
 def rock5b(tree):
     return preprocess(tree, next(b for b in board_files(tree) if b.name == "rk3588-rock-5b.dts"))
+
+
+def cli_runner():
+    """Keep stderr apart from stdout; click before 8.2 only does so on request."""
+    if "mix_stderr" in inspect.signature(CliRunner).parameters:
+        return CliRunner(mix_stderr=False)
+    return CliRunner()
 
 
 def run_check(tmp_path, text, name="rk3588-rock-5b.dts"):
@@ -64,7 +72,7 @@ def findings(tmp_path, text, name="rk3588-rock-5b.dts"):
 
 
 def all_findings(path, *options):
-    result = CliRunner().invoke(check, [str(path), "--no-cache", "--format", "json", *options])
+    result = cli_runner().invoke(check, [str(path), "--no-cache", "--format", "json", *options])
     assert "raised an exception" not in result.stderr
     return json.loads(result.stdout)["violations"], result.exit_code
 
@@ -306,7 +314,7 @@ def test_bad_constraints_are_rejected(text, part, rock5b, tmp_path):
     limits, dts = tmp_path / "limits.yaml", tmp_path / "rk3588-x.dts"
     limits.write_text(text)
     dts.write_text(rock5b)
-    result = CliRunner().invoke(check, [str(dts), "--constraints", str(limits)])
+    result = cli_runner().invoke(check, [str(dts), "--constraints", str(limits)])
     assert result.exit_code == 1 and part in result.stderr
 
 
@@ -324,7 +332,7 @@ def test_included_file_change_is_seen(tmp_path):
     body = '/ {{ compatible = "rockchip,rk3588"; r {{ regulator-min-microvolt = <{}>; regulator-max-microvolt = <900000>; }}; }};\n'
     for low, code in ((800000, 0), (950000, 3)):
         common.write_text(body.format(low))
-        assert CliRunner().invoke(check, [str(board), "--preprocess"]).exit_code == code
+        assert cli_runner().invoke(check, [str(board), "--preprocess"]).exit_code == code
 
 
 @pytest.mark.parametrize("board", ["rk3588-rock-5b.dts", "rk3588s-orangepi-5.dts", "rk3576-rock-4d.dts"])
@@ -341,7 +349,7 @@ def test_constraints_file(rock5b, tmp_path):
     limits.write_text("regulators:\n  vdd_npu_s0: {min_voltage: 0.6, max_voltage: 0.9}\n")
     dts = tmp_path / "rk3588-rock-5b.dts"
     dts.write_text(rock5b)
-    result = CliRunner().invoke(check, [
+    result = cli_runner().invoke(check, [
         str(dts), "--no-cache", "--format", "json", "--constraints", str(limits)])
     messages = [v["message"] for v in json.loads(result.stdout)["violations"] if v["code"] == "PD-004"]
     assert len(messages) == 2 and all("vdd_npu_s0" in m for m in messages)
@@ -355,7 +363,7 @@ def test_crashed_rule_is_not_a_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(PD012InvertedVoltageRange, "check", crash)
     dts = tmp_path / "rk3588-x.dts"
     dts.write_text('/dts-v1/; / { compatible = "rockchip,rk3588"; };')
-    result = CliRunner().invoke(check, [str(dts), "--no-cache"])
+    result = cli_runner().invoke(check, [str(dts), "--no-cache"])
     assert result.exit_code == 1 and "incomplete" in result.stderr and "PD-012" in result.stderr
 
 
@@ -402,7 +410,7 @@ def test_bootstrap_does_not_replace_existing_data(tree):
     from socc.commands.core import bootstrap
     path = ROOT / "socc/data/soc/rockchip/rk3588.yaml"
     before = path.read_bytes()
-    result = CliRunner().invoke(
+    result = cli_runner().invoke(
         bootstrap, ["--from-mainline", str(tree / DTS_DIR), "--soc", "rk3588"])
     assert result.exit_code == 1 and "already exists" in result.stderr
     assert path.read_bytes() == before
