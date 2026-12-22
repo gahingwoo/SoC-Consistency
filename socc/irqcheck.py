@@ -660,6 +660,33 @@ def _routing_issues(soc: SoC, node: IRNode) -> Iterator[IRQIssue]:
                     nodes=nodes, irq_key=f"#interrupt-cells of {controller.name}")
 
 
+def _chips_on_one_pin(key: str, chips: List[IRQClaim]) -> Tuple[str, str]:
+    """What is wrong with external chips on one line, as far as the tree tells."""
+    claimed = f"Interrupt {key} is claimed by {len(chips)} external chips"
+    triggers = {chip.flags for chip in chips}
+    if len(triggers - {0}) > 1:
+        # irq_create_fwspec_mapping() in kernel/irq/irqdomain.c: "type mismatch, failed to map"
+        return (f"{claimed} with different trigger types. Linux sets up a line for one type, "
+                f"so all but the first chip get no interrupt.",
+                "Correct the pin of one chip. If the outputs are wired together, give all of "
+                "them the same active-low trigger, IRQ_TYPE_LEVEL_LOW.")
+    if triggers <= {1, 2, 3}:
+        # __setup_irq() in kernel/irq/manage.c accepts it if all have IRQF_SHARED, which
+        # drivers/iio/light/opt3001.c for example does not pass.  The board may mean it:
+        # imx8mp-hummingboard-iiot.dts has "IRQ shared between accelerometer, light-sensor
+        # and Tamper input".  Not every GPIO controller has level interrupts:
+        # gpio_irq_type() in drivers/gpio/gpio-davinci.c (TI K3) refuses them.
+        return (f"{claimed} as an edge-triggered interrupt. While one chip holds the line, "
+                f"another one makes no edge and its interrupt can be lost. The request fails if "
+                f"a driver does not allow sharing.",
+                "Correct the pin of one chip. If the active-low outputs are wired together on "
+                "purpose, use IRQ_TYPE_LEVEL_LOW in all of them. A GPIO controller without level "
+                "interrupts cannot share the pin reliably.")
+    return (f"{claimed}, but only active-low level interrupts with the same flags can share a pin.",
+            "Correct the pin of one chip, or use IRQ_TYPE_LEVEL_LOW in all of them "
+            "if the outputs are wired together.")
+
+
 def check_irq(soc: SoC) -> IRQReport:
     """Run IRQ collision & routing analysis on a SoC model."""
     nodes = list((soc.nodes or soc.devices).values())
@@ -695,14 +722,7 @@ def check_irq(soc: SoC) -> IRQReport:
         )
         suggestion = "Correct the interrupt of the device that uses the wrong line."
         if all(_off_soc(c.node) for c in strangers):
-            description = (
-                f"Interrupt {key} is claimed by {len(strangers)} external chips, but only "
-                f"active-low level interrupts with the same flags can share a pin."
-            )
-            suggestion = (
-                "Correct the pin of one chip, or use IRQ_TYPE_LEVEL_LOW in all of them "
-                "if the outputs are wired together."
-            )
+            description, suggestion = _chips_on_one_pin(key, strangers)
             wrong = next((w for i, a in enumerate(strangers) for b in strangers[i + 1:]
                           for w in [sharing.wrong_pin(a, b, line)] if w is not None), None)
             if wrong is not None:
