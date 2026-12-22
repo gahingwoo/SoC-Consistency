@@ -80,6 +80,10 @@ security_blocks:
 max_trip: {millicelsius: 110000, boards: 10}
 # Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
 max_vqmmc_supply: {microvolt: 2960000, boards: 3}
+# Highest opp-hz of the CPUs and the GPU (IMX-001, QC-102)
+max_opp:
+  cpu: {hz: 3091200000, boards: 10}
+  gpu: {hz: 670000000, boards: 6}
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to

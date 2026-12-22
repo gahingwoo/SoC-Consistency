@@ -8,15 +8,24 @@ Mixing AO and EE supplies is a common DTS authoring mistake that leads to
 boot failures or broken suspend/resume behavior.
 """
 
+import re
 from typing import List
 
 from socc.model import SoC, Violation
 
 from ..base import BaseRule, CheckContext
+from ._ao import ao_devices
 
 
 class ML001AOEEDomainMismatch(BaseRule):
-    """ML-001: Device in AO domain references EE supply (or vice versa)."""
+    """ML-001: Device in AO domain references EE supply.
+
+    In a device tree: a device on the bus of the AO clock controller whose supply is
+    named after an EE rail.  The only such device with a supply in mainline is
+    adc@9000 (meson-g12-common.dtsi), and its vref-supply is "VDDAO_1V8" or
+    "VDDIO_AO1V8" on all 28 boards that have one; "VCC_1V8" and "VCC_3V3" are other
+    rails of the same boards (meson-g12b-odroid-n2.dtsi).
+    """
 
     code = "ML-001"
     name = "AO/EE Domain Mismatch"
@@ -30,6 +39,8 @@ class ML001AOEEDomainMismatch(BaseRule):
     # Heuristic: AO node names contain 'ao' prefix; EE supplies are vdd_ee / vcc_*
     _AO_PREFIXES = ("ao_", "uart_ao", "i2c_ao", "ir_")
     _EE_SUPPLIES = ("vdd_ee", "vcc_3v3", "vcc_1v8", "vdd_cpu", "vdd_gpu")
+    # "VDDCPU_A", "VDDEE", "VCC3V3", "VCC 1V8" and "VCC3.3V" in regulator-name
+    _EE_RAIL_RE = re.compile(r"vdd(ee|cpu|gpu)|vcc(3v3|1v8|33v|18v)")
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
@@ -61,6 +72,29 @@ class ML001AOEEDomainMismatch(BaseRule):
                         )
                     )
 
+        for node in ao_devices(model):
+            for prop, value in node.properties.items():
+                if not prop.endswith("-supply"):
+                    continue
+                for ref, regulator, _ in model.phandle_args(value, None):
+                    if regulator is None:
+                        continue
+                    rail = str(regulator.properties.get("regulator-name", regulator.name))
+                    if not self._EE_RAIL_RE.match(re.sub(r"[^a-z0-9]", "", rail.lower())):
+                        continue
+                    violations.append(self._create_violation(
+                        message=(
+                            f"AO-domain device {node.name!r} takes {prop} from {rail!r}, a rail "
+                            f"of the EE domain. On mainline boards such a device has an AO supply."
+                        ),
+                        impact="The rail can be off in suspend, when the AO domain is still in use.",
+                        suggestion=(
+                            "Check the schematic, then use the VDDAO / VDDIO_AO rail in "
+                            f"{prop} of {node.name!r}."
+                        ),
+                        location=node.path,
+                        affected_nodes=[node.name, model.ref_name(ref, regulator)],
+                    ))
         return violations
 
 

@@ -8,7 +8,8 @@ controllers, GPIO banks, and, where a rule reads them, the highest on-die therma
 trip, the highest IO bank supply and the UARTs without pins over all mainline boards,
 the thermal zones without critical trip and SCMI sensors of the dtsi, the devices
 behind an IOMMU, the crypto blocks Linux drives, the interrupt lines that unrelated
-devices of the dtsi share, and the CPU voltages.  Do not edit the block by hand.  Also writes socc/data/pmic/axp.yaml, the output ranges of the
+devices of the dtsi share, the CPU voltages, the highest CPU and GPU operating points,
+and the remote processors that always name their firmware.  Do not edit the block by hand.  Also writes socc/data/pmic/axp.yaml, the output ranges of the
 AXP PMICs.  Rockchip has its own script, gen_rockchip_data.py.
 """
 
@@ -32,6 +33,7 @@ from socc.irqcheck import shared_in_dtsi  # noqa: E402
 from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
 from socc.rules.allwinner.gpio_rules import bank_supplies  # noqa: E402
+from socc.rules._peripherals import operating_points  # noqa: E402
 from socc.rules._scmi import SENSOR, is_scmi_protocol  # noqa: E402
 from socc.rules.base import iter_compatibles  # noqa: E402
 from socc.rules.common.iommu_rules import is_attached  # noqa: E402
@@ -339,6 +341,8 @@ class Survey(NamedTuple):
     detached: Set[str]  # compatibles of enabled devices without an IOMMU
     security_blocks: Set[str]  # names of the enabled ones
     uarts: List[Tuple[str, bool]]  # path of an enabled one, whether it has pins
+    opps: Dict[str, int]  # highest rate of the "cpu" and "gpu" in Hz
+    remoteprocs: List[Tuple[str, bool]]  # compatible, whether it has firmware-name
 
 
 def survey_board(tree: Path, board: Path, soc: str, limits: Dict[str, Any]) -> Survey:
@@ -358,6 +362,10 @@ def survey_board(tree: Path, board: Path, soc: str, limits: Dict[str, Any]) -> S
          if iter_compatibles(node) and not is_attached(node)},
         {node.name for node in enabled if is_security_block(node)},
         [(node.path, has_pins) for node, has_pins in uarts(model)],
+        {block: max(rates) for block in ("cpu", "gpu")
+         for rates in [[rate for _, rate in operating_points(model, block)]] if rates},
+        [(iter_compatibles(node)[0], "firmware-name" in node.properties) for node in enabled
+         if node.name.startswith("remoteproc") and iter_compatibles(node)],
     )
 
 
@@ -476,6 +484,22 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
     if mmc_io and soc.startswith(("amlogic/", "qualcomm/")):
         lines += ["# Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)",
                   f"max_vqmmc_supply: {{microvolt: {max(mmc_io)}, boards: {len(mmc_io)}}}"]
+    if soc.startswith(("nxp/", "qualcomm/")):
+        # QC-102 looks at both, IMX-001 at the CPU
+        top = {block: [x.opps[block] for x in surveys if block in x.opps]
+               for block in (("cpu",) if soc.startswith("nxp/") else ("cpu", "gpu"))}
+        if any(top.values()):
+            lines += ["# Highest opp-hz of the CPUs and the GPU (IMX-001, QC-102)", "max_opp:",
+                      *(f"  {block}: {{hz: {max(rates)}, boards: {len(rates)}}}"
+                        for block, rates in top.items() if rates)]
+    counts = Counter(row for x in surveys for row in x.remoteprocs)
+    # one board alone proves no habit
+    named = [compat for (compat, has_name), count in counts.items()
+             if has_name and count > 1 and not counts[compat, False]]
+    if named and soc.startswith("qualcomm/"):
+        lines += ["# Remote processors with firmware-name on all, two or more, boards that enable them",
+                  "# (QC-103)",
+                  *yaml_list("remoteprocs_with_firmware", sorted(named))]
     if soc.startswith("allwinner/"):
         lines += ["# Lowest regulator-min-microvolt and highest regulator-max-microvolt of the",
                   "# regulators that cpu-supply names (AW-002)"]

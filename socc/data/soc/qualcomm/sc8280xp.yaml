@@ -71,6 +71,17 @@ shared_interrupts:
 max_trip: {millicelsius: 110000, boards: 7}
 # Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
 max_vqmmc_supply: {microvolt: 2960000, boards: 1}
+# Highest opp-hz of the CPUs and the GPU (IMX-001, QC-102)
+max_opp:
+  cpu: {hz: 2995200000, boards: 7}
+  gpu: {hz: 690000000, boards: 6}
+# Remote processors with firmware-name on all, two or more, boards that enable them
+# (QC-103)
+remoteprocs_with_firmware:
+  - "qcom,sc8280xp-adsp-pas"
+  - "qcom,sc8280xp-nsp0-pas"
+  - "qcom,sc8280xp-nsp1-pas"
+  - "qcom,sc8280xp-slpi-pas"
 # UARTs that these boards enable and none of them gives pins (PIN-301)
 uarts_without_pins:
   /soc@0/geniqup@8c0000/serial@884000: {boards: 3}

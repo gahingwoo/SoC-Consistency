@@ -60,4 +60,7 @@ shared_interrupts:
 # not a datasheet limit.
 # Highest trip of a thermal zone whose sensor is on the SoC (THM-001)
 max_trip: {millicelsius: 115000, boards: 46}
+# Highest opp-hz of the CPUs and the GPU (IMX-001, QC-102)
+max_opp:
+  cpu: {hz: 1800000000, boards: 46}
 # END GENERATED

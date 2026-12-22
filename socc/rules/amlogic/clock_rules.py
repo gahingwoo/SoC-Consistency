@@ -13,7 +13,7 @@ from typing import Iterator, List
 
 from socc.model import SoC, Violation
 
-from .._peripherals import unclocked_controllers
+from .._peripherals import assigned_rate_problems, unclocked_controllers
 from ..base import BaseRule, CheckContext, iter_compatibles
 from ._ao import ao_devices
 
@@ -69,13 +69,19 @@ class ML101CLKCMissing(BaseRule):
 
 
 class ML102InvalidClockFrequency(BaseRule):
-    """ML-102: Peripheral assigned-clock-rates out of supported range."""
+    """ML-102: assigned-clock-rates that cannot take effect.
+
+    See assigned_rate_problems() for the part that rests on mainline.  The bounds per
+    device type below are unverified: neither the dtsi files nor the clock drivers
+    state them.
+    """
 
     code = "ML-102"
     name = "Clock Frequency Out of Range"
     description = (
-        "assigned-clock-rates for Amlogic peripherals must fall within the "
-        "range that the CLKC supports for that peripheral type."
+        "Every rate in assigned-clock-rates needs a clock in assigned-clocks, and two "
+        "devices may not assign different rates to one clock.  Rates of I2C, SPI and "
+        "MMC controllers are also compared with built-in, unverified limits."
     )
     severity = "warning"
 
@@ -88,10 +94,21 @@ class ML102InvalidClockFrequency(BaseRule):
     }
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        violations: List[Violation] = []
+        violations: List[Violation] = [
+            self._create_violation(
+                message=problem.message,
+                impact="A clock runs at a rate that its device did not ask for.",
+                suggestion="Correct assigned-clocks and assigned-clock-rates of the device.",
+                location=problem.node.path,
+                affected_nodes=[node.name for node in (problem.node, problem.other) if node],
+            )
+            for problem in assigned_rate_problems(model)
+        ]
 
         for device_name, node in model.devices.items():
             for freq in _iter_clock_rates(node.properties.get("assigned-clock-rates")):
+                if not freq:
+                    continue  # leaves the clock as it is
                 dev_lower = device_name.lower()
                 for prefix, (lo, hi) in self._BOUNDS.items():
                     if prefix in dev_lower:

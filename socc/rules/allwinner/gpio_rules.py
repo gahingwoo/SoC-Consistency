@@ -1,9 +1,10 @@
 """Allwinner pio (pin controller) rules."""
 
 import re
-from typing import Iterator, List, Tuple
+from typing import Dict, Iterator, List, Tuple
 
 from socc.model import SoC, IRNode, Violation
+from socc.model.soc import _flatten
 
 from .._mainline import mainline_data
 from ..base import BaseRule, CheckContext, iter_compatibles
@@ -127,55 +128,46 @@ class AW202BankVoltageMismatch(BaseRule):
 
 
 class AW203TooManyPinsPerDevice(BaseRule):
-    """AW-203: Device uses more GPIO pins than its function requires."""
+    """AW-203: Device selects pads that its function does not use.
+
+    On all mainline Allwinner boards the pin groups in ``pinctrl-0`` of a device have
+    one function: sun50i-a64-pinebook.dts, mmc0 with ``mmc0_pins`` ("mmc0");
+    sun50i-h6-pine-h64.dts, emac with ``ext_rgmii_pins`` ("emac").  Pads of a second
+    function are taken away from the device they belong to.
+    """
 
     code = "AW-203"
     name = "Excessive GPIO Pin Assignment"
     description = (
-        "A device should not be assigned more GPIO pins than its function requires. "
-        "Excess pin claims waste resources and may cause pinmux conflicts."
+        "A device should not be assigned more GPIO pins than its function requires, "
+        "i.e. the pin groups it selects must all have the same function."
     )
     severity = "warning"
 
-    # Maximum sensible pin count per device type
-    _MAX_PINS = {
-        "i2c": 2,
-        "spi": 4,
-        "uart": 4,
-        "mmc": 8,
-        "emac": 14,
-        "lcd": 28,
-    }
-
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-
-        for device_name in model.devices:
-            pin_count = model.device_supplies.get(device_name, [])
-            # Approximate pin usage from supply count as a proxy
-            # (actual pin count would require richer IR model data)
-            supply_count = len(pin_count)
-            if supply_count == 0:
+        for node in model.nodes.values():
+            if "pinctrl-0" not in node.properties or not model.is_enabled(node):
                 continue
-
-            dev_lower = device_name.lower()
-            for prefix, max_pins in self._MAX_PINS.items():
-                if prefix in dev_lower and supply_count > max_pins:
-                    violations.append(
-                        self._create_violation(
-                            message=(
-                                f"Device {device_name!r} has {supply_count} supply entries "
-                                f"but {prefix.upper()} peripherals should use at most {max_pins}."
-                            ),
-                            impact="Excess pin assignments may block other devices from using shared pins.",
-                            suggestion=(
-                                f"Review the pinctrl configuration for {device_name!r} and "
-                                "remove unnecessary pin entries."
-                            ),
-                            location=f"/{device_name}",
-                            affected_nodes=[device_name],
-                        )
-                    )
-                    break
-
+            pads: Dict[str, List[str]] = {}
+            for _, group, _ in model.phandle_args(node.properties["pinctrl-0"], None):
+                if group is not None and "function" in group.properties:
+                    pads.setdefault(str(group.properties["function"]), []).extend(
+                        map(str, _flatten(group.properties.get("pins", []))))
+            if len(pads) < 2:
+                continue
+            listing = "; ".join(f"{function}: {', '.join(pins)}" for function, pins in pads.items())
+            violations.append(self._create_violation(
+                message=(
+                    f"Device {node.name!r} selects pads of {len(pads)} functions ({listing}); "
+                    f"no mainline Allwinner board gives a device more than one."
+                ),
+                impact="Excess pin assignments may block other devices from using shared pins.",
+                suggestion=(
+                    f"Remove the pin groups from pinctrl-0 of {node.name!r} that belong to "
+                    "another device."
+                ),
+                location=node.path,
+                affected_nodes=[node.name],
+            ))
         return violations

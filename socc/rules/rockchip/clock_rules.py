@@ -1,9 +1,11 @@
 """Rockchip clock rules."""
 
-from typing import List
+from typing import Dict, List, Tuple
 
 from socc.model import SoC, Violation
+from socc.model.soc import _flatten
 
+from .._peripherals import assigned_rate_problems
 from ..base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -26,17 +28,23 @@ def _derived_clock_cycles(model: SoC) -> List[List[str]]:
             ]
     cycles: List[List[str]] = []
     done = set()
-
-    def visit(path: str, trail: List[str]) -> None:
-        if path in trail:
-            cycles.append([model.nodes[p].name for p in trail[trail.index(path):] + [path]])
-        elif path in parents and path not in done:
-            for parent in parents[path]:
-                visit(parent, trail + [path])
-            done.add(path)
-
-    for path in parents:
-        visit(path, [])
+    for start in parents:
+        if start in done:
+            continue
+        trail, pending = [start], [iter(parents[start])]
+        position = {start: 0}  # path -> index in trail
+        while pending:  # a loop, as a chain can be longer than the call stack
+            path = next(pending[-1], None)
+            if path is None:
+                pending.pop()
+                done.add(trail[-1])
+                del position[trail.pop()]
+            elif path in position:
+                cycles.append([model.nodes[p].name for p in trail[position[path]:] + [path]])
+            elif path in parents and path not in done:
+                position[path] = len(trail)
+                trail.append(path)
+                pending.append(iter(parents[path]))
     return cycles
 
 
@@ -152,6 +160,28 @@ class CK104ClockProviderOrphaned(BaseRule):
         return violations
 
 
+def _stated_rates(model: SoC) -> Dict[str, Tuple[str, int]]:
+    """{name of a clock: (location, Hz)} for the rates that the tree states.
+
+    A clock with ``clock-frequency`` goes by its label, its node name or its
+    clock-output-names: rk3588-base.dtsi has ``xin24m: clock-2`` with "xin24m".
+    """
+    rates: Dict[str, Tuple[str, int]] = {}
+    for clock in model.clock_tree.clocks.values():
+        rates[clock.name] = (f"/clocks/{clock.name}", clock.rate)
+    labels: Dict[str, List[str]] = {}
+    for label, path in model.labels.items():
+        labels.setdefault(path, []).append(label)
+    for node in model.nodes.values():
+        rate = _flatten(node.properties.get("clock-frequency"))[:1]
+        if "#clock-cells" not in node.properties or not rate or type(rate[0]) is not int:
+            continue
+        outputs = _flatten(node.properties.get("clock-output-names", []))
+        for name in [node.name, *labels.get(node.path, ()), *outputs[:1]]:
+            rates.setdefault(str(name), (node.path, rate[0]))
+    return rates
+
+
 class CK103FrequencyOutOfRange(BaseRule):
     """CK-103: Clock Frequency Out of Specification"""
 
@@ -180,33 +210,33 @@ class CK103FrequencyOutOfRange(BaseRule):
         if "clocks" in constraints:
             clocks_spec = constraints["clocks"]
             
-            for clock_name, clock in model.clock_tree.clocks.items():
+            for clock_name, (location, rate) in _stated_rates(model).items():
                 if clock_name in clocks_spec:
                     spec = clocks_spec[clock_name]
                     spec_min = spec.get("min_freq", 0)
                     spec_max = spec.get("max_freq", float("inf"))
                     
-                    if clock.rate > 0:  # only check clocks with a defined rate
-                        if clock.rate < spec_min:
+                    if rate > 0:  # only check clocks with a defined rate
+                        if rate < spec_min:
                             violations.append(
                                 self._create_violation(
-                                    message=f"Clock {clock_name!r} frequency {clock.rate/1e6:.0f} MHz "
-                                        f"is below specification {spec_min/1e6:.0f} MHz.",
+                                    message=f"Clock {clock_name!r} frequency {rate/1e6:g} MHz "
+                                        f"is below specification {spec_min/1e6:g} MHz.",
                                     impact="Device may malfunction; bus timeouts and I/O failures likely.",
                                     suggestion="Reduce the divider or increase the source frequency.",
-                                    location=f"/clocks/{clock_name}",
+                                    location=location,
                                     affected_nodes=[clock_name],
                                 )
                             )
                         
-                        if clock.rate > spec_max:
+                        if rate > spec_max:
                             violations.append(
                                 self._create_violation(
-                                    message=f"Clock {clock_name!r} frequency {clock.rate/1e9:.2f} GHz "
-                                        f"exceeds specification {spec_max/1e9:.2f} GHz.",
+                                    message=f"Clock {clock_name!r} frequency {rate/1e6:g} MHz "
+                                        f"exceeds specification {spec_max/1e6:g} MHz.",
                                     impact="The clock runs above the limit given in the constraints.",
                                     suggestion="Increase the divider or switch to a lower-frequency source.",
-                                    location=f"/clocks/{clock_name}",
+                                    location=location,
                                     affected_nodes=[clock_name],
                                 )
                             )
@@ -283,12 +313,24 @@ class CK106ClockSourceContention(BaseRule):
 
     code = "CK-106"
     name = "Clock Source Contention"
-    description = "Detect multiple devices contending on the same clock source."
+    description = (
+        "Devices must not assign different rates to one clock, nor may three or more "
+        "share a clock that has a single output and is no fixed oscillator."
+    )
     severity = "warning"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Check for multiple devices contending on a single clock source."""
-        violations: List[Violation] = []
+        violations: List[Violation] = [
+            self._create_violation(
+                message=problem.message,
+                impact="The device that probes last wins; the other one runs at a wrong rate.",
+                suggestion="Give both devices one rate, or a clock of their own.",
+                location=problem.node.path,
+                affected_nodes=[problem.node.name, problem.other.name],
+            )
+            for problem in assigned_rate_problems(model) if problem.other is not None
+        ]
 
         # Build a set of node names that are fixed-clock sources.
         # fixed-clocks (xin24m, xin32k, etc.) are reference oscillators and
@@ -301,6 +343,11 @@ class CK106ClockSourceContention(BaseRule):
             if "fixed-clock" in str(compat).lower():
                 fixed_clock_labels.add(dev_name)
                 fixed_clock_labels.add(f"&{dev_name}")
+        # model.devices has no node called *clock*, e.g. xin24m: clock-2
+        fixed = {node.path for node in model.nodes.values()
+                 if any("fixed-clock" in c for c in iter_compatibles(node))}
+        fixed_clock_labels |= {label for label, path in model.labels.items() if path in fixed}
+        fixed_clock_labels |= {model.nodes[path].name for path in fixed}
 
         # count device usage per clock
         clock_usage: dict = {}

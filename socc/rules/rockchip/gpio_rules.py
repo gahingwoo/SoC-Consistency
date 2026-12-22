@@ -3,6 +3,7 @@
 from typing import Any, Dict, List, Tuple
 
 from socc.bounds import check_bounds
+from socc.dt import aliases
 from socc.model import SoC
 from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
 
@@ -59,6 +60,15 @@ def _gpio_claims(model: SoC, device) -> List[Tuple[str, int, str]]:
             if target is not None and args:
                 claims.append((target.path, args[0], f"{model.ref_name(ref, target)}_{args[0]}"))
     return claims
+
+
+def _pin_names(model: SoC, device) -> List[str]:
+    """GPIOs of *device* as gpio1_5, in a compiled tree by /aliases (rk3588-base.dtsi,
+    ``gpio1 = &gpio1``)."""
+    if not model.phandles:
+        return [f"{c}_{pin}" for c, pin in _extract_gpio_claims(device)]
+    names = {path: alias for alias, path in aliases(model).items()}
+    return [f"{names[path]}_{pin}" for path, pin, _ in _gpio_claims(model, device) if path in names]
 
 
 def _is_regulator(node) -> bool:
@@ -154,13 +164,12 @@ class PIN202VoltageMismatch(BaseRule):
         # check GPIO connections per device
         if hasattr(model, "devices") and model.devices:
             for device_name, device in model.devices.items():
-                device_volt = device_voltage.get(device_name)
+                device_volt = device_voltage.get(device_name, device_voltage.get(device.name))
 
                 if device_volt is None:
                     continue
 
-                for controller, pin in _extract_gpio_claims(device):
-                    pin_name = f"{controller}_{pin}"
+                for pin_name in _pin_names(model, device):
                     # look up voltage for the GPIO group (e.g. gpio1, gpio2)
                     pin_group = pin_name.split("_")[0]  # e.g. "gpio1_pa5" -> "gpio1"
                     

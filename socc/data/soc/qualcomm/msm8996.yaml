@@ -66,4 +66,14 @@ security_blocks:
 max_trip: {millicelsius: 110000, boards: 12}
 # Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
 max_vqmmc_supply: {microvolt: 2950000, boards: 6}
+# Highest opp-hz of the CPUs and the GPU (IMX-001, QC-102)
+max_opp:
+  cpu: {hz: 2342400000, boards: 12}
+  gpu: {hz: 652800000, boards: 8}
+# Remote processors with firmware-name on all, two or more, boards that enable them
+# (QC-103)
+remoteprocs_with_firmware:
+  - "qcom,msm8996-adsp-pil"
+  - "qcom,msm8996-mss-pil"
+  - "qcom,msm8996-slpi-pil"
 # END GENERATED

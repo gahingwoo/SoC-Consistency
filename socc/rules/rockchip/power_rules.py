@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import yaml
 
@@ -204,6 +204,17 @@ class PD006OrphanedRegulator(BaseRule):
         return violations
 
 
+def _constraint(model: SoC, name: str, section: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Entry of the constraints for a regulator, or None.
+
+    The file may use the label or the regulator-name.  They are mostly equal
+    (rk3588-rock-5b-5bp-5t.dtsi, vdd_npu_s0), and a compiled tree only has the latter.
+    """
+    node = model.nodes.get(model.power_tree.nodes[name].path)
+    names = [name, *([str(node.properties.get("regulator-name")), node.name] if node else [])]
+    return next((section[n] for n in names if n in section), None)
+
+
 class PD002RegulatorNotDefined(BaseRule):
     """PD-002: Regulator Not Defined in Constraints"""
 
@@ -221,10 +232,8 @@ class PD002RegulatorNotDefined(BaseRule):
         # constraints are passed via context
         constraints = context.metadata.get("constraints", {})
         if "regulators" in constraints:
-            defined_regulators = set(constraints["regulators"].keys())
-            
             for reg_name in model.power_tree.nodes.keys():
-                if reg_name not in defined_regulators:
+                if _constraint(model, reg_name, constraints["regulators"]) is None:
                     violations.append(
                         self._create_violation(
                             message=f"Regulator {reg_name!r} is not declared in the SoC constraints.",
@@ -267,8 +276,8 @@ class PD004VoltageOutOfRange(BaseRule):
             regulators = constraints["regulators"]
             
             for reg_name, regulator in model.power_tree.nodes.items():
-                if reg_name in regulators:
-                    spec = regulators[reg_name]
+                spec = _constraint(model, reg_name, regulators)
+                if spec is not None:
                     spec_min = spec.get("min_voltage", 0)
                     spec_max = spec.get("max_voltage", float("inf"))
                     

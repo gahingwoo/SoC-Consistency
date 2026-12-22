@@ -180,4 +180,16 @@ shared_interrupts:
 max_trip: {millicelsius: 115000, boards: 3}
 # Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
 max_vqmmc_supply: {microvolt: 2950000, boards: 1}
+# Highest opp-hz of the CPUs and the GPU (IMX-001, QC-102)
+max_opp:
+  cpu: {hz: 2553600000, boards: 3}
+  gpu: {hz: 800000000, boards: 3}
+# Remote processors with firmware-name on all, two or more, boards that enable them
+# (QC-103)
+remoteprocs_with_firmware:
+  - "qcom,sa8775p-adsp-pas"
+  - "qcom,sa8775p-cdsp0-pas"
+  - "qcom,sa8775p-cdsp1-pas"
+  - "qcom,sa8775p-gpdsp0-pas"
+  - "qcom,sa8775p-gpdsp1-pas"
 # END GENERATED

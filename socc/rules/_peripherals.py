@@ -1,13 +1,15 @@
 """Find SoC peripherals by what the device tree says, not by parts of a name.
 
 unclocked_controllers is shared by the vendor rules AW-101 and ML-101,
-pad_supplies_above by ML-202 and QC-202.
+pad_supplies_above by ML-202 and QC-202, assigned_rate_problems by CK-106, AW-102
+and ML-102, operating_points by IMX-001 and QC-102.
 """
 
 import re
-from typing import Iterator, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 from socc.model import SoC, IRNode
+from socc.model.soc import _flatten
 
 from .base import iter_compatibles
 
@@ -67,3 +69,74 @@ def pad_supplies_above(model: SoC, microvolt: int) -> Iterator[Tuple[IRNode, str
                     volts = volts[0] if volts else None
                 if type(volts) is int and volts > microvolt:
                     yield node, prop, regulator, volts
+
+
+class RateProblem(NamedTuple):
+    node: IRNode
+    other: Optional[IRNode]  # the device that wants another rate
+    message: str
+
+
+def _is_around(a: IRNode, b: IRNode) -> bool:
+    return b.path.startswith(a.path.rstrip("/") + "/")
+
+
+def assigned_rate_problems(model: SoC) -> Iterator[RateProblem]:
+    """Rates of ``assigned-clock-rates`` that cannot take effect as written.
+
+    The rates belong to ``assigned-clocks`` by position, so no mainline board of the
+    supported SoCs has more rates than clocks.  Nor do two enabled devices ask for
+    different rates of one clock, except where one of them comes first by design: the
+    clock controller itself (rk3328.dtsi, cru and the video decoder) and a node around
+    the other one (imx8mp-skov-revb-lt6.dts, bridge@5c in blk-ctrl@32ec0000).
+    0 leaves a clock as it is (meson-gxbb.dtsi, "Do Nothing").
+    """
+    wanted: Dict[Tuple[str, Tuple[Any, ...]], List[Tuple[int, IRNode]]] = {}
+    for node in model.nodes.values():
+        if "assigned-clock-rates" not in node.properties or not model.is_enabled(node):
+            continue
+        rates = _flatten(node.properties["assigned-clock-rates"])
+        clocks = list(model.phandle_args(node.properties.get("assigned-clocks", []), "#clock-cells"))
+        if len(rates) > len(clocks) and all(target is not None for _, target, _ in clocks):
+            yield RateProblem(node, None, (
+                f"Device {node.name!r} has {len(rates)} assigned-clock-rates for "
+                f"{len(clocks)} assigned-clocks; the surplus rates apply to no clock."))
+        for (ref, provider, args), rate in zip(clocks, rates):
+            if provider is None or provider is node or type(rate) is not int or not rate:
+                continue
+            earlier = wanted.setdefault((provider.path, tuple(args)), [])
+            for other_rate, other in earlier:
+                if other_rate != rate and not _is_around(other, node) and not _is_around(node, other):
+                    clock = " ".join([model.ref_name(ref, provider), *map(str, args)])
+                    yield RateProblem(node, other, (
+                        f"Clock {clock!r} is assigned {rate:,} Hz by {node.name!r} and "
+                        f"{other_rate:,} Hz by {other.name!r}."))
+            earlier.append((rate, node))
+
+
+def operating_points(model: SoC, block: str) -> Iterator[Tuple[IRNode, int]]:
+    """Yield (OPP node, frequency in Hz) of the enabled OPPs of the "cpu" or "gpu".
+
+    Basis: imx8mp.dtsi, ``operating-points-v2 = <&a53_opp_table>`` of cpu@0, and
+    sm8250.dtsi, the opp-table in gpu@3d00000.  Shared with scripts/gen_soc_data.py.
+    """
+    tables: Dict[str, IRNode] = {}
+    for node in model.nodes.values():
+        if block == "cpu" and node.properties.get("device_type") != "cpu":
+            continue
+        if block == "gpu" and not re.fullmatch(r"gpu(@.*)?", node.name):
+            continue
+        for _, table, _ in model.phandle_args(node.properties.get("operating-points-v2", []), None):
+            if table is not None:
+                tables[table.path] = table
+    for table in tables.values():
+        for opp in table.children:
+            rate = opp.properties.get("opp-hz")
+            while isinstance(rate, list) and rate and isinstance(rate[0], list):
+                rate = rate[0]
+            if not isinstance(rate, list) or not model.is_enabled(opp):
+                continue
+            # `/bits/ 64 <...>` in source, two 32-bit cells in a decompiled binary
+            width = 1 if getattr(rate, "bits", 32) == 64 else 2
+            if len(rate) >= width and all(type(cell) is int for cell in rate[:width]):
+                yield opp, rate[0] if width == 1 else rate[0] << 32 | rate[1]

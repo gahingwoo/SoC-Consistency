@@ -10,6 +10,7 @@ import yaml
 # "numbers" maps a name to a number, "lists" maps a name to numbers.
 _SECTIONS = {
     "regulators": "entries",
+    "consumer_current_ma": "numbers",
     "clocks": "entries",
     "clock_dividers": "lists",
     "gpio_voltage": "numbers",

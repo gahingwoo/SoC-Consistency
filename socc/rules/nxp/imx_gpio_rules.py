@@ -8,14 +8,14 @@ IMX-301  IOMUXC pin controller missing
     keeps its power-on default and most peripherals are unroutable.
 
 IMX-302  GPIO pin index out of range
-    Each i.MX GPIO bank has exactly 32 lines (0-31).  A ``gpio_allocation``
-    entry referencing pin >= 32 points at a nonexistent line and panics the
-    driver at probe.
+    A GPIO bank has 32 lines or fewer.  A GPIO specifier in the tree that names
+    another line fails at probe.
 """
 
 import re
 from typing import Dict, List
 
+from socc.bounds import check_bounds
 from socc.model import SoC, Violation
 from .._scmi import PINCTRL, scmi_protocol
 from ..base import BaseRule, CheckContext, iter_compatibles
@@ -75,20 +75,24 @@ class IMX301IomuxcMissing(BaseRule):
 
 
 class IMX302GpioPinOutOfRange(BaseRule):
-    """IMX-302: GPIO pin index exceeds the 32-line bank width."""
+    """IMX-302: GPIO pin index does not exist in the bank.
+
+    In a device tree the lines are those of ``gpio-ranges``, as in BND-001: gpio1 to
+    gpio3 of imx8mp.dtsi have 30, 21 and 30 of 32.
+    """
 
     code = "IMX-302"
     name = "GPIO Pin Index Out of Range (i.MX)"
     description = (
-        "i.MX GPIO banks are 32 bits wide; valid pin indices are 0-31.  A "
-        "reference to pin 32 or higher addresses a line that does not exist."
+        "A GPIO specifier must use a line that exists in the bank.  i.MX GPIO banks "
+        "are 32 bits wide, and some have fewer lines."
     )
     severity = "error"
 
     _BANK_WIDTH = 32
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        """Validate GPIO pin indices from constraint metadata.
+        """Validate GPIO pin indices of the tree and of the constraint metadata.
 
         Constraint format:
             {
@@ -98,7 +102,16 @@ class IMX302GpioPinOutOfRange(BaseRule):
                 }
             }
         """
-        violations: List[Violation] = []
+        violations: List[Violation] = [
+            self._create_violation(
+                message=f"{issue.node_name}: {issue.prop_name}: {issue.description}.",
+                impact="The controller has no such line; the request fails at probe.",
+                suggestion=issue.suggestion,
+                location=issue.node_path,
+                affected_nodes=[issue.node_name, issue.resource],
+            )
+            for issue in check_bounds(model).issues if issue.rule_id == "BND-001"
+        ]
 
         constraints = context.metadata.get("constraints", {})
         gpio_alloc: Dict[str, dict] = constraints.get("gpio_allocation", {})

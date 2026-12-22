@@ -5,16 +5,24 @@ IMX-001  ARM PLL Frequency Limit
     Programming the PLL for a higher output corrupts the clock tree and
     causes an immediate system hang.
 
+    In a device tree the operating points of the CPUs are compared with those of
+    the mainline boards of the SoC, 1800 MHz at most on i.MX 8M Plus.
+
 IMX-002  DRAM Power Before SoC Core
     NXP Application Note AN13486 mandates that NVCC_DRAM / VDD_DRAM must
     reach its target voltage *before* VDD_SOC is enabled.  Violating this
     order causes DRAM PHY calibration to fail and the SoC will not boot.
+    (Unverified: nothing in mainline states this order.  In a device tree the rule
+    also reports a DRAM rail that takes its input from VDD_SOC.)
 """
 
+import re
 from collections import deque
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from socc.model import SoC, Violation
+from .._mainline import mainline_data
+from .._peripherals import operating_points
 from ..base import BaseRule, CheckContext
 
 
@@ -76,19 +84,41 @@ _ARM_PLL_CLOCK_NAMES = {
 
 
 class IMX001ArmPllFreqLimit(BaseRule):
-    """IMX-001: ARM PLL frequency must not exceed 1800 MHz on i.MX 8M Plus."""
+    """IMX-001: ARM PLL frequency must not exceed 1800 MHz on i.MX 8M Plus.
+
+    The clock names below are those of a hand-built model.  In a device tree the
+    CPU rates are the OPPs, e.g. opp-1800000000 in the a53_opp_table of imx8mp.dtsi.
+    `max_opp` in the data file is the highest one on any mainline board of the SoC.
+    """
 
     code = "IMX-001"
     name = "ARM PLL Frequency Limit (i.MX8M Plus)"
     description = (
         "The ARM PLL VCO output on i.MX 8M Plus is rated at a maximum of "
         f"{_IMX8MP_ARM_PLL_MAX_MHZ} MHz.  Exceeding this value causes clock "
-        "tree instability and system hang."
+        "tree instability and system hang.  The operating points of the CPUs must "
+        "not be above those of all mainline boards of the SoC."
     )
     severity = "error"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+
+        used = mainline_data(context.soc_name).get("max_opp", {}).get("cpu")
+        for opp, rate in operating_points(model, "cpu") if used else ():
+            if rate <= used["hz"]:
+                continue
+            violations.append(self._create_violation(
+                message=(
+                    f"CPU operating point {opp.name!r} is {rate / 1e6:g} MHz; the highest on "
+                    f"{used['boards']} mainline {context.soc_name} board(s) is "
+                    f"{used['hz'] / 1e6:g} MHz."
+                ),
+                impact="No mainline board runs the ARM PLL of this SoC so fast.",
+                suggestion="Check the datasheet of the part, then correct or remove the OPP.",
+                location=opp.path,
+                affected_nodes=[opp.name],
+            ))
 
         # Walk all clock nodes and inspect those matching ARM PLL names
         for clk_name, clk_node in model.clock_tree.clocks.items():
@@ -153,6 +183,25 @@ _SOC_CORE_SUPPLY_NAMES = {
 }
 
 
+def _dram_rails_fed_by_core(model: SoC) -> Iterator[Tuple[str, str]]:
+    """(DRAM rail, core rail above it in the supply chain), by regulator-name.
+
+    imx8mn-evk.dts: "NVCC_DRAM_1V1"; imx8mp-verdin.dtsi: "On-module +VDD_DDR (BUCK6)";
+    imx8mp-msc-sm2s.dtsi: "VCC_DRAM" and "VCC_SOC".
+    """
+    def rail(name: str) -> str:
+        node = model.nodes.get(model.power_tree.nodes[name].path)
+        text = str(node.properties.get("regulator-name", "")) if node is not None else ""
+        match = re.search(r"(?:nvcc|vcc|vdd)[-_ ]?(dram|ddr|soc)(?![a-z])", text.lower())
+        return "" if match is None else "core" if match.group(1) == "soc" else "dram"
+
+    for name in model.power_tree.nodes:
+        if rail(name) == "dram":
+            for source in model.power_tree.find_supply_chain(name)[1:]:
+                if source in model.power_tree.nodes and rail(source) == "core":
+                    yield name, source
+
+
 class IMX002DramBeforeSocCore(BaseRule):
     """IMX-002: NVCC_DRAM must be powered up before VDD_SOC (i.MX 8M requirement)."""
 
@@ -179,6 +228,20 @@ class IMX002DramBeforeSocCore(BaseRule):
             name: reg for name, reg in nodes.items()
             if name.lower() in _SOC_CORE_SUPPLY_NAMES
         }
+
+        for dram, core in _dram_rails_fed_by_core(model):
+            violations.append(self._create_violation(
+                message=(
+                    f"DRAM supply {dram!r} takes its input from the SoC core supply {core!r}, "
+                    "so it cannot power up before it."
+                ),
+                impact="The DRAM rail follows the core rail, nor can it reach a higher voltage.",
+                suggestion="Check the schematic for the input of the DRAM regulator.",
+                location=nodes[dram].path,
+                affected_nodes=[dram, core],
+            ))
+        if violations:
+            return violations
 
         if not dram_regs or not core_regs:
             # Cannot validate — supply names not present in parsed model

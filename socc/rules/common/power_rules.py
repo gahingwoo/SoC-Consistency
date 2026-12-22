@@ -217,6 +217,16 @@ class PD007IOBeforeCoreSequence(BaseRule):
         return violations
 
 
+def _draw_ma(model: SoC, consumer: str, draws: Dict[str, float]) -> float:
+    """Current of *consumer*, which the user may name by node or label."""
+    if consumer in draws:
+        return draws[consumer]
+    node = model.devices.get(consumer)
+    names = [] if node is None else [
+        node.name, *(label for label, path in model.labels.items() if path == node.path)]
+    return next((draws[name] for name in names if name in draws), 0)
+
+
 class PD008CurrentOvercommit(BaseRule):
     """PD-008: Sum of device loads exceeds PMIC channel current limit."""
 
@@ -244,19 +254,27 @@ class PD008CurrentOvercommit(BaseRule):
 
         # Per-regulator current override from metadata (e.g. loaded from YAML constraints)
         current_overrides: dict = context.metadata.get("regulator_current_ma", {})
+        constraints = context.metadata.get("constraints", {})
+        explicit_draws: dict = constraints.get(
+            "consumer_current_ma", context.metadata.get("consumer_current_ma", {}))
 
         for reg_name, reg in model.power_tree.nodes.items():
             limit = reg.max_current_ma
+            node = model.nodes.get(reg.path)
+            # by label or, as a compiled tree has none, by regulator-name
+            names = [reg_name, *([str(node.properties.get("regulator-name"))] if node else [])]
             if limit <= 0:
                 # Check if constraint YAML provided a value
                 limit = current_overrides.get(reg_name, 0)
+            for name in names:
+                if limit <= 0:
+                    limit = constraints.get("regulators", {}).get(name, {}).get("max_current_ma", 0)
             if limit <= 0:
                 continue  # no limit known — skip
 
             # Estimate total draw
-            explicit_draws: dict = context.metadata.get("consumer_current_ma", {})
             if explicit_draws:
-                total = sum(explicit_draws.get(c, 0) for c in reg.consumers)
+                total = sum(_draw_ma(model, c, explicit_draws) for c in reg.consumers)
             else:
                 # Fall back to heuristic based on regulator type and consumer count
                 reg_type_key = "core" if _is_core_supply(reg) \
@@ -271,7 +289,8 @@ class PD008CurrentOvercommit(BaseRule):
                     self._create_violation(
                         message=(
                             f"[WARNING] PD-008 {reg_name} total theoretical load "
-                            f"({total}mA) exceeds PMIC channel limit ({limit}mA)"
+                            f"({total:g}mA) exceeds PMIC channel limit ({limit:g}mA)"
+                            + ("" if explicit_draws else "; the load is a rough guess per consumer")
                         ),
                         impact=(
                             "PMIC may enter over-current protection (OCP), causing "
@@ -281,7 +300,7 @@ class PD008CurrentOvercommit(BaseRule):
                             f"Reduce consumers on {reg_name!r}, split load across "
                             f"additional channels, or select a higher-current PMIC variant."
                         ),
-                        location=f"/regulators/{reg_name}",
+                        location=reg.path or f"/regulators/{reg_name}",
                         affected_nodes=[reg_name] + list(reg.consumers),
                     )
                 )

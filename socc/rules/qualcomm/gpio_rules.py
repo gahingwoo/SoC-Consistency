@@ -13,7 +13,9 @@ Common mistakes:
 import re
 from typing import List
 
+from socc.dt import console
 from socc.model import SoC, Violation
+from socc.model.soc import _flatten
 from .._mainline import mainline_data
 from .._peripherals import pad_supplies_above
 from ..base import BaseRule, CheckContext, iter_compatibles
@@ -108,13 +110,18 @@ class QC202TLMMVoltageConflict(BaseRule):
 
 
 class QC203UARTDebugNodeMissing(BaseRule):
-    """QC-203: Debug UART (GENI-SE or BAM UART) not declared."""
+    """QC-203: Debug UART (GENI-SE or BAM UART) not declared, or not enabled.
+
+    On every mainline board that has a stdout-path it names an enabled UART, e.g.
+    ``stdout-path = "serial0:115200n8"`` and ``&uart12 { status = "okay"; }`` in
+    sm8250-hdk.dts.  Boards without one (sm8250-xiaomi-pipa.dts) are not reported.
+    """
 
     code = "QC-203"
     name = "Debug UART Node Missing"
     description = (
         "Qualcomm boards typically expose a debug UART via the GENI Serial Engine (GSI). "
-        "Without the uart node and chosen/stdout-path, early boot messages are invisible."
+        "Without an enabled uart node that chosen/stdout-path names, early boot messages are invisible."
     )
     severity = "info"
 
@@ -126,6 +133,24 @@ class QC203UARTDebugNodeMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+
+        chosen = model.nodes.get("/chosen")
+        path = _flatten(chosen.properties.get("stdout-path", [])) if chosen else []
+        if path and not model.is_overlay:
+            uart, _ = console(model)
+            if uart is None or not model.is_enabled(uart):
+                violations.append(self._create_violation(
+                    message=(
+                        f"chosen/stdout-path names {str(path[0])!r}, "
+                        + ("which is no node or alias of this tree." if uart is None else
+                           f"but {uart.path} is not enabled.")
+                    ),
+                    impact="Boot failures are silent; the console shows nothing.",
+                    suggestion="Enable the UART, or correct stdout-path or the serial alias.",
+                    location=uart.path if uart is not None else "/chosen",
+                    affected_nodes=[uart.name] if uart is not None else ["chosen"],
+                ))
+                return violations
 
         has_uart = any(
             any(

@@ -14,6 +14,8 @@ import re
 from typing import List
 
 from socc.model import SoC, Violation
+from .._mainline import mainline_data
+from .._peripherals import operating_points
 from ..base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -71,13 +73,18 @@ class QC101GCCMissing(BaseRule):
 
 
 class QC102InvalidClockFrequency(BaseRule):
-    """QC-102: Clock frequency outside Qualcomm OPP table bounds."""
+    """QC-102: CPU or GPU operating point above those of the mainline boards.
+
+    E.g. opp-670000000 in the opp-table of gpu@3d00000 (sm8250.dtsi).  `max_opp` in
+    the data file is the highest one on any mainline board of the SoC.  The limits for
+    clocks of a hand-built model are rough and unverified.
+    """
 
     code = "QC-102"
     name = "Clock Frequency Outside OPP Bounds"
     description = (
-        "CPU or GPU clock frequencies must not exceed the maximum operating point "
-        "defined in the OPP table for the SoC."
+        "CPU or GPU operating points must not exceed the highest one that a mainline "
+        "board of the SoC has in its OPP tables."
     )
     severity = "warning"
 
@@ -88,6 +95,22 @@ class QC102InvalidClockFrequency(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+
+        for block, used in mainline_data(context.soc_name).get("max_opp", {}).items():
+            for opp, rate in operating_points(model, block):
+                if rate <= used["hz"]:
+                    continue
+                violations.append(self._create_violation(
+                    message=(
+                        f"{block.upper()} operating point {opp.name!r} is {rate / 1e6:g} MHz; the "
+                        f"highest on {used['boards']} mainline {context.soc_name} board(s) is "
+                        f"{used['hz'] / 1e6:g} MHz."
+                    ),
+                    impact=f"No mainline board runs the {block.upper()} of this SoC so fast.",
+                    suggestion="Check the speed grade of the part, then correct or remove the OPP.",
+                    location=opp.path,
+                    affected_nodes=[opp.name],
+                ))
 
         for node_name, clock_node in model.clock_tree.clocks.items():
             freq = clock_node.rate
@@ -125,7 +148,14 @@ class QC102InvalidClockFrequency(BaseRule):
 
 
 class QC103SubsystemFirmwareMissing(BaseRule):
-    """QC-103: DSP/subsystem firmware load path not declared."""
+    """QC-103: DSP/subsystem firmware load path not declared.
+
+    `remoteprocs_with_firmware` in the data file lists the compatibles that have a
+    firmware-name on every mainline board that enables them, e.g.
+    "qcom,sdm845-adsp-pas".  Without the property the driver looks for a generic file
+    name; the enabled "qcom,sm8250-adsp-pas" of sm8250-sony-xperia-edo-pdx203.dts does
+    so on purpose or by mistake, which is why that one is not listed.
+    """
 
     code = "QC-103"
     name = "Subsystem Firmware Node Missing"
@@ -140,6 +170,26 @@ class QC103SubsystemFirmwareMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+
+        expected = mainline_data(context.soc_name).get("remoteprocs_with_firmware", ())
+        for node in model.nodes.values():
+            compatibles = iter_compatibles(node)
+            if (model.is_overlay or not set(compatibles) & set(expected)
+                    or "firmware-name" in node.properties or not model.is_enabled(node)):
+                continue
+            violations.append(self._create_violation(
+                message=(
+                    f"Remote processor {node.name!r} ({compatibles[0]}) has no firmware-name, "
+                    f"unlike on every mainline {context.soc_name} board that enables it."
+                ),
+                impact=(
+                    "The driver looks for a generic file name; if there is none, the "
+                    "subsystem (audio, AI, modem) does not start."
+                ),
+                suggestion="Add firmware-name with the path of the firmware for this board.",
+                location=node.path,
+                affected_nodes=[node.name],
+            ))
 
         # Check if any remoteproc/subsystem node is present
         has_remoteproc = any(
