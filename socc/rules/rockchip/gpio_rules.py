@@ -67,6 +67,16 @@ def _is_regulator(node) -> bool:
     return any(c.startswith("regulator-") for c in iter_compatibles(node))
 
 
+def _are_peer_hubs(model: SoC, paths: List[str]) -> bool:
+    """The USB 2 and USB 3 halves of one hub chip share its reset line
+    (rk3399-puma.dtsi: hub_2_0 and hub_3_0 name each other in ``peer-hub``)."""
+    if len(paths) != 2:
+        return False
+    peers = [t.path for _, t, _ in model.phandle_args(
+        model.nodes[paths[0]].properties.get("peer-hub", []), None) if t is not None]
+    return peers == [paths[1]]
+
+
 class PIN201DuplicateDefinition(BaseRule):
     """PIN-201: GPIO Pin Duplicate Definition"""
 
@@ -91,7 +101,8 @@ class PIN201DuplicateDefinition(BaseRule):
 
         # report pins claimed by multiple devices
         for pin_name, devices in pin_definitions.values():
-            if model.nodes and all(_is_regulator(model.nodes[d]) for d in devices):
+            if model.nodes and (all(_is_regulator(model.nodes[d]) for d in devices)
+                                or _are_peer_hubs(model, devices)):
                 continue
             if len(devices) > 1:
                 violations.append(
@@ -209,6 +220,8 @@ class PIN203PadConflict(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Report every pad with more than one enabled owner."""
         optional = _OPTIONAL_SIGNAL_GROUPS.get(context.soc_name, set())
+        optional_pads: Dict[Tuple[int, int], Dict[str, str]] = {}
+        functions: Dict[Tuple[int, int, str], Any] = {}  # pad, node path -> function
         owners: Dict[Tuple[int, int], Dict[str, str]] = {}  # pad -> node path -> group
         violations: List[Violation] = []
         for node in model.nodes.values():
@@ -227,9 +240,18 @@ class PIN203PadConflict(BaseRule):
                 for bank, pin, func in zip(cells[0::4], cells[1::4], cells[2::4]):
                     if not (isinstance(bank, int) and isinstance(pin, int)):
                         continue
+                    functions.setdefault((bank, pin, node.path), func)
                     if group.name in optional and func != 0:
+                        optional_pads.setdefault((bank, pin), {})[node.path] = group.name
                         continue
                     owners.setdefault((bank, pin), {}).setdefault(node.path, group.name)
+
+        for (bank, pin), claims in optional_pads.items():
+            # The exemption covers reuse as a plain GPIO only; a second
+            # peripheral function on the same pad is still a conflict.
+            others = owners.get((bank, pin), {})
+            if any(functions[bank, pin, path] != 0 for path in others):
+                others.update({p: g for p, g in claims.items() if p not in others})
 
         for (bank, pin), claims in owners.items():
             if len(claims) < 2:
@@ -243,6 +265,45 @@ class PIN203PadConflict(BaseRule):
                 location=list(claims)[-1],
                 affected_nodes=[pad, *claims],
             ))
+        return violations
+
+
+class PIN204InvalidPad(BaseRule):
+    """PIN-204: Pad Does Not Exist
+
+    Basis: rk3588-base-pinctrl.dtsi and rk3576-pinctrl.dtsi, whose entries are
+    <bank pin function &config> with pin 0-31, and the gpio-bank nodes of
+    rk3588-base.dtsi / rk3576.dtsi, which give the number of banks.
+    """
+
+    code = "PIN-204"
+    name = "Pad Does Not Exist"
+    description = "rockchip,pins must name an existing bank and pin with numeric values."
+    severity = "error"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        """Check every pinctrl group."""
+        banks = sum("rockchip,gpio-bank" in iter_compatibles(n) for n in model.nodes.values())
+        violations: List[Violation] = []
+        for node in model.nodes.values():
+            cells = _flatten(node.properties.get("rockchip,pins", []))
+            for i in range(0, len(cells) - 3, 4):
+                bank, pin, func = cells[i:i + 3]
+                if not all(type(c) is int for c in (bank, pin, func)):
+                    problem = f"<{bank} {pin} {func}> is not numeric; run the C preprocessor first"
+                elif not 0 <= pin < 32:
+                    problem = f"bank {bank} has no pin {pin} (valid: 0-31)"
+                elif banks and not 0 <= bank < banks:
+                    problem = f"there is no GPIO bank {bank} (valid: 0-{banks - 1})"
+                else:
+                    continue
+                violations.append(self._create_violation(
+                    message=f"Pinctrl group {node.name}: {problem}.",
+                    impact="The group cannot be applied, so its device does not get its pads.",
+                    suggestion="Correct the rockchip,pins entry.",
+                    location=node.path,
+                    affected_nodes=[node.name],
+                ))
         return violations
 
 
@@ -297,6 +358,7 @@ def register_rockchip_gpio_rules(registry, soc_name: str) -> None:
     registry.register(PIN201DuplicateDefinition(), soc_name)
     registry.register(PIN202VoltageMismatch(), soc_name)
     registry.register(PIN203PadConflict(), soc_name)
+    registry.register(PIN204InvalidPad(), soc_name)
     registry.register(BND001GpioOutOfRange(), soc_name)
     registry.register(BND002DmaOutOfRange(), soc_name)
     registry.register(BND003PwmOutOfRange(), soc_name)

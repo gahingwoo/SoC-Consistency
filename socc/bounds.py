@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from socc.model import SoC, IRNode
+from socc.model.soc import _flatten
 
 
 # ── SoC hardware-limits database ─────────────────────────────────────────────
@@ -190,6 +191,37 @@ def _entries(
         for ref, target, args in soc.phandle_args(prop_val, cells_prop)
         if target is not None and not _is_bus_client(target)
     ]
+
+
+def _gpio_interrupts(soc: SoC, node: IRNode) -> List[Tuple[str, Any, str, int]]:
+    """GPIO lines *node* uses as interrupts or hogs: (prop, value, bank, pin).
+
+    Rockchip banks are interrupt controllers with <pin flags> specifiers
+    (rk3588-base.dtsi, gpio0: ``#interrupt-cells = <2>``); a ``gpio-hog`` child
+    names pins of its parent bank as <pin flags>.
+    """
+    found = []
+    if "interrupts-extended" in node.properties:
+        value = node.properties["interrupts-extended"]
+        for ref, target, args in soc.phandle_args(value, "#interrupt-cells"):
+            if target is not None and args and _is_rockchip_bank(target):
+                found.append(("interrupts-extended", value, soc.ref_name(ref, target), args[0]))
+    elif "interrupts" in node.properties:
+        bank = soc.interrupt_parent(node)
+        if bank is not None and _is_rockchip_bank(bank):
+            value = node.properties["interrupts"]
+            found += [("interrupts", value, bank.name, pin)
+                      for pin in _flatten(value)[0::2] if type(pin) is int]
+    if "gpio-hog" in node.properties and node.parent is not None \
+            and _is_rockchip_bank(node.parent):
+        value = node.properties.get("gpios", [])
+        found += [("gpios", value, node.parent.name, pin)
+                  for pin in _flatten(value)[0::2] if type(pin) is int]
+    return found
+
+
+def _is_rockchip_bank(node: IRNode) -> bool:
+    return "rockchip,gpio-bank" in _flatten(node.properties.get("compatible", []))
 
 
 def _is_bus_client(node: IRNode) -> bool:
@@ -357,6 +389,18 @@ def _audit_node(node: IRNode, soc: SoC) -> List[BoundsIssue]:
                             f"valid indices are 0–{limit - 1}"
                         ),
                     ))
+
+    for prop_name, prop_val, bank, pin in _gpio_interrupts(soc, node) if soc.nodes else []:
+        limit = _gpio_pin_limit(soc_name, bank.lower())
+        if pin >= limit:
+            issues.append(BoundsIssue(
+                severity="FATAL", rule_id="BND-001",
+                node_path=node.path, node_name=node.name,
+                prop_name=prop_name, prop_value=str(prop_val),
+                resource=bank, index_used=pin, index_max=limit - 1,
+                description=f"Pin index {pin} is out of range for {bank} (valid: 0–{limit - 1})",
+                suggestion=f"{bank} has {limit} pins; use an index 0–{limit - 1}",
+            ))
 
     return issues
 
