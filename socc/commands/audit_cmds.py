@@ -40,16 +40,8 @@ def audit_bindings(dts_file: str, target: str, soc: Optional[str],
     from socc.rules.common.compat_rules import COMP101DeprecatedVendorBinding
     from socc.rules.base import CheckContext
 
-    use_color = color
-    resolved_soc = soc or "auto"
-    if resolved_soc == "auto":
-        resolved_soc = auto_detect_soc(Path(dts_file).name)
-
-    try:
-        model = parse_dts_file(dts_file, resolved_soc)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    model = load_model(dts_file, soc)
+    resolved_soc = model.name
 
     rule = COMP101DeprecatedVendorBinding()
     context = CheckContext(soc_name=resolved_soc)
