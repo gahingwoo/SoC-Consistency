@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Tuple
 
 from socc.bounds import check_bounds
 from socc.model import SoC
-from socc.rules.base import BaseRule, Violation, CheckContext
+from socc.rules.base import BaseRule, Violation, CheckContext, iter_compatibles
 
 
 def _flatten(value: Any) -> List[Any]:
@@ -44,6 +44,29 @@ def _extract_gpio_claims(device) -> List[Tuple[str, int]]:
     return claims
 
 
+def _gpio_claims(model: SoC, device) -> List[Tuple[str, int, str]]:
+    """Return ``(controller key, pin, printable pin)`` for each GPIO of *device*.
+
+    Hand-built models without a node index are read by shape.
+    """
+    if not model.nodes:
+        return [(c, pin, f"{c}_{pin}") for c, pin in _extract_gpio_claims(device)]
+    claims = []
+    for prop, value in device.properties.items():
+        if prop not in ("gpio", "gpios") and not prop.endswith(("-gpio", "-gpios")):
+            continue
+        for ref, target, args in model.phandle_args(value, "#gpio-cells"):
+            if target is not None and args:
+                claims.append((target.path, args[0], f"{model.ref_name(ref, target)}_{args[0]}"))
+    return claims
+
+
+def _is_regulator(node) -> bool:
+    """Regulators may share one enable GPIO: rk3588-rock-5b-plus.dts drives
+    vcc3v3_pcie2x1l0 and vcc3v3_4g from the same GPIO1_D2."""
+    return any(c.startswith("regulator-") for c in iter_compatibles(node))
+
+
 class PIN201DuplicateDefinition(BaseRule):
     """PIN-201: GPIO Pin Duplicate Definition"""
 
@@ -56,23 +79,20 @@ class PIN201DuplicateDefinition(BaseRule):
         """Check for GPIO pins claimed by more than one device."""
         violations: List[Violation] = []
         
-        # count usage per pin
-        pin_definitions: Dict[str, List[str]] = {}
+        # users per pin; regulators and other non-device nodes claim pins too
+        pin_definitions: Dict[Tuple[str, int], Tuple[str, List[str]]] = {}
+        for device_name, device in (model.nodes or model.devices).items():
+            if not model.is_enabled(device):
+                continue
+            for controller, pin, pin_name in _gpio_claims(model, device):
+                _, users = pin_definitions.setdefault((controller, pin), (pin_name, []))
+                if device_name not in users:
+                    users.append(device_name)
 
-        # walk device list
-        if hasattr(model, "devices") and model.devices:
-            for device_name, device in model.devices.items():
-                if not model.is_enabled(device):
-                    continue
-                for controller, pin in _extract_gpio_claims(device):
-                    pin_name = f"{controller}_{pin}"
-                    if pin_name not in pin_definitions:
-                        pin_definitions[pin_name] = []
-                    if device_name not in pin_definitions[pin_name]:
-                        pin_definitions[pin_name].append(device_name)
-        
         # report pins claimed by multiple devices
-        for pin_name, devices in pin_definitions.items():
+        for pin_name, devices in pin_definitions.values():
+            if model.nodes and all(_is_regulator(model.nodes[d]) for d in devices):
+                continue
             if len(devices) > 1:
                 violations.append(
                     self._create_violation(
@@ -190,10 +210,15 @@ class PIN203PadConflict(BaseRule):
         """Report every pad with more than one enabled owner."""
         optional = _OPTIONAL_SIGNAL_GROUPS.get(context.soc_name, set())
         owners: Dict[Tuple[int, int], Dict[str, str]] = {}  # pad -> node path -> group
+        violations: List[Violation] = []
         for node in model.nodes.values():
+            if not model.is_enabled(node) or "fixed-clock" in iter_compatibles(node):
+                # Linux creates no device for a fixed-clock, so its pinctrl
+                # state is never applied (rk356x-base.dtsi: xin32k).
+                continue
             states = [v for p, v in node.properties.items()
                       if p.startswith("pinctrl-") and p[8:].isdigit()]
-            if not states or not model.is_enabled(node):
+            if not states:
                 continue
             for _, group, _ in model.phandle_args(states, None):
                 if group is None:
@@ -206,7 +231,6 @@ class PIN203PadConflict(BaseRule):
                         continue
                     owners.setdefault((bank, pin), {}).setdefault(node.path, group.name)
 
-        violations: List[Violation] = []
         for (bank, pin), claims in owners.items():
             if len(claims) < 2:
                 continue

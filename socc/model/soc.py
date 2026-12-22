@@ -48,6 +48,13 @@ class SoC:
             path = self.labels.get(ref.lstrip("&"))
         return self.nodes.get(path) if path else None
 
+    @staticmethod
+    def ref_name(ref: Union[str, int], target: Optional[IRNode]) -> str:
+        """Readable name of a reference: its label, else the target's node name."""
+        if isinstance(ref, str) and not ref.startswith("&{"):
+            return ref.lstrip("&")
+        return target.name if target is not None else str(ref)
+
     def phandle_args(
         self, value: Any, cells_prop: Optional[str]
     ) -> Iterator[Tuple[Union[str, int], Optional[IRNode], List[int]]]:

@@ -174,6 +174,43 @@ def _iter_prop_entries(prop_val: Any, stride: Optional[int] = None) -> List[list
     return [prop_val]
 
 
+def _entries(
+    soc: SoC, prop_val: Any, cells_prop: str, stride: Optional[int] = None
+) -> List[Tuple[Optional[IRNode], list]]:
+    """Return ``(controller node, [name, index, ...])`` per phandle entry.
+
+    References are resolved through the model, which also handles flat lists,
+    empty ``<0>`` entries and the numeric phandles of a decompiled DTB.
+    Hand-built models without a node index fall back to splitting by shape.
+    """
+    if not soc.nodes:
+        return [(None, entry) for entry in _iter_prop_entries(prop_val, stride)]
+    return [
+        (target, [soc.ref_name(ref, target), *args])
+        for ref, target, args in soc.phandle_args(prop_val, cells_prop)
+        if target is not None and not _is_bus_client(target)
+    ]
+
+
+def _is_bus_client(node: IRNode) -> bool:
+    """True for chips on an I2C or SPI bus.
+
+    Expanders and fan controllers have their own channel counts, unrelated to
+    the SoC limits used here (rk3568-radxa-cm3j-rpi-cm4.dts: ``emc2301``).
+    """
+    return node.parent is not None and node.parent.name.split("@")[0] in ("i2c", "spi")
+
+
+def _is_single_pwm(node: Optional[IRNode]) -> bool:
+    """Rockchip describes every PWM output as its own node (rk3588-base.dtsi,
+    rk3576.dtsi), so the only valid channel index is 0."""
+    if node is None:
+        return False
+    compatible = node.properties.get("compatible", [])
+    return any(str(c).startswith("rockchip,") and str(c).endswith("-pwm")
+               for c in (compatible if isinstance(compatible, list) else [compatible]))
+
+
 # gpios / cs-gpios: <&bank  pin  flags>  — pin is index [1]
 def _parse_gpio_prop(
     prop_val: Any,
@@ -225,7 +262,8 @@ def _parse_pwm_prop(
 
 # ── Node auditor ──────────────────────────────────────────────────────────────
 
-def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
+def _audit_node(node: IRNode, soc: SoC) -> List[BoundsIssue]:
+    soc_name = soc.name
     issues: List[BoundsIssue] = []
 
     for prop_name, prop_val in node.properties.items():
@@ -235,7 +273,7 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
             # prop_val may be a flat list: [&bank, pin, flags, &bank2, pin2, flags2, ...]
             # or a list-of-lists (one sub-list per <...> entry).
             # Check EVERY entry, not just the first (GPIO stride = 3 cells).
-            for entry in _iter_prop_entries(prop_val, stride=3):
+            for _, entry in _entries(soc, prop_val, "#gpio-cells", stride=3):
                 parsed = _parse_gpio_prop(entry)
                 if not parsed:
                     continue
@@ -264,7 +302,7 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
 
         # ── DMA ──────────────────────────────────────────────────────────────
         elif prop_name in ("dmas",):
-            for entry in _iter_prop_entries(prop_val):
+            for _, entry in _entries(soc, prop_val, "#dma-cells"):
                 parsed = _parse_dma_prop(entry)
                 if not parsed:
                     continue
@@ -293,12 +331,12 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
 
         # ── PWM ──────────────────────────────────────────────────────────────
         elif prop_name in ("pwms",):
-            for entry in _iter_prop_entries(prop_val):
+            for target, entry in _entries(soc, prop_val, "#pwm-cells"):
                 parsed = _parse_pwm_prop(entry)
                 if not parsed:
                     continue
                 ctrl, ch = parsed
-                limit = _pwm_channel_limit(soc_name)
+                limit = 1 if _is_single_pwm(target) else _pwm_channel_limit(soc_name)
                 if ch >= limit:
                     issues.append(BoundsIssue(
                         severity="FATAL",
@@ -328,10 +366,10 @@ def _audit_node(node: IRNode, soc_name: str) -> List[BoundsIssue]:
 def check_bounds(soc: SoC) -> BoundsReport:
     """Run physical-bounds audit on the SoC model."""
     report = BoundsReport()
-    for node in soc.devices.values():
+    for node in (soc.nodes or soc.devices).values():
         if not soc.is_enabled(node):
             continue  # only check active nodes
-        new_issues = _audit_node(node, soc.name)
+        new_issues = _audit_node(node, soc)
         report.checked_props += len(node.properties)
         report.issues.extend(new_issues)
     return report
