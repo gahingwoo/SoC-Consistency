@@ -305,7 +305,7 @@ def load_board(dts_file: str, soc: Optional[str] = None,
             dts_file, soc_name, include_dirs=list(include_paths),
             preprocess=do_preprocess or is_dtb(dts_file) or dts_file.lower().endswith(".dtb"))
     except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
+        click.echo(f"Error: failed to parse {dts_file}: {exc}", err=True)
         raise SystemExit(1)
     if soc_name == "unknown":
         model.name = detect_soc_from_model(model)

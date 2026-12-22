@@ -354,3 +354,14 @@ def test_reg_that_does_not_fit_the_cells_is_no_pass(tmp_path):
         uart@1000 { compatible = "a,b"; reg = <0 0x1000 0x100>; }; };""")
     report = check_memory(parse_dts_file(str(dts), "rk3576"))
     assert report.undecoded == ["/uart@1000"] and not report.pass_result
+
+
+@pytest.mark.parametrize("command", [analyze_memory, analyze_irq])
+def test_raw_source_needs_preprocess(command):
+    tree = ensure_tree()
+    raw = str(tree / DTS_DIR / "rk3576-rock-4d.dts")
+    assert CliRunner().invoke(command, [raw]).exit_code == 1
+    result = CliRunner().invoke(command, [
+        raw, "--preprocess", "--include", str(tree / "include"),
+        "--include", str(tree / "scripts/dtc/include-prefixes")])
+    assert result.exit_code == 0, result.output

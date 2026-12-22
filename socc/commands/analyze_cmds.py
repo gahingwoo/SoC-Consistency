@@ -6,17 +6,8 @@ import click
 
 from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, input_options, load_board,
-    parse_dts_file, Path, Optional,
+    Path, Optional,
 )
-
-
-def _load(dts_file: str, soc_name: str = "unknown"):
-    """Parse a DTS or a compiled DTB; exit with a message if that fails."""
-    from socc.preprocess import is_dtb
-    try:
-        return parse_dts_file(dts_file, soc_name, preprocess=is_dtb(dts_file))
-    except (ValueError, SyntaxError) as exc:  # ValueError: not preprocessed, not text
-        raise click.ClickException(f"failed to parse {dts_file}: {exc}")
 
 
 @click.group("analyze")
@@ -30,10 +21,12 @@ def analyze_group():
 @click.argument("dts_file", type=click.Path(exists=True))
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
-def analyze_memory(dts_file: str, color: bool, output: Optional[str]):
+@input_options
+def analyze_memory(dts_file: str, color: bool, output: Optional[str],
+                   do_preprocess: bool, include_paths: tuple):
     """Scan the CPU address map for overlapping or invalid regions.
 
-    Accepts a preprocessed DTS or a DTB.  Addresses are translated through
+    Accepts DTS source or a DTB.  Addresses are translated through
     ranges; only enabled nodes are compared.  Exits with 1 on an overlap.
 
     \b
@@ -42,7 +35,7 @@ def analyze_memory(dts_file: str, color: bool, output: Optional[str]):
     MM-007 (outside the ranges of the bus).
     """
     from socc.memmap import check_memory as _check_memory, render_memmap_report
-    soc_model = _load(dts_file)
+    soc_model = load_board(dts_file, None, do_preprocess, include_paths)
     report = _check_memory(soc_model)
     text = render_memmap_report(report, use_color=color and output is None)
     if output:
@@ -127,10 +120,12 @@ def analyze_bounds(dts_file: str, soc: str, fmt: str, color: bool, output: str,
               show_default=True)
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
-def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str):
+@input_options
+def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str,
+                do_preprocess: bool, include_paths: tuple):
     """Detect IRQ collisions, reserved-PPI use, and routing mismatches.
 
-    Accepts a preprocessed DTS or a DTB.  Lines that are shared by design are
+    Accepts DTS source or a DTB.  Lines that are shared by design are
     listed with the reason.  Exits with 1 on a CRITICAL or ERROR finding.
 
     \b
@@ -138,7 +133,7 @@ def analyze_irq(dts_file: str, soc: str, fmt: str, color: bool, output: str):
             IRQ-C03 (missing controller), IRQ-C04 (interrupt cells).
     """
     from socc.irqcheck import check_irq, render_irq_text, render_irq_json
-    model = _load(dts_file, soc or "generic")
+    model = load_board(dts_file, soc, do_preprocess, include_paths)
     report = check_irq(model)
     text = (render_irq_json(report) if fmt == "json"
             else render_irq_text(report, use_color=color and output is None))
