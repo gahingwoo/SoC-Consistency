@@ -43,9 +43,12 @@ _BANK_PINS = 32
 _PL330_LINES = 32
 _PWM_CHANNELS = 16  # hand-built models only
 
-# drivers/pinctrl/qcom/pinctrl-sc7280.c: .ngpios = 176, one more than gpio-ranges
-# in kodiak.dtsi.  The last one is the UFS reset, which boards use as GPIO 175.
-_GPIO_LINES = {"qcom,sc7280-pinctrl": 176}
+# .ngpios of the drivers that have one line more than gpio-ranges in the dtsi.
+# That line is the UFS reset, which boards use like a GPIO.
+_GPIO_LINES = {
+    "qcom,sc7280-pinctrl": 176,  # drivers/pinctrl/qcom/pinctrl-sc7280.c, kodiak.dtsi
+    "qcom,sa8775p-tlmm": 150,    # drivers/pinctrl/qcom/pinctrl-sa8775p.c, lemans.dtsi
+}
 
 # Number of PWM channels the mainline driver registers
 _PWM_NODE_CHANNELS = {
