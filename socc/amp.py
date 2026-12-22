@@ -11,16 +11,18 @@ This module loads both DTS models independently, then detects:
 
 AMP-001  Shared IRQ number used by both OS images
 AMP-002  GPIO pin claimed by both OS images (same pin, different function)
-AMP-003  Power domain Linux can gate that RTOS assumes always-on
-AMP-004  Memory-mapped peripheral register range overlap
+AMP-003  Power domain that Linux can gate while the RTOS uses it
+AMP-004  Register range or system memory used by both OS images
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
-from socc.model import SoC
+from socc import dt
+from socc.model import SoC, IRNode
+from socc.visualize.pinmap import rockchip_board_pads
 
 
 # ── Data structures ───────────────────────────────────────────────────────────
@@ -42,99 +44,37 @@ class AMPConflict:
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _get_compat(node) -> str:
-    compat = node.properties.get("compatible", "")
-    if isinstance(compat, (list, tuple)):
-        return " ".join(str(c) for c in compat).lower()
-    return str(compat).lower()
+def _irq_key(irq: dt.Interrupt) -> Optional[Tuple[str, str]]:
+    """(key, readable name) of an interrupt line that only one OS can own.
 
-
-def _is_enabled(node) -> bool:
-    return node.properties.get("status", "okay") in ("okay", "ok", "")
-
-
-def _parse_interrupts(node) -> List[int]:
-    """Extract the interrupt numbers from the node's `interrupts` property.
-
-    GIC-style entries are <type number flags> triples: only the second cell
-    of each entry is the IRQ number (the type and flags cells must not be
-    mistaken for IRQs).  Multi-entry properties parse as list-of-lists (one
-    sub-list per entry); a flat single-entry list is split into stride-3
-    chunks.
+    GIC PPIs (timer, PMU) exist once per CPU, so both sides use the same number
+    for different interrupts.  A line of another controller is known by the
+    controller and its first cell (gpio.txt: the pin).
     """
-    irqs_raw = node.properties.get("interrupts")
-    if irqs_raw is None:
-        return []
-    if isinstance(irqs_raw, (int, float)):
-        return [int(irqs_raw)]
-    if not isinstance(irqs_raw, (list, tuple)):
-        return []
-
-    # Normalise to a list of per-interrupt entries
-    if any(isinstance(v, (list, tuple)) for v in irqs_raw):
-        entries = [list(v) for v in irqs_raw if isinstance(v, (list, tuple))]
-    else:
-        flat: List[int] = []
-        for v in irqs_raw:
-            try:
-                flat.append(int(v))
-            except (TypeError, ValueError):
-                pass
-        entries = [flat[i:i + 3] for i in range(0, len(flat), 3)]
-
-    result: List[int] = []
-    for entry in entries:
-        cells: List[int] = []
-        for v in entry:
-            try:
-                cells.append(int(v))
-            except (TypeError, ValueError):
-                pass
-        if len(cells) >= 2:
-            result.append(cells[1])   # <type number flags> → number
-        elif len(cells) == 1:
-            result.append(cells[0])   # single-cell interrupt specifier
-    return result
-
-
-def _parse_reg_range(node) -> Optional[Tuple[int, int]]:
-    """Parse the node's `reg` property into a (base, size) tuple.
-
-    Handles both #address-cells/#size-cells = 1 (<base size>) and the 64-bit
-    2+2 form (<base_hi base_lo size_hi size_lo>).  Multi-entry reg properties
-    parse as list-of-lists; the first entry is used.
-    """
-    reg = node.properties.get("reg")
-    if isinstance(reg, (int, float)):
-        return (int(reg), 0)
-    if not isinstance(reg, (list, tuple)) or not reg:
+    if dt.is_gic(irq.controller):
+        if irq.cells and irq.cells[0] == 0:
+            return f"gic:{irq.cells[1]}", f"GIC SPI {irq.cells[1]}"
         return None
-
-    # Multi-entry reg → use the first entry
-    if isinstance(reg[0], (list, tuple)):
-        reg = reg[0]
-
-    cells: List[int] = []
-    for v in reg:
-        try:
-            cells.append(int(v))
-        except (TypeError, ValueError):
-            return None
-
-    if len(cells) >= 4:
-        # <base_hi base_lo size_hi size_lo> (#address-cells=2, #size-cells=2)
-        base = (cells[0] << 32) | cells[1]
-        size = (cells[2] << 32) | cells[3]
-        return (base, size)
-    if len(cells) >= 2:
-        return (cells[0], cells[1])
-    return (cells[0], 0)
+    if not irq.cells or type(irq.cells[0]) is not int:
+        return None
+    where = dt.regions(irq.controller)
+    key = f"{where[0][0]:#x}" if where else irq.controller.path
+    return f"{key}:{irq.cells[0]}", f"line {irq.cells[0]} of {irq.controller.name}"
 
 
-def _ranges_overlap(a: Tuple[int, int], b: Tuple[int, int]) -> bool:
-    a_end = a[0] + (a[1] or 4096)
-    b_end = b[0] + (b[1] or 4096)
-    return a[0] < b_end and b[0] < a_end
+def _overlap(a: Tuple[int, int], b: Tuple[int, int]) -> bool:
+    return a[0] < b[0] + max(b[1], 1) and b[0] < a[0] + max(a[1], 1)
+
+
+def _is_memory(node: IRNode) -> bool:
+    return node.properties.get("device_type") == "memory" or node.name.split("@")[0] == "memory"
+
+
+def _shared_block(node: IRNode) -> bool:
+    """Blocks that both sides have to touch: clocks, resets, power, pins, GPIO."""
+    return ("syscon" in dt.compatibles(node) or "pinctrl" in node.name
+            or any(p in node.properties for p in (
+                "#clock-cells", "#reset-cells", "#power-domain-cells", "gpio-controller")))
 
 
 # ── AMP-001: Shared IRQ ───────────────────────────────────────────────────────
@@ -143,39 +83,38 @@ def _ranges_overlap(a: Tuple[int, int], b: Tuple[int, int]) -> bool:
 def _find_irq_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
     conflicts: List[AMPConflict] = []
 
-    linux_irq_map: Dict[int, str] = {}   # irq → device name
-    for name, node in linux.devices.items():
-        if not _is_enabled(node):
-            continue
-        for irq in _parse_interrupts(node):
-            if irq > 0:
-                linux_irq_map[irq] = name
+    owners: Dict[str, str] = {}   # line → device name
+    for name, node in dt.devices(linux):
+        for irq in dt.interrupts(linux, node):
+            key = _irq_key(irq)
+            if key:
+                owners.setdefault(key[0], name)
 
-    for rtos_name, rtos_node in rtos.devices.items():
-        if not _is_enabled(rtos_node):
-            continue
-        for irq in _parse_interrupts(rtos_node):
-            if irq in linux_irq_map:
-                linux_name = linux_irq_map[irq]
+    seen: Set[Tuple[str, str]] = set()
+    for rtos_name, rtos_node in dt.devices(rtos):
+        for interrupt in dt.interrupts(rtos, rtos_node):
+            key = _irq_key(interrupt)
+            if key and key[0] in owners and (key[0], rtos_name) not in seen:
+                seen.add((key[0], rtos_name))
+                irq = key[1]
+                linux_name = owners[key[0]]
                 conflicts.append(AMPConflict(
                     code="AMP-001",
                     severity="FATAL",
                     resource_type="IRQ",
-                    resource_id=f"IRQ {irq}",
+                    resource_id=irq,
                     linux_node=linux_name,
                     rtos_node=rtos_name,
                     message=(
-                        f"IRQ {irq} is claimed by both Linux ({linux_name!r}) "
+                        f"{irq} is claimed by both Linux ({linux_name!r}) "
                         f"and RTOS ({rtos_name!r})."
                     ),
                     impact=(
-                        "Both cores will receive the interrupt.  Whichever OS "
-                        "handles it first may acknowledge the hardware, causing "
-                        "the other OS to miss the event, enter a fault state, "
-                        "or corrupt shared state."
+                        "Only one OS can own an interrupt line.  The other misses its "
+                        "events, or both acknowledge the same one."
                     ),
                     suggestion=(
-                        f"Assign IRQ {irq} exclusively to one core/OS via the "
+                        f"Assign {irq} exclusively to one core/OS via the "
                         f"interrupt controller's routing configuration.  "
                         f"Alternatively, use inter-processor communication (RPMsg "
                         f"or OpenAMP) to proxy events from the IRQ owner to the "
@@ -189,15 +128,20 @@ def _find_irq_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
 # ── AMP-002: GPIO pin conflict ────────────────────────────────────────────────
 
 
+def _pins(model: SoC) -> Dict[str, str]:
+    """Pads and their function: on Rockchip those that enabled nodes select."""
+    if model.is_built_on("rockchip"):
+        return {pad: use.get("function", "") for pad, use in rockchip_board_pads(model).items()}
+    return model.pinmux_config
+
+
 def _find_gpio_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
     conflicts: List[AMPConflict] = []
 
-    # Use pinmux_config which maps {pin_name: function}
-    linux_pins = linux.pinmux_config   # pin → function
-    rtos_pins  = rtos.pinmux_config
+    linux_pins = _pins(linux)   # pin → function
+    rtos_pins  = _pins(rtos)
 
-    shared = set(linux_pins) & set(rtos_pins)
-    for pin in shared:
+    for pin in sorted(set(linux_pins) & set(rtos_pins)):
         lf = linux_pins[pin]
         rf = rtos_pins[pin]
         # Different functions on the same pin → hard conflict
@@ -259,35 +203,30 @@ _ALWAYS_ON_KEYWORDS: FrozenSet[str] = frozenset({
     "always-on", "regulator-always-on", "wakeup-source",
 })
 
-_PM_KEYWORDS: FrozenSet[str] = frozenset({
-    "pm-domains", "power-domains",
-})
-
 
 def _find_power_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
     """Find power domains Linux may gate that RTOS assumes are always on."""
     conflicts: List[AMPConflict] = []
 
-    # Devices in RTOS that have regulator-always-on or no power-domains annotation
-    rtos_always_on_supplies: Set[str] = set()
-    for name, node in rtos.devices.items():
-        if not _is_enabled(node):
-            continue
-        for kw in _ALWAYS_ON_KEYWORDS:
-            if kw in node.properties:
-                rtos_always_on_supplies.add(name)
+    def domains(model: SoC, node: IRNode) -> Set[Tuple[str, Tuple[int, ...]]]:
+        return {(target.path, tuple(args)) for _, target, args in model.phandle_args(
+            node.properties.get("power-domains", []), "#power-domain-cells")
+            if target is not None}
 
-    # Supplies that Linux can turn off via runtime PM
-    linux_pm_gated: Dict[str, str] = {}   # supply_name → device using PM
-    for name, node in linux.devices.items():
-        if not _is_enabled(node):
-            continue
-        props = node.properties
-        if any(kw in props for kw in _PM_KEYWORDS):
-            # Cross-check against RTOS device names / node names
-            for rtos_name in rtos_always_on_supplies:
-                if rtos_name in name or name in rtos_name:
-                    linux_pm_gated[rtos_name] = name
+    users: Dict[Tuple[str, Tuple[int, ...]], str] = {}
+    gated: Dict[str, str] = {}  # path → Linux device with a power domain
+    for name, node in dt.devices(linux):
+        for domain in domains(linux, node):
+            users.setdefault(domain, name)
+            gated[node.path] = name
+
+    linux_pm_gated: Dict[str, str] = {}   # RTOS device → Linux device
+    for name, node in dt.devices(rtos):
+        for domain in domains(rtos, node):
+            if domain in users:
+                linux_pm_gated.setdefault(name, users[domain])
+        if node.path in gated and any(kw in node.properties for kw in _ALWAYS_ON_KEYWORDS):
+            linux_pm_gated.setdefault(name, gated[node.path])
 
     for rtos_dev, linux_dev in linux_pm_gated.items():
         conflicts.append(AMPConflict(
@@ -298,9 +237,8 @@ def _find_power_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
             linux_node=linux_dev,
             rtos_node=rtos_dev,
             message=(
-                f"RTOS device {rtos_dev!r} is marked always-on but Linux "
-                f"device {linux_dev!r} has Runtime PM that can gate the "
-                f"same power domain."
+                f"RTOS device {rtos_dev!r} depends on a power domain that Linux "
+                f"turns off when {linux_dev!r} is idle."
             ),
             impact=(
                 "If Linux powers down the domain via Runtime PM, the RTOS "
@@ -323,47 +261,75 @@ def _find_power_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
 def _find_mmio_conflicts(linux: SoC, rtos: SoC) -> List[AMPConflict]:
     conflicts: List[AMPConflict] = []
 
-    linux_ranges: List[Tuple[str, int, int]] = []
-    for name, node in linux.devices.items():
-        if _is_enabled(node):
-            r = _parse_reg_range(node)
-            if r:
-                linux_ranges.append((name, r[0], r[1]))
+    def blocks(model: SoC):
+        for name, node in dt.devices(model):
+            # The GIC is made to be shared; a bus only contains other blocks
+            if (dt.is_gic(node) or _is_memory(node)
+                    or {"simple-bus", "simple-pm-bus"} & set(dt.compatibles(node))):
+                continue
+            for region in dt.regions(node):
+                yield name, node, region
 
-    for rtos_name, rtos_node in rtos.devices.items():
-        if not _is_enabled(rtos_node):
+    linux_blocks = list(blocks(linux))
+    reported: Set[str] = set()
+    for rtos_name, rtos_node, region in blocks(rtos):
+        if rtos_name in reported:
             continue
-        rtos_r = _parse_reg_range(rtos_node)
-        if not rtos_r:
+        hits = [b for b in linux_blocks if _overlap(region, b[2])]
+        if not hits:
             continue
+        linux_name, linux_node, _ = next((b for b in hits if b[2][0] == region[0]), hits[0])
+        reported.add(rtos_name)
+        shared = _shared_block(rtos_node) or _shared_block(linux_node)
+        conflicts.append(AMPConflict(
+            code="AMP-004",
+            severity="WARNING" if shared else "ERROR",
+            resource_type="MMIO",
+            resource_id=f"0x{region[0]:x}",
+            linux_node=linux_name,
+            rtos_node=rtos_name,
+            message=(
+                f"MMIO range 0x{region[0]:x}+0x{region[1]:x} is mapped "
+                f"by both Linux ({linux_name!r}) and RTOS ({rtos_name!r})."
+            ),
+            impact=(
+                "Both sides use this controller (clocks, resets, power, pins or GPIO). "
+                "Writes to the same register can undo each other."
+                if shared else
+                "Two OS images driving the same peripheral registers will "
+                "corrupt each other's state."
+            ),
+            suggestion=(
+                "Let one OS own the controller, or make sure that the two never "
+                "change the same register."
+                if shared else
+                "Set status = \"disabled\" for the device in one of the two trees.  If both "
+                "need access, implement an RPC protocol over shared memory "
+                "(RPMsg / OpenAMP) where one OS owns the hardware."
+            ),
+        ))
 
-        for linux_name, la, ls in linux_ranges:
-            if _ranges_overlap((rtos_r[0], rtos_r[1]), (la, ls)):
-                if linux_name == rtos_name:
-                    continue  # same logical node — expected shared resource
+    # RTOS memory inside Linux memory needs a reserved-memory node on the Linux side
+    linux_ram = [r for _, n in dt.devices(linux) if _is_memory(n) for r in dt.regions(n)]
+    reserved = [r for n in linux.nodes.values()
+                if n.parent is not None and n.parent.name == "reserved-memory"
+                for r in dt.regions(n)]
+    for name, node in dt.devices(rtos):
+        for start, size in dt.regions(node) if _is_memory(node) else ():
+            if (any(_overlap((start, size), r) for r in linux_ram)
+                    and not any(r[0] <= start and start + size <= r[0] + r[1] for r in reserved)):
                 conflicts.append(AMPConflict(
                     code="AMP-004",
                     severity="ERROR",
-                    resource_type="MMIO",
-                    resource_id=f"0x{rtos_r[0]:x}",
-                    linux_node=linux_name,
-                    rtos_node=rtos_name,
-                    message=(
-                        f"MMIO range 0x{rtos_r[0]:x}+0x{rtos_r[1]:x} is mapped "
-                        f"by both Linux ({linux_name!r}) and RTOS ({rtos_name!r})."
-                    ),
-                    impact=(
-                        "Two OS images driving the same peripheral registers will "
-                        "corrupt each other's state and may crash both cores."
-                    ),
-                    suggestion=(
-                        f"Remove the device node from one OS DTS.  If both need "
-                        f"access, implement an RPC protocol over shared memory "
-                        f"(RPMsg / OpenAMP) where one OS owns the hardware and "
-                        f"the other makes requests."
-                    ),
+                    resource_type="MEMORY",
+                    resource_id=f"0x{start:x}",
+                    linux_node="memory",
+                    rtos_node=name,
+                    message=f"RTOS memory 0x{start:x}+0x{size:x} is also Linux system memory.",
+                    impact="Linux may allocate and overwrite the memory of the RTOS.",
+                    suggestion=("Add a /reserved-memory node with no-map for this range "
+                                "to the Linux tree."),
                 ))
-                break  # one conflict per RTOS node is enough
 
     return conflicts
 

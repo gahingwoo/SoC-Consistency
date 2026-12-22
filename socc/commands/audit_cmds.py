@@ -8,6 +8,7 @@ from socc.commands._shared import (
     ALL_SOC_CHOICES, FuzzySoCType, build_registry, auto_detect_soc,
     parse_dts_file, parse_dts_cached, Checker, Path, Optional,
 )
+from socc.commands._load import load_model
 
 
 @click.group("audit")
@@ -177,22 +178,20 @@ def audit_amp(linux_dts: str, rtos_dts: str, soc: Optional[str],
               color: Optional[bool]):
     """Detect resource conflicts in an AMP (Linux + RTOS) configuration.
 
+    Each tree has to enable only what its OS uses. Exits with 1 if both claim
+    the same interrupt, registers, power domain, memory or pin function.
+
     \b
     Examples:
         socc audit amp linux.dts zephyr.dts
         socc audit amp rock5b_linux.dts freertos_m0.dts --soc rk3588
     """
     from socc.amp import amp_audit as _amp_audit, render_amp_report
-    soc_name = soc or auto_detect_soc(Path(linux_dts).name)
-    try:
-        linux_model = parse_dts_file(linux_dts, soc_name)
-        rtos_model  = parse_dts_file(rtos_dts,  soc_name)
-    except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1)
+    linux_model = load_model(linux_dts, soc)
+    rtos_model = load_model(rtos_dts, soc or linux_model.name)
     conflicts = _amp_audit(linux_model, rtos_model)
     click.echo(render_amp_report(conflicts, linux_dts, rtos_dts, use_color=color))
-    if any(c.severity == "FATAL" for c in conflicts):
+    if any(c.severity in ("FATAL", "ERROR") for c in conflicts):
         raise SystemExit(1)
 
 
