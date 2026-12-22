@@ -127,11 +127,16 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
       rk3562-evb2-v10.dts (uart0) and rk3368-px5-evb.dts (uart4).  The boot
       loader already uses these pads.  rk3588-base.dtsi and rk3576.dtsi set
       pinctrl-0 on every UART, so there a missing one was removed.
+    * a PWM controller whose consumer selects the output pad: ac200-clk
+      ("pwm-clock") in sun50i-h6.dtsi (linux-next) has pwms = <&pwm 1 42 0> and
+      pinctrl-0 = <&pwm1_pin>, and sun50i-h6-tanix.dtsi only enables &pwm.
     """
     compatibles = iter_compatibles(node)
     if "i2c-gpio" in compatibles and "sda-gpios" in node.properties:
         return True
     if any(c == "rockchip,rk3399-sdhci-5.1" or c.startswith("i2c-mux-") for c in compatibles):
+        return True
+    if "#pwm-cells" in node.properties and _pwm_consumer_selects_pad(model, node):
         return True
     if not model.is_built_on("rockchip") or not any(c.endswith("-uart") for c in compatibles):
         return False
@@ -141,6 +146,21 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
         for other in model.nodes.values()
     )
     return dtsi_sets_no_pins and _is_console(model, node)
+
+
+def _pwm_consumer_selects_pad(model: SoC, controller) -> bool:
+    """True if an enabled consumer of *controller* has a PWM group in pinctrl-0."""
+    for consumer in model.nodes.values():
+        if ("pwms" not in consumer.properties or "pinctrl-0" not in consumer.properties
+                or not model.is_enabled(consumer)):
+            continue
+        used = model.phandle_args(consumer.properties["pwms"], "#pwm-cells")
+        if not any(p is not None and p.path == controller.path for _, p, _ in used):
+            continue
+        for _, group, _ in model.phandle_args(consumer.properties["pinctrl-0"], None):
+            if group is not None and str(group.properties.get("function", "")).startswith("pwm"):
+                return True
+    return False
 
 
 def _is_console(model: SoC, node) -> bool:

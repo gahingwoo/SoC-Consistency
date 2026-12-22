@@ -226,17 +226,9 @@ def regulator_node(model: SoC, name: str) -> Optional[IRNode]:
 
 
 def voltage_range(model: SoC, name: str) -> Tuple[Optional[float], Optional[float]]:
-    """(min, max) in volts; None for a limit the tree does not state.
-
-    The mapper fills ``Regulator.voltage_*`` with 3.3 V when a property is
-    missing, e.g. for vdd2_ddr_s3 in rk3588-rock-5b.dts.
-    """
+    """(min, max) in volts; None for a limit the tree does not state."""
     reg = model.power_tree.nodes[name]
-    node = regulator_node(model, name)
-    if node is None:  # model built by hand
-        return reg.voltage_min, reg.voltage_max
-    return (reg.voltage_min if "regulator-min-microvolt" in node.properties else None,
-            reg.voltage_max if "regulator-max-microvolt" in node.properties else None)
+    return reg.voltage_min, reg.voltage_max
 
 
 def voltage_text(model: SoC, name: str, digits: int = 3) -> str:
@@ -249,17 +241,8 @@ def voltage_text(model: SoC, name: str, digits: int = 3) -> str:
 
 
 def enable_delay_us(model: SoC, name: str) -> int:
-    """Time the kernel waits after enabling the regulator; 0 if none is stated.
-
-    regulator.yaml: regulator-enable-ramp-delay is a time in us, whereas
-    regulator-ramp-delay is a slope in uV/us for later voltage changes.
-    fixed-regulator.yaml: startup-delay-us.
-    """
-    node = regulator_node(model, name)
-    if node is None:
-        return model.power_tree.nodes[name].startup_delay_us
-    return sum(_count(node, prop, 0)
-               for prop in ("regulator-enable-ramp-delay", "startup-delay-us"))
+    """Time the kernel waits after enabling the regulator; 0 if none is stated."""
+    return model.power_tree.nodes[name].startup_delay_us
 
 
 def off_in_suspend(model: SoC, name: str) -> bool:

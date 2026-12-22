@@ -353,7 +353,7 @@ class OverlayMerger:
                 continue
             path, node = found
             self._record(path, node, contents, src_name)
-            DTSParser._merge_node(node, contents)
+            DTSParser([])._merge_node(node, contents, in_tree=False)
 
     def _record(self, path: str, target: Tree, contents: Tree, src_name: str) -> None:
         """Compare the properties of *contents* with what *target* has now."""

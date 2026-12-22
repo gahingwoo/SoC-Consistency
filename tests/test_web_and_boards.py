@@ -226,10 +226,10 @@ def test_tested_socs_are_socs():
 
 @pytest.mark.parametrize("data,message", [
     (b"", "no device tree"), (b"\0\0", "no device tree"), (b"\xff\xfe\x01", "neither text"),
-    (b"\xd0\x0d\xfe\xed", "cut short"), (b"hello world", "Expected '{', got a name .*x.dts:1"),
+    (b"\xd0\x0d\xfe\xed", "cut short"), (b"hello world", "got 'hello' at x.dts:1, .*not included"),
     (b'\n#include "a.dtsi"\n', "x.dts:2: a.dtsi: no such file"),
-    (b"/* a\n b */\n/ {\n  a = <1;\n};", "x.dts: Unclosed cell array"),
-    (b"/* a\n b */\n/ {\n  a = \"b;\n};", "x.dts:5"),
+    (b"/* a\n b */\n/ {\n  a = <1;\n};", "got ';' at x.dts:4"),
+    (b"/* a\n b */\n/ {\n  a = \"b;\n};", "Unclosed string literal at x.dts:4"),
     (b"/ { " + b"a { " * 5000, "x.dts"),
     (b"<script>alert(1)</script>", "x.dts"),
 ])
@@ -419,3 +419,9 @@ def test_offline(tmp_path, monkeypatch):
     monkeypatch.setenv("no_proxy", "*")
     with pytest.raises(boards.BoardDataError, match="cannot download"):
         boards.download("http://127.0.0.1:1/boards.json")
+
+
+@pytest.mark.parametrize("text", ['/include/ "/etc/hosts"', '/ { a = /incbin/("/etc/hosts"); };'])
+def test_source_in_memory_reads_no_file(text):
+    with pytest.raises(SourceError, match="cannot find"):
+        check_source(("/dts-v1/; " + text).encode())

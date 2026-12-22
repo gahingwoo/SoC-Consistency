@@ -27,6 +27,8 @@ import gen_rockchip_data  # noqa: E402
 import gen_soc_data  # noqa: E402
 from mainline_tree import DTS_DIR, ensure_tree, preprocess  # noqa: E402
 from socc.commands.core import check  # noqa: E402
+from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
+from socc.parser.dts_parser import parse_dts  # noqa: E402
 from socc.rules.common.compat_rules import _DEPRECATED_BINDINGS  # noqa: E402
 
 # (code, node name) -> number of boards, all of which were read in the dts sources.
@@ -392,3 +394,19 @@ def test_comp_101_only_suggests_names_that_mainline_uses():
     for old, entry in _DEPRECATED_BINDINGS.items():
         assert f'"{old}"' not in used
         assert not entry.replacement or f'"{entry.replacement}"' in used, old
+
+
+def test_pwm_whose_consumer_selects_the_pad():
+    """&pwm of sun50i-h6-tanix.dtsi in linux-next: ac200-clk has pwms and pinctrl-0."""
+    from socc.engine import Checker
+    from socc.commands._shared import build_registry
+    source = """/dts-v1/; / { compatible = "a,b", "allwinner,sun50i-h6"; #address-cells = <1>; #size-cells = <1>;
+        clk { compatible = "pwm-clock"; pwms = <&pwm 1 42 0>; %s };
+        pwm: pwm@300a000 { compatible = "allwinner,sun50i-h6-pwm"; reg = <0x300a000 0x400>; #pwm-cells = <3>; };
+        pinctrl@300b000 { compatible = "allwinner,sun50i-h6-pinctrl"; reg = <0x300b000 0x400>;
+            pwm1_pin: pwm1-pin { pins = "PB19"; function = "pwm1"; }; }; };"""
+    def codes(extra):
+        model = dts_to_soc(parse_dts(source % extra), "sun50i-h6")
+        return [v.code for v in Checker(build_registry()).check(model, "sun50i-h6")]
+    assert "PIN-301" not in codes("pinctrl-0 = <&pwm1_pin>;")
+    assert "PIN-301" in codes("")

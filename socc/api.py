@@ -37,9 +37,8 @@ _VENDORS = {
 
 _DTB_MAGIC = b"\xd0\x0d\xfe\xed"
 _LINE_NUMBER = re.compile(r"\bline (\d+)")
-_TOKEN_TYPE = re.compile(r"TokenType\.(\w+)")
-_TOKENS = {"NODE_START": "'{'", "NODE_END": "'}'", "EQUALS": "'='", "SEMICOLON": "';'",
-           "NODE_NAME": "a name", "EOF": "the end of the file"}
+# The parser speaks to users of the command line here
+_MACRO_HINT = re.compile(r"; if it is a macro, run with .*")
 
 
 Place = Tuple[str, int, str]  # file, line, text of the line
@@ -66,7 +65,7 @@ def check_source(data: bytes, filename: str = "board.dts", soc: str = "auto",
     try:
         model = dts_to_soc(parse_dts(expanded.text), "unknown")
     except SyntaxError as exc:
-        message = _TOKEN_TYPE.sub(lambda m: _TOKENS.get(m.group(1), m.group(1).lower()),
+        message = _MACRO_HINT.sub("; if it is a macro, the file that defines it is not included",
                                   _original_lines(str(exc), expanded.origin))
         raise SourceError(message if filename in message else f"{filename}: {message}") from None
     except RecursionError:
