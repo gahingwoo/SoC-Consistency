@@ -3,11 +3,11 @@
 Usage: python scripts/gen_soc_data.py [--check]
 
 Rewrites the block between the GENERATED markers in ``socc/data/soc/<file>`` for
-every entry of SOCS from the pinned mainline tree: CPU types, clock and pin
+every entry of ALL_SOCS from the pinned mainline tree: CPU types, clock and pin
 controllers, GPIO banks, and, where a rule reads them, the highest on-die thermal
 trip, the highest IO bank supply and the UARTs without pins over all mainline boards,
-the thermal zones without critical trip and SCMI sensors of the dtsi, the devices
-behind an IOMMU, the crypto blocks Linux drives, the interrupt lines that unrelated
+the thermal zones without critical trip and SCMI sensors of the dtsi, the bus
+controllers that need no pins, the devices behind an IOMMU, the crypto blocks Linux drives, the interrupt lines that unrelated
 devices of the dtsi share, and the CPU voltages.  Do not edit the block by hand.  Also writes socc/data/pmic/axp.yaml, the output ranges of the
 AXP PMICs.  Rockchip has its own script, gen_rockchip_data.py.
 """
@@ -36,7 +36,7 @@ from socc.rules._scmi import SENSOR, is_scmi_protocol  # noqa: E402
 from socc.rules.base import iter_compatibles  # noqa: E402
 from socc.rules.common.iommu_rules import is_attached  # noqa: E402
 from socc.rules.common.sec_rules import is_security_block  # noqa: E402
-from socc.rules.common.pin_rules import uarts  # noqa: E402
+from socc.rules.common.pin_rules import bus_controllers  # noqa: E402
 from socc.rules.common.thermal_rules import on_die_trips, uncooled_trips  # noqa: E402
 from socc.rules.rockchip._supplies import core_supplies, voltage_limits_uv  # noqa: E402
 
@@ -48,6 +48,11 @@ RISCV = "arch/riscv/boot/dts/allwinner"
 AMLOGIC = "arch/arm64/boot/dts/amlogic"
 FREESCALE = "arch/arm64/boot/dts/freescale"
 QCOM = "arch/arm64/boot/dts/qcom"
+BROADCOM = "arch/arm64/boot/dts/broadcom"
+CIX = "arch/arm64/boot/dts/cix"
+MEDIATEK = "arch/arm64/boot/dts/mediatek"
+NVIDIA = "arch/arm64/boot/dts/nvidia"
+TI = "arch/arm64/boot/dts/ti"
 PINCTRL = "drivers/pinctrl/sunxi"
 MESON_GPIO = "include/dt-bindings/gpio"
 AXP_DRIVER = "drivers/regulator/axp20x-regulator.c"
@@ -55,11 +60,11 @@ AXP_FILE = ROOT / "socc" / "data" / "pmic" / "axp.yaml"
 
 
 class Soc(NamedTuple):
-    directory: str
-    dtsi: str
+    directory: str  # of the boards
+    dtsi: str  # in the same directory, or a path from the top of the tree
     boards: Tuple[str, ...]  # file name prefixes of the boards built on it
-    clocks: Tuple[str, ...]  # labels in the dtsi
-    pins: Tuple[str, ...]  # labels in the dtsi
+    clocks: Tuple[str, ...] = ()  # labels in the dtsi, for the vendors with rules of their own
+    pins: Tuple[str, ...] = ()  # labels in the dtsi
     pads: Tuple[str, ...] = ()  # mainline files that list the pads, one per pin controller
 
 
@@ -150,6 +155,128 @@ SOCS: Dict[str, Soc] = {
     "qualcomm/sm8350": Soc(QCOM, "sm8350.dtsi", ("sm8350-",), ("gcc", "rpmhcc"), ("tlmm",)),
     "qualcomm/sm8450": Soc(QCOM, "sm8450.dtsi", ("sm8450-",), ("gcc", "rpmhcc"), ("tlmm",)),
 }
+
+# SoCs that only `socc check` is tested on (tests/test_vendors_mainline.py), while the tests
+# of the other commands use SOCS as well
+CHECK_SOCS: Dict[str, Soc] = {
+    # sun50i-a133-*.dts include sun50i-a100.dtsi as well
+    "allwinner/a100": Soc(ALLWINNER, "sun50i-a100.dtsi", ("sun50i-a100-", "sun50i-a133-"), ("ccu", "r_ccu"),
+                          ("pio", "r_pio"), ("pinctrl-sun50i-a100.c", "pinctrl-sun50i-a100-r.c")),
+    "amlogic/a9": Soc(AMLOGIC, "amlogic-a9.dtsi", ("amlogic-a9-",), (),
+                      ("gpioz", "gpiox", "gpioh", "gpiom", "gpiob", "gpioa", "gpioy", "gpiocc",
+                       "gpioao", "gpioc", "gpiod", "test_n")),
+    # S6, S7, S7D and A9 have one node per bank and no clock controller yet
+    "amlogic/s6": Soc(AMLOGIC, "amlogic-s6.dtsi", ("amlogic-s6-",), (),
+                      ("gpioz", "gpiox", "gpioh", "gpiod", "gpiof", "gpioe", "gpioc", "gpiob", "gpioa",
+                       "test_n", "gpiocc")),
+    "amlogic/s7": Soc(AMLOGIC, "amlogic-s7.dtsi", ("amlogic-s7-",), (),
+                      ("gpioz", "gpiox", "gpioh", "gpiod", "gpioe", "gpioc", "gpiob", "test_n", "gpiocc")),
+    "amlogic/s7d": Soc(AMLOGIC, "amlogic-s7d.dtsi", ("amlogic-s7d-",), (),
+                       ("gpioz", "gpiox", "gpioh", "gpiod", "gpioe", "gpioc", "gpiob", "gpiodv",
+                        "test_n", "gpiocc")),
+    # imx8dx.dtsi and imx8dxp.dtsi extend imx8qxp.dtsi.  The clocks and pins of these and of
+    # the i.MX 8QM belong to the SCU firmware
+    "nxp/imx8qxp": Soc(FREESCALE, "imx8qxp.dtsi", ("imx8qxp-", "imx8dx-", "imx8dxp-"), ("clk",)),
+    "nxp/imx8dxl": Soc(FREESCALE, "imx8dxl.dtsi", ("imx8dxl-",), ("clk",)),
+    # imx8qp.dtsi extends imx8qm.dtsi
+    "nxp/imx8qm": Soc(FREESCALE, "imx8qm.dtsi", ("imx8qm-", "imx8qp-"), ("clk",)),
+    "nxp/imx91": Soc(FREESCALE, "imx91.dtsi", ("imx91-",), ("clk",), ("gpio1", "gpio2", "gpio3", "gpio4")),
+    "nxp/imx94": Soc(FREESCALE, "imx943.dtsi", ("imx943-",), ("scmi_clk",),
+                     ("gpio2", "gpio3", "gpio4", "gpio5", "gpio6", "gpio7")),
+    "nxp/imx952": Soc(FREESCALE, "imx952.dtsi", ("imx952-",), ("scmi_clk",),
+                      ("gpio2", "gpio3", "gpio4", "gpio5")),
+    "nxp/ls1012a": Soc(FREESCALE, "fsl-ls1012a.dtsi", ("fsl-ls1012a-",)),
+    "nxp/ls1028a": Soc(FREESCALE, "fsl-ls1028a.dtsi", ("fsl-ls1028a-",)),
+    "nxp/ls1043a": Soc(FREESCALE, "fsl-ls1043a.dtsi", ("fsl-ls1043a-",)),
+    "nxp/ls1046a": Soc(FREESCALE, "fsl-ls1046a.dtsi", ("fsl-ls1046a-",)),
+    "nxp/ls1088a": Soc(FREESCALE, "fsl-ls1088a.dtsi", ("fsl-ls1088a-",)),
+    "nxp/ls2080a": Soc(FREESCALE, "fsl-ls2080a.dtsi", ("fsl-ls2080a-",)),
+    # fsl-ls2081a-rdb.dts includes fsl-ls2088a.dtsi
+    "nxp/ls2088a": Soc(FREESCALE, "fsl-ls2088a.dtsi", ("fsl-ls2088a-", "fsl-ls2081a-")),
+    "nxp/lx2160a": Soc(FREESCALE, "fsl-lx2160a-rev2.dtsi", ("fsl-lx2160a-", "fsl-lx2162a-")),
+    "nxp/s32g2": Soc(FREESCALE, "s32g2.dtsi", ("s32g274a-",)),
+    "nxp/s32g3": Soc(FREESCALE, "s32g3.dtsi", ("s32g399a-",)),
+    "nxp/s32n79": Soc(FREESCALE, "s32n79.dtsi", ("s32n79-",)),
+    "nxp/s32v234": Soc(FREESCALE, "s32v234.dtsi", ("s32v234-",)),
+    "qualcomm/msm8916": Soc(QCOM, "msm8916.dtsi", ("msm8916-", "msm8216-", "apq8016-"), ("gcc", "rpmcc"), ("tlmm",)),
+    # msm8929.dtsi extends msm8939.dtsi
+    "qualcomm/msm8939": Soc(QCOM, "msm8939.dtsi", ("msm8939-", "apq8039-", "msm8929-"), ("gcc", "rpmcc"), ("tlmm",)),
+    "qualcomm/qcs404": Soc(QCOM, "qcs404.dtsi", ("qcs404-",), ("gcc", "rpmcc"), ("tlmm",)),
+    # sdm636.dtsi and sdm660.dtsi extend sdm630.dtsi
+    "qualcomm/sdm660": Soc(QCOM, "sdm630.dtsi", ("sdm630-", "sdm636-", "sdm660-", "sda660-"), ("gcc", "rpmcc"), ("tlmm",)),
+    "qualcomm/qcm2290": Soc(QCOM, "agatti.dtsi", ("qrb2210-",), ("gcc", "rpmcc"), ("tlmm",)),
+    # sm4250.dtsi extends sm6115.dtsi
+    "qualcomm/sm6115": Soc(QCOM, "sm6115.dtsi", ("sm6115-", "sm6115p-", "sm4250-", "qrb4210-"), ("gcc", "rpmcc"), ("tlmm",)),
+    "qualcomm/sm6150": Soc(QCOM, "talos.dtsi", ("qcs615-", "talos-"), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/sm4450": Soc(QCOM, "sm4450.dtsi", ("sm4450-",), ("gcc", "rpmhcc"), ("tlmm",)),
+    # qcs8550.dtsi extends sm8550.dtsi
+    "qualcomm/sm8550": Soc(QCOM, "sm8550.dtsi", ("sm8550-", "qcs8550-"), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/sm8650": Soc(QCOM, "sm8650.dtsi", ("sm8650-",), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/qcs8300": Soc(QCOM, "monaco.dtsi", ("qcs8300-", "monaco-"), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/x1e80100": Soc(QCOM, "hamoa.dtsi", ("x1e80100-", "x1e78100-", "x1e001de-", "x1p64100-", "hamoa-"), ("gcc", "rpmhcc"), ("tlmm",)),
+    # purwa.dtsi extends hamoa.dtsi
+    "qualcomm/x1p42100": Soc(QCOM, "purwa.dtsi", ("x1p42100-", "purwa-"), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/glymur": Soc(QCOM, "glymur.dtsi", ("glymur-",), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/eliza": Soc(QCOM, "eliza.dtsi", ("eliza-",), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/nord": Soc(QCOM, "nord.dtsi", ("nord-",), (), ("tlmm",)),
+    "qualcomm/shikra": Soc(QCOM, "shikra.dtsi", ("shikra-",), ("gcc", "rpmcc"), ("tlmm",)),
+    "qualcomm/sar2130p": Soc(QCOM, "sar2130p.dtsi", ("sar2130p-",), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/sdx75": Soc(QCOM, "sdx75.dtsi", ("sdx75-",), ("gcc", "rpmhcc"), ("tlmm",)),
+    # qru1000.dtsi extends qdu1000.dtsi
+    "qualcomm/qdu1000": Soc(QCOM, "qdu1000.dtsi", ("qdu1000-", "qru1000-"), ("gcc", "rpmhcc"), ("tlmm",)),
+    "qualcomm/ipq5018": Soc(QCOM, "ipq5018.dtsi", ("ipq5018-",), ("gcc",), ("tlmm",)),
+    "qualcomm/ipq5210": Soc(QCOM, "ipq5210.dtsi", ("ipq5210-",), ("gcc",), ("tlmm",)),
+    "qualcomm/ipq5332": Soc(QCOM, "ipq5332.dtsi", ("ipq5332-",), ("gcc",), ("tlmm",)),
+    "qualcomm/ipq5424": Soc(QCOM, "ipq5424.dtsi", ("ipq5424-",), ("gcc",), ("tlmm",)),
+    "qualcomm/ipq6018": Soc(QCOM, "ipq6018.dtsi", ("ipq6018-",), ("gcc",), ("tlmm",)),
+    "qualcomm/ipq8074": Soc(QCOM, "ipq8074.dtsi", ("ipq8074-",), ("gcc",), ("tlmm",)),
+    "qualcomm/ipq9574": Soc(QCOM, "ipq9574.dtsi", ("ipq9574-",), ("gcc",), ("tlmm",)),
+    "qualcomm/ipq9650": Soc(QCOM, "ipq9650.dtsi", ("ipq9650-",), ("gcc",), ("tlmm",)),
+    # Vendors without rules of their own: the block has what the common rules read
+    "broadcom/bcm2711": Soc(BROADCOM, "arch/arm/boot/dts/broadcom/bcm2711.dtsi", ("bcm2711-",)),
+    "broadcom/bcm2712": Soc(BROADCOM, "bcm2712.dtsi", ("bcm2712-",)),
+    "broadcom/bcm2837": Soc(BROADCOM, "arch/arm/boot/dts/broadcom/bcm2837.dtsi", ("bcm2837-",)),
+    "cix/sky1": Soc(CIX, "sky1.dtsi", ("sky1-",)),
+    "mediatek/mt2712": Soc(MEDIATEK, "mt2712e.dtsi", ("mt2712-",)),
+    "mediatek/mt6755": Soc(MEDIATEK, "mt6755.dtsi", ("mt6755-",)),
+    "mediatek/mt6779": Soc(MEDIATEK, "mt6779.dtsi", ("mt6779-",)),
+    "mediatek/mt6795": Soc(MEDIATEK, "mt6795.dtsi", ("mt6795-",)),
+    "mediatek/mt6797": Soc(MEDIATEK, "mt6797.dtsi", ("mt6797-",)),
+    "mediatek/mt7622": Soc(MEDIATEK, "mt7622.dtsi", ("mt7622-",)),
+    "mediatek/mt7981b": Soc(MEDIATEK, "mt7981b.dtsi", ("mt7981b-",)),
+    # mt7986b.dtsi extends mt7986a.dtsi
+    "mediatek/mt7986a": Soc(MEDIATEK, "mt7986a.dtsi", ("mt7986a-", "mt7986b-")),
+    "mediatek/mt7988a": Soc(MEDIATEK, "mt7988a.dtsi", ("mt7988a-",)),
+    "mediatek/mt8167": Soc(MEDIATEK, "mt8167.dtsi", ("mt8167-",)),
+    "mediatek/mt8173": Soc(MEDIATEK, "mt8173.dtsi", ("mt8173-",)),
+    "mediatek/mt8183": Soc(MEDIATEK, "mt8183.dtsi", ("mt8183-",)),
+    "mediatek/mt8186": Soc(MEDIATEK, "mt8186.dtsi", ("mt8186-",)),
+    "mediatek/mt8188": Soc(MEDIATEK, "mt8188.dtsi", ("mt8188-", "mt8370-", "mt8390-")),
+    "mediatek/mt8192": Soc(MEDIATEK, "mt8192.dtsi", ("mt8192-",)),
+    "mediatek/mt8195": Soc(MEDIATEK, "mt8195.dtsi", ("mt8195-", "mt8395-")),
+    "mediatek/mt8365": Soc(MEDIATEK, "mt8365.dtsi", ("mt8365-",)),
+    "mediatek/mt8516": Soc(MEDIATEK, "mt8516.dtsi", ("mt8516-",)),
+    "nvidia/tegra132": Soc(NVIDIA, "tegra132.dtsi", ("tegra132-",)),
+    "nvidia/tegra186": Soc(NVIDIA, "tegra186.dtsi", ("tegra186-",)),
+    "nvidia/tegra194": Soc(NVIDIA, "tegra194.dtsi", ("tegra194-",)),
+    "nvidia/tegra210": Soc(NVIDIA, "tegra210.dtsi", ("tegra210-",)),
+    "nvidia/tegra234": Soc(NVIDIA, "tegra234.dtsi", ("tegra234-",)),
+    "nvidia/tegra264": Soc(NVIDIA, "tegra264.dtsi", ("tegra264-",)),
+    "ti/am625": Soc(TI, "k3-am625.dtsi", ("k3-am625-", "k3-am6254atl-", "k3-am62-")),
+    "ti/am62a7": Soc(TI, "k3-am62a7.dtsi", ("k3-am62a7-",)),
+    "ti/am62d2": Soc(TI, "k3-am62d2.dtsi", ("k3-am62d2-",)),
+    "ti/am62l3": Soc(TI, "k3-am62l3.dtsi", ("k3-am62l3-",)),
+    "ti/am62p5": Soc(TI, "k3-am62p5.dtsi", ("k3-am62p5-",)),
+    "ti/am642": Soc(TI, "k3-am642.dtsi", ("k3-am642-",)),
+    "ti/am654": Soc(TI, "k3-am654.dtsi", ("k3-am652", "k3-am654")),
+    "ti/j7200": Soc(TI, "k3-j7200.dtsi", ("k3-j7200-",)),
+    "ti/j721e": Soc(TI, "k3-j721e.dtsi", ("k3-j721e-",)),
+    "ti/j721s2": Soc(TI, "k3-j721s2.dtsi", ("k3-j721s2-", "k3-am68-")),
+    "ti/j722s": Soc(TI, "k3-j722s.dtsi", ("k3-j722s-", "k3-am67")),
+    "ti/j742s2": Soc(TI, "k3-j742s2.dtsi", ("k3-j742s2-",)),
+    "ti/j784s4": Soc(TI, "k3-j784s4.dtsi", ("k3-j784s4-", "k3-am69-")),
+}
+ALL_SOCS = {**SOCS, **CHECK_SOCS}
 # No mainline board or dtsi exists for these; their files say so.
 UNVERIFIED = ("allwinner/a733", "amlogic/sc2")
 
@@ -158,9 +285,15 @@ def load(tree: Path, source: Path, soc: str):
     return dts_to_soc(parse_dts(preprocess(tree, source)), soc)
 
 
+def dtsi_name(soc: str) -> str:
+    """Path of the SoC dtsi from the top of the tree."""
+    entry = ALL_SOCS[soc]
+    return entry.dtsi if entry.dtsi.startswith("arch/") else f"{entry.directory}/{entry.dtsi}"
+
+
 def board_files(tree: Path, soc: str) -> List[Path]:
     """All mainline boards of *soc*."""
-    entry = SOCS[soc]
+    entry = ALL_SOCS[soc]
     return sorted(b for p in entry.boards for b in (tree / entry.directory).glob(f"{p}*.dts"))
 
 
@@ -246,7 +379,7 @@ def meson_pads(text: str) -> List[Dict[str, int]]:
 
 def gpio_banks(tree: Path, soc: str, model) -> Tuple[List[str], List[Tuple[str, str, int, int]]]:
     """Return (source files, [(bank, controller, pads, first line)])."""
-    entry = SOCS[soc]
+    entry = ALL_SOCS[soc]
     first: Dict[str, int] = {}
     if soc.startswith("allwinner/"):
         sources = [f"{PINCTRL}/{name}" for name in entry.pads]
@@ -294,8 +427,7 @@ def scmi_soc_sensors(model) -> List[int]:
 @lru_cache(maxsize=None)
 def interrupt_sharing(tree: Path, soc: str) -> List[Dict[str, Any]]:
     """Result of shared_in_dtsi() for the dtsi of *soc*."""
-    entry = SOCS[soc]
-    return shared_in_dtsi(load(tree, tree / entry.directory / entry.dtsi, soc))
+    return shared_in_dtsi(load(tree, tree / dtsi_name(soc), soc))
 
 
 def _sharers(row: Dict[str, Any]) -> Tuple[str, str]:
@@ -310,11 +442,11 @@ def shared_interrupts(tree: Path, soc: str) -> List[Dict[str, Any]]:
     too: SAI5 and SAI6 share SPI 90 on every i.MX 8M (I2S56_IRQn in NXP's headers).
     Only imx8mp.dtsi has two GPTs on one line.
     """
-    dtsi, vendor = SOCS[soc].dtsi, soc.split("/")[0]
+    dtsi, vendor = ALL_SOCS[soc].dtsi, soc.split("/")[0]
     rows = []
     for row in interrupt_sharing(tree, soc):
         if row.get("suspect") and any(
-                _sharers(row) == _sharers(other) for name, entry in SOCS.items()
+                _sharers(row) == _sharers(other) for name, entry in ALL_SOCS.items()
                 if name.startswith(f"{vendor}/") and entry.dtsi != dtsi
                 for other in interrupt_sharing(tree, name)):
             row = {key: value for key, value in row.items() if key != "suspect"}
@@ -322,11 +454,25 @@ def shared_interrupts(tree: Path, soc: str) -> List[Dict[str, Any]]:
     return rows
 
 
-def zones_without_critical(model, limits: Dict[str, Any]) -> List[str]:
-    """On-die zones of the dtsi that throttle or report, but never shut down."""
-    types: Dict[str, set] = {}
+def zone_trip_types(model, limits: Dict[str, Any]) -> Dict[str, Set[str]]:
+    """{on-die zone: types of its trips}"""
+    types: Dict[str, Set[str]] = {}
     for zone, trip in on_die_trips(model, limits):
         types.setdefault(zone.name, set()).add(trip.trip_type)
+    return types
+
+
+def zones_without_critical(model, limits: Dict[str, Any], boards: List[Dict[str, Set[str]]]) -> List[str]:
+    """On-die zones of the dtsi that throttle or report, but never shut down.
+
+    *boards* are the zone_trip_types() of every board.  They decide about a zone that
+    the dtsi leaves without trips.
+    """
+    types = zone_trip_types(model, limits)
+    for name in model.thermal_zones:
+        kinds = set().union(*(board.get(name, ()) for board in boards))
+        if name not in types and kinds:
+            types[name] = kinds
     return [name for name, kinds in types.items() if "critical" not in kinds and kinds != {"hot"}]
 
 
@@ -337,8 +483,14 @@ class Survey(NamedTuple):
     mmc_io: Optional[int]  # highest vqmmc-supply
     cpu_supplies: List[Tuple[str, int, int]]  # (core, min, max)
     detached: Set[str]  # compatibles of enabled devices without an IOMMU
-    security_blocks: Set[str]  # names of the enabled ones
-    uarts: List[Tuple[str, bool]]  # path of an enabled one, whether it has pins
+    security_blocks: Dict[str, List[str]]  # name of an enabled one -> its compatibles
+    reads_scmi: bool  # a thermal zone reads an SCMI sensor
+    trip_types: Dict[str, Set[str]]  # of each on-die zone
+    controllers: List[Tuple[str, str, str, bool, bool]]  # path, compatible, bus, enabled, has pins
+
+
+def _own_compatibles(node) -> List[str]:
+    return [c for c in iter_compatibles(node) if c != "syscon"]
 
 
 def survey_board(tree: Path, board: Path, soc: str, limits: Dict[str, Any]) -> Survey:
@@ -356,9 +508,40 @@ def survey_board(tree: Path, board: Path, soc: str, limits: Dict[str, Any]) -> S
         [row for row in cpu_supplies if None not in row],
         {iter_compatibles(node)[0] for node in enabled
          if iter_compatibles(node) and not is_attached(node)},
-        {node.name for node in enabled if is_security_block(node)},
-        [(node.path, has_pins) for node, has_pins in uarts(model)],
+        {node.name: _own_compatibles(node) for node in enabled if is_security_block(node)},
+        bool(scmi_soc_sensors(model)),
+        zone_trip_types(model, limits),
+        [(node.path, iter_compatibles(node)[0], bus, model.is_enabled(node), has_pins)
+         for node, bus, has_pins in bus_controllers(model)],
     )
+
+
+_SURVEYS: Dict[Tuple[Path, str], List[Survey]] = {}
+
+
+def survey_boards(tree: Path, soc: str, pool: Executor) -> List[Survey]:
+    """survey_board() for every board of *soc*, done once."""
+    if (tree, soc) not in _SURVEYS:
+        limits = {"scmi_soc_sensors": scmi_soc_sensors(load(tree, tree / dtsi_name(soc), soc))}
+        boards = board_files(tree, soc)
+        _SURVEYS[tree, soc] = list(pool.map(survey_board, [tree] * len(boards), boards,
+                                            [soc] * len(boards), [limits] * len(boards)))
+    return _SURVEYS[tree, soc]
+
+
+def with_pins(tree: Path, soc: str, pool: Executor) -> Set[str]:
+    """Compatibles of the bus controllers that mainline gives pins.
+
+    The SoCs of a vendor with rules of its own have the same kind of pin controller,
+    so that what needs pins on one of them does on all: no board on sm8350.dtsi has
+    pins for a "qcom,geni-spi", but many on sm8250.dtsi do.
+    """
+    vendor = soc.split("/")[0]
+    family = [soc]
+    if ALL_SOCS[soc].pins or ALL_SOCS[soc].clocks:
+        family += [name for name in SOCS if name.startswith(f"{vendor}/") and name != soc]
+    return {compatible for name in family for x in survey_boards(tree, name, pool)
+            for _, compatible, _, _, has_pins in x.controllers if has_pins}
 
 
 def yaml_list(key: str, values, indent: str = "") -> List[str]:
@@ -368,8 +551,8 @@ def yaml_list(key: str, values, indent: str = "") -> List[str]:
 
 def generate(tree: Path, soc: str, pool: Executor) -> str:
     """Return the generated YAML block for *soc*; *pool* parses the boards."""
-    entry = SOCS[soc]
-    model = load(tree, tree / entry.directory / entry.dtsi, soc)
+    entry = ALL_SOCS[soc]
+    model = load(tree, tree / dtsi_name(soc), soc)
     pad_sources, banks = gpio_banks(tree, soc, model)
 
     def controller(label: str) -> List[str]:
@@ -382,7 +565,7 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
                 f'    compatible: "{iter_compatibles(owner)[0]}"']
 
     lines = [BEGIN, f"# Mainline Linux commit {MAINLINE_COMMIT}",
-             f"# Source: {entry.directory}/{entry.dtsi}", "cpus:"]
+             f"# Source: {dtsi_name(soc)}", "cpus:"]
     for core, count, rate in cpus(model):
         lines.append(f"  - {{type: {core}, count: {count}"
                      + (f", max_opp_hz: {rate}}}" if rate else "}"))
@@ -390,10 +573,11 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
         lines += ["", "clock_providers:"]
     for label in entry.clocks:
         lines += controller(label)
-    lines += ["", "pin_controllers:"]
-    for label in entry.pins:
-        lines += controller(label)
-    lines += ["", *([f"# Pads: {', '.join(pad_sources)}"] if pad_sources else
+    if entry.pins:
+        lines += ["", "pin_controllers:"]
+        for label in entry.pins:
+            lines += controller(label)
+        lines += ["", *([f"# Pads: {', '.join(pad_sources)}"] if pad_sources else
                     ["# Pads: gpio-ranges in the dtsi" + (
                         ", including pads that are no GPIO, such as UFS reset"
                         if soc.startswith("qualcomm/") else "")]),
@@ -405,15 +589,20 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
                   + (f", first_line: {first}}}" if first else "}")]
     if soc.startswith("qualcomm/"):
         domains = "rpmhpd" if "rpmhpd" in model.labels else "rpmpd"
-        for key, label in (("power_domain_provider", domains), ("spmi_bus", "spmi_bus")):
-            lines += ["", f"{key}:", *(line[2:] for line in controller(label)[1:])]
+        # hamoa.dtsi has spmi_bus0 and spmi_bus1 below one arbiter
+        spmi = next((label for label in ("spmi_bus", "spmi_bus0") if label in model.labels), "")
+        for key, label in (("power_domain_provider", domains), ("spmi_bus", spmi)):
+            if label in model.labels:  # the IPQ router SoCs have neither
+                lines += ["", f"{key}:", *(line[2:] for line in controller(label)[1:])]
 
     sensors = scmi_soc_sensors(model)
-    limits = {"scmi_soc_sensors": sensors} if sensors else {}
-    if sensors:
+    limits = {"scmi_soc_sensors": sensors}
+    boards = board_files(tree, soc)
+    surveys = survey_boards(tree, soc, pool)
+    if sensors or any(x.reads_scmi for x in surveys):
         lines += ["", "# SCMI sensors read by the thermal zones of the dtsi; others are not on the SoC",
                   f"scmi_soc_sensors: {sensors}"]
-    zones = zones_without_critical(model, limits)
+    zones = zones_without_critical(model, limits, [x.trip_types for x in surveys])
     if zones:
         lines += ["", "# Thermal zones of the dtsi that have no critical trip (THM-002)",
                   "zones_without_critical:", *(f"  - {zone}" for zone in zones)]
@@ -423,24 +612,24 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
                   "zones_without_cooling:",
                   *(f"  {zone}: [{', '.join(names)}]" for zone, names in uncooled.items())]
 
-    boards = board_files(tree, soc)
-    surveys = list(pool.map(survey_board, [tree] * len(boards), boards,
-                            [soc] * len(boards), [limits] * len(boards)))
     trips = [x.trip for x in surveys if x.trip is not None]
     volts = [x.bank_supply for x in surveys if x.bank_supply is not None]
     mmc_io = [x.mmc_io for x in surveys if x.mmc_io is not None]
 
-    attached = {iter_compatibles(node)[0] for node in model.nodes.values() if is_attached(node)}
+    # tegra186.dtsi, ctx0 to ctx7 of host1x@13e00000: no compatible, so no device
+    attached = {iter_compatibles(node)[0] for node in model.nodes.values()
+                if is_attached(node) and iter_compatibles(node)}
     attached -= set().union(*(x.detached for x in surveys))
     if any("#iommu-cells" in node.properties for node in model.nodes.values()):
         lines += ["", "# Devices with iommus or iommu-map on every board that enables them (DMA-001)",
                   *yaml_list("iommu_masters", sorted(attached))]
     blocks = [node for node in model.nodes.values() if is_security_block(node)]
-    used = set().union(*(x.security_blocks for x in surveys))
-    lines += ["", "# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of",
-              "# those that are disabled on every board (SEC-202)", "security_blocks:",
+    # {name: compatibles} of the blocks that a board enables
+    used = {name: compatibles for x in surveys for name, compatibles in x.security_blocks.items()}
+    lines += ["", "# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,",
+              "# names of those that are disabled on every board (SEC-202)", "security_blocks:",
               *yaml_list("enabled", sorted({c for node in blocks if model.is_enabled(node)
-                                            for c in iter_compatibles(node) if c != "syscon"}), "  "),
+                                            for c in _own_compatibles(node)}.union(*used.values())), "  "),
               *yaml_list("disabled", sorted(node.name for node in blocks
                                             if not model.is_enabled(node) and node.name not in used), "  ")]
     shared = shared_interrupts(tree, soc)
@@ -456,10 +645,11 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
     # {path of a UART: [boards that enable it, boards that give it pins]}
     used: Dict[str, List[int]] = {}
     for x in surveys:
-        for path, has_pins in x.uarts:
-            counts = used.setdefault(path, [0, 0])
-            counts[0] += 1
-            counts[1] += has_pins
+        for path, _, bus, enabled, has_pins in x.controllers:
+            if enabled and bus in ("uart", "serial"):
+                counts = used.setdefault(path, [0, 0])
+                counts[0] += 1
+                counts[1] += has_pins
     bare = {path: counts[0] for path, counts in sorted(used.items()) if not counts[1]}
     lines += [
         "",
@@ -492,6 +682,21 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
         lines += ["# UARTs that these boards enable and none of them gives pins (PIN-301)",
                   "uarts_without_pins:",
                   *(f"  {path}: {{boards: {count}}}" for path, count in bare.items())]
+    pinned = with_pins(tree, soc, pool)
+    never = {compatible for x in surveys for _, compatible, bus, enabled, _ in x.controllers
+             if enabled and compatible not in pinned and compatible != "i2c-gpio"
+             # uarts_without_pins is stricter: it covers the console only
+             and not (entry.pins and bus in ("uart", "serial"))}
+    bare = {path for x in surveys for path, _, _, enabled, has_pins in x.controllers
+            if enabled and not has_pins}
+    by_dtsi = {node.path for node, _, has_pins in bus_controllers(model)
+               if not has_pins and model.is_enabled(node) and node.path in bare
+               and iter_compatibles(node)[0] not in never}
+    if never or by_dtsi:
+        lines += ["# Bus controllers that need no pins (PIN-301): compatibles that no mainline board",
+                  "# gives any, and nodes that the dtsi enables and a board leaves as they are",
+                  "controllers_without_pins:", *yaml_list("compatibles", sorted(never), "  "),
+                  *yaml_list("enabled_by_dtsi", sorted(by_dtsi), "  ")]
     return "\n".join([*lines, END])
 
 
@@ -560,7 +765,7 @@ def main() -> int:
     stale = False
     with ProcessPoolExecutor() as pool:
         texts = [(AXP_FILE, lambda old: generate_axp(tree))] + [
-            (data_file(soc), lambda old, soc=soc: splice(old, generate(tree, soc, pool))) for soc in SOCS]
+            (data_file(soc), lambda old, soc=soc: splice(old, generate(tree, soc, pool))) for soc in ALL_SOCS]
         for path, update in texts:
             old = path.read_text(encoding="utf-8") if path.exists() else ""
             new = update(old)

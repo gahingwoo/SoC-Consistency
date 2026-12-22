@@ -28,8 +28,8 @@ gpio_banks:
   - {bank: GPIOF, base: 0xfe000400, pins: 13}
   - {bank: GPIOA, base: 0xfe000400, pins: 12}
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "amlogic,meson-gxbb-efuse"

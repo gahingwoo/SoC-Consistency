@@ -220,6 +220,8 @@ def is_security_block(node) -> bool:
     compat = _get_compatible_str(node.properties)
     if not compat or "fixed-layout" in compat:
         return False
+    if {"user-otp", "factory-otp"} & set(iter_compatibles(node)):
+        return False  # part of a flash chip: otp-1 in fsl-ls1028a-kontron-sl28.dts
     if node.parent is not None and node.parent.properties.get("#size-cells") in (0, [0]):
         return False
     return (_has_kw(compat, _CRYPTO_COMPAT) or _has_kw(node.name.lower(), _CRYPTO_COMPAT)
@@ -231,7 +233,8 @@ def _is_reserved(node, soc_name: str) -> bool:
 
     ``security_blocks`` in the data file has the compatibles of the blocks that
     the SoC dtsi enables for every board (sm8250.dtsi: crypto@1dfa000,
-    rng@793000, efuse@784000), and the nodes it disables: in imx8mp.dtsi jr@1000,
+    rng@793000, efuse@784000) or some board does (fsl-lx2160a-rdb.dts:
+    crypto@8000000), and the nodes disabled on all of them: in imx8mp.dtsi jr@1000,
     the first job ring of the CAAM, is off while jr@2000 and jr@3000 are on.
     """
     blocks = mainline_data(soc_name).get("security_blocks")

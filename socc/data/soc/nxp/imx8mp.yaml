@@ -243,8 +243,8 @@ gpio_banks:
   - {bank: 4, base: 0x30230000, pins: 32}
   - {bank: 5, base: 0x30240000, pins: 30}
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "fsl,imx8mm-ocotp"

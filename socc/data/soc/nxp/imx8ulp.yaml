@@ -48,8 +48,8 @@ scmi_soc_sensors: [0]
 zones_without_cooling:
   cpu-thermal: [trip0]
 
-# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
-# those that are disabled on every board (SEC-202)
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi or a board enables,
+# names of those that are disabled on every board (SEC-202)
 security_blocks:
   enabled:
     - "fsl,sec-v4.0"
