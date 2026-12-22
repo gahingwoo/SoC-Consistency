@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Dict, List
 
 from socc.model import SoC, Violation
+from socc.rules._vendor_tree import is_vendor_tree
 from socc.rules.base import BaseRule, CheckContext
 
 
@@ -205,8 +206,13 @@ class COMP101DeprecatedVendorBinding(BaseRule):
     severity = "warning"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        violations: List[Violation] = []
+        if is_vendor_tree(model):
+            return []  # its kernel has these drivers, and much more is unknown to mainline
+        return self.renamed(model)
 
+    def renamed(self, model: SoC) -> List[Violation]:
+        """All of them, for "socc audit bindings", which is asked about mainline."""
+        violations: List[Violation] = []
         # model.devices has no *clock* and *power* nodes, e.g. a "rockchip,rk3568-pmu-cru"
         nodes = {node.path: node.name for node in model.nodes.values()}
         keys = {node.path: key for key, node in model.devices.items()}

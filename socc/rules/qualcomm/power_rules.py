@@ -57,7 +57,7 @@ class QC001RPMhMissing(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
 
-        if (not model.is_overlay and not _rpm_domain_providers(model)
+        if (not model.is_partial and not _rpm_domain_providers(model)
                 and soc_has(context.soc_name, "power_domain_provider")):
             violations.append(
                 self._create_violation(
@@ -105,7 +105,7 @@ class QC002SPMIMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if not soc_has(context.soc_name, "spmi_bus"):
+        if model.is_partial or not soc_has(context.soc_name, "spmi_bus"):
             return violations
 
         found = any(
@@ -165,7 +165,7 @@ class QC003CXRailMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_overlay or any(
+        if model.is_partial or any(
             "#power-domain-cells" in node.properties for node in _rpm_domain_providers(model)
         ) or not soc_has(context.soc_name, "power_domain_provider"):
             return violations

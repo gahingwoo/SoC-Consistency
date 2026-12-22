@@ -52,6 +52,8 @@ ANALYZER_CODES: Dict[str, Tuple[str, str]] = {
     "AMP-004": ("socc audit amp", "Both operating systems map the same registers."),
     "AF-S001": ("socc autofix", "A misspelled status value; Linux treats the node as disabled."),
     "AF-D001": ("socc autofix", "The same string twice in one compatible property."),
+    "SE-002": ("socc check --skip-missing", "The board uses labels or files that its source tree "
+               "does not have, so only a part of it was checked."),
     "SE-001": ("socc check", "A socc-expect comment names a finding that did not occur."),
 }
 
@@ -78,9 +80,8 @@ def _bindings() -> Dict[str, Binding]:
 
 @lru_cache(maxsize=1)
 def mainline_compatibles() -> FrozenSet[str]:
-    """Every compatible string of the mainline boards of the supported vendors."""
-    data = json.loads(_DATA.read_text(encoding="utf-8"))
-    return frozenset(_bindings()) | frozenset(data["_without_binding"])
+    """All compatible strings that the mainline boards of the supported vendors use."""
+    return frozenset(_bindings()) | set(json.loads(_DATA.read_text(encoding="utf-8"))["_undescribed"])
 
 
 def mainline_commit() -> str:

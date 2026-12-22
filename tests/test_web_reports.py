@@ -65,16 +65,16 @@ def test_source_equals_its_own_binary(options, tmp_path):
     assert smart_diff(str(dtb), str(dts)).entries == []
 
 
-@pytest.mark.parametrize("directory,name,device,groups,others", [
-    (DTS_DIR, "rk3588-rock-5b.dts", "uart7", ["&uart7m1_xfer"], ["uart2"]),
-    (gen_soc_data.ALLWINNER, "sun50i-a64-pinebook.dts", "uart0", ["&uart0_pb_pins"], ["uart1"]),
-    (gen_soc_data.FREESCALE, "imx8mp-evk.dts", "i2c1", ["&pinctrl_i2c1"], ["i2c2"]),
-    (gen_soc_data.QCOM, "sc7180-idp.dts", "uart8", ["&qup_uart8_default"], ["uart3"]),
+@pytest.mark.parametrize("directory,name,soc,device,groups,others", [
+    (DTS_DIR, "rk3588-rock-5b.dts", "rk3588", "uart7", ["&uart7m1_xfer"], ["uart2"]),
+    (gen_soc_data.ALLWINNER, "sun50i-a64-pinebook.dts", "sun50i-a64", "uart0", ["&uart0_pb_pins"], ["uart1"]),
+    (gen_soc_data.FREESCALE, "imx8mp-evk.dts", "imx8mp", "i2c1", ["&pinctrl_i2c1"], ["i2c2"]),
+    (gen_soc_data.QCOM, "sc7180-idp.dts", "sc7180", "uart8", ["&qup_uart8_default"], ["uart3"]),
 ])
-def test_advice_names_a_pin_group_that_exists(directory, name, device, groups, others):
+def test_advice_names_a_pin_group_that_exists(directory, name, soc, device, groups, others):
     text = preprocess(ensure_tree(), ensure_tree() / directory / name)
     tree = model(text + f'\n&{device} {{ status = "okay"; /delete-property/ pinctrl-0; }};\n')
-    found, = [v for v in Checker(build_registry()).check(tree, "unknown") if v.code == "PIN-301"]
+    found, = [v for v in Checker(build_registry()).check(tree, soc) if v.code == "PIN-301"]
     for group in groups:
         assert group in found.suggestion
     for other in others:
@@ -86,6 +86,8 @@ def test_advice_names_a_pin_group_that_exists(directory, name, device, groups, o
 def test_advice_without_a_fitting_group_and_no_finding_on_a_spinlock():
     tree = model("""/dts-v1/; / { uart5: serial@1 { compatible = "x,uart"; reg = <0 1 0 1>; };
         spinlock@2a000000 { compatible = "ti,am64-hwspinlock"; reg = <0 0x2a000000 0 0x1000>; };
-        pinctrl { uart55-pins { pins = "a"; }; }; };""")
+        serial@2 { compatible = "x,uart"; reg = <0 2 0 1>; pinctrl-0 = <&other>; };
+        aliases { serial0 = "/serial@2"; }; chosen { stdout-path = "serial0"; };
+        pinctrl { other: other { pins = "b"; }; uart55-pins { pins = "a"; }; }; };""")
     found, = [v for v in Checker(build_registry()).check(tree, "unknown") if v.code == "PIN-301"]
     assert found.location == "/serial@1" and "&" not in found.suggestion

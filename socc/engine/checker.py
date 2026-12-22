@@ -262,7 +262,7 @@ class Checker:
         rules_seen: dict = {}
         # docs/rules.md has an anchor for every rule of socc, not for those of --rules-dir
         documented = {rule.code for rule in self.registry.list_all_rules()
-                      if type(rule).__module__.startswith("socc.")} | {"SE-001"}
+                      if type(rule).__module__.startswith("socc.")} | {"SE-001", "SE-002"}
         for v in violations:
             if v.code not in rules_seen:
                 rules_seen[v.code] = {

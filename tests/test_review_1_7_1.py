@@ -94,11 +94,13 @@ def test_controllers_of_one_wrapper_have_their_own_lines():
     ("rockchip", "rockchip,rk3399-emmc-phy", "", False),
 ])
 def test_mmc_controller_without_pins(vendor, compat, props, reported):
+    # a SoC with data: others are only compared with themselves (tests/test_out_of_tree.py)
+    soc = {"rockchip": "rk3588", "allwinner": "sun50i-a64", "amlogic": "meson-g12a", "qcom": "sm8250"}[vendor]
     body = 'mmc@fe2c0000 { compatible = "%s"; reg = <0xfe2c0000 0x4000>; %s %s };'
-    without = codes(body % (compat, props, ""), f"{vendor},x", "unknown")
+    without = codes(body % (compat, props, ""), f"{vendor},x", soc)
     assert (("PIN-301", "/mmc@fe2c0000") in without) == reported
     pins = "pinctrl-0 = <&sd>; }; sd: sd-pins { "
-    assert not codes(body % (compat, props, pins), f"{vendor},x", "unknown")
+    assert "PIN-301" not in [code for code, _ in codes(body % (compat, props, pins), f"{vendor},x", soc)]
 
 
 # ── supplies ─────────────────────────────────────────────────────────────────

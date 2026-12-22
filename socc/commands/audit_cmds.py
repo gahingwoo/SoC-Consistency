@@ -45,14 +45,12 @@ def audit_bindings(dts_file: str, target: str, soc: Optional[str],
     from socc.dt import compatibles
     from socc.explain import mainline_commit, mainline_compatibles
     from socc.rules.common.compat_rules import COMP101DeprecatedVendorBinding
-    from socc.rules.base import CheckContext
 
     model = load_model(dts_file, soc)
     resolved_soc = model.name
 
     rule = COMP101DeprecatedVendorBinding()
-    context = CheckContext(soc_name=resolved_soc)
-    findings = rule.check(model, context)
+    findings = rule.renamed(model)
     known = mainline_compatibles()
     renamed = {f.location for f in findings}
     unknown = [

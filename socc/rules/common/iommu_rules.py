@@ -22,6 +22,7 @@ from typing import Iterator, List, Optional, Tuple
 from socc.model import IRNode, SoC, Violation
 from socc.model.soc import _flatten
 from socc.rules._mainline import mainline_data
+from socc.rules._vendor_tree import is_like_mainline
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 from socc.rules.common._classifiers import (
     compat_str as _compat_str,
@@ -56,7 +57,10 @@ def detached_masters(model: SoC, soc_name: str) -> Iterator[IRNode]:
     masters = mainline_data(soc_name).get("iommu_masters", ())
     for node in model.nodes.values():
         compatibles = iter_compatibles(node)
+        # Up to 6.18, usb@a6f8800 in x1e80100.dtsi is a wrapper; its child has the iommus
         if (compatibles and compatibles[0] in masters and not is_attached(node)
+                and not any(is_attached(child) for child in node.children
+                            if child.name.startswith(node.name.partition("@")[0] + "@"))
                 and model.is_enabled(node)):
             yield node
 
@@ -77,10 +81,13 @@ def _is_covered(node: IRNode) -> bool:
 def unprotected_masters(model: SoC, soc_name: str) -> List[IRNode]:
     """Devices that should be behind an IOMMU of this SoC but are not.
 
-    Shared by DMA-001 and SEC-201.  Without data for the SoC the devices are
-    recognised by their compatible.
+    Shared by DMA-001 and SEC-201.  Without `iommu_masters` for the SoC the devices are
+    recognised by their compatible, but not on a SoC that mainline data does not cover
+    or in a vendor tree: many masters have no IOMMU by design (gpu@53100000 in NXP's
+    imx8qm.dtsi, usb@200000 behind the PCIe of the BCM2712).
     """
-    if model.is_overlay:
+    if model.is_partial or not (
+            model.is_built_on("rockchip") or is_like_mainline(model, soc_name)):
         return []
     if "iommu_masters" in mainline_data(soc_name):
         return list(detached_masters(model, soc_name))
@@ -180,7 +187,7 @@ def _unused_iommus(model: SoC) -> Iterator[Tuple[IRNode, Optional[IRNode]]]:
                 used.add(target.path)
     for iommu in model.nodes.values():
         if ("#iommu-cells" not in iommu.properties or iommu.path in used
-                or not model.is_enabled(iommu) or model.is_overlay):
+                or not model.is_enabled(iommu) or model.is_partial):
             continue
         yield iommu, _master_below(model, iommu)
 
@@ -236,8 +243,8 @@ class DMA002IommuPhandelUndefined(BaseRule):
                 node.properties["iommus"], "#iommu-cells"
             ):
                 if target is None:
-                    if model.is_overlay:
-                        continue  # defined in the base tree
+                    if model.may_be_elsewhere(ref):
+                        continue  # e.g. defined in the base tree of an overlay
                     problem = "is not defined anywhere in the device tree"
                 elif ("#iommu-cells" in target.properties
                         or _is_iommu_controller(_compat_str(target.properties))):

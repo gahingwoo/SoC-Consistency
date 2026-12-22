@@ -3,7 +3,8 @@
 Usage: python scripts/gen_binding_data.py [--check]
 
 For every compatible string used by the mainline boards of the supported
-vendors, records which binding schema of the pinned kernel describes it.
+vendors, records which binding schema of the pinned kernel describes it.  Those that
+no schema describes are in "_undescribed", for socc/rules/_vendor_tree.py.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ DTS_DIRS = ("arch/arm64/boot/dts/rockchip", "arch/arm64/boot/dts/allwinner",
             "arch/arm/boot/dts/broadcom",
             "arch/arm/boot/dts/allwinner", "arch/riscv/boot/dts/allwinner")
 DTS_FILES = (
-    "arch/arm/boot/dts/*.dtsi",  # cros-ec-*.dtsi, included by Chromebooks
+    "arch/arm/boot/dts/cros-*.dtsi",  # included by Chromebooks
 )
 
 
@@ -101,12 +102,11 @@ def main() -> int:
     lines = [f"{json.dumps(file)}: " + json.dumps(
                  {"title": titles[file], "compatible": sorted(names)}, ensure_ascii=False)
              for file, names in sorted(chosen.items())]
-    # "socc audit bindings" tells these from strings that mainline does not use at all
-    other = sorted(used.difference(*chosen.values()))
     source = f"{BINDINGS} at mainline Linux commit {mainline_tree.MAINLINE_COMMIT}"
+    undescribed = sorted(used - {name for names in chosen.values() for name in names})
     text = (f'{{"_generated": "by scripts/gen_binding_data.py - do not edit",\n'
             f'"_source": {json.dumps(source)},\n'
-            f'"_without_binding": {json.dumps(other)},\n' + ",\n".join(lines) + "}\n")
+            f'"_undescribed": {json.dumps(undescribed)},\n' + ",\n".join(lines) + "}\n")
     json.loads(text)
     print(f"{len(lines)} bindings, {sum(map(len, chosen.values()))} of {len(used)} compatible strings")
     old = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""

@@ -44,7 +44,7 @@ class QC101GCCMissing(BaseRule):
             for compat in iter_compatibles(node)
         )
 
-        if not found and not model.is_overlay and soc_has(context.soc_name, "clock_providers"):
+        if not found and not model.is_partial and soc_has(context.soc_name, "clock_providers"):
             violations.append(
                 self._create_violation(
                     message=(

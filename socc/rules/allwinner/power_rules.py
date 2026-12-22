@@ -1,6 +1,5 @@
 """Allwinner-specific power domain rules."""
 
-import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List
@@ -47,8 +46,8 @@ class AW001PMICSupplyMissing(BaseRule):
                     continue
                 for ref, target, _ in model.phandle_args(value, None):
                     if target is None:
-                        if model.is_overlay:
-                            continue  # defined in the base tree
+                        if model.may_be_elsewhere(ref):
+                            continue  # e.g. defined in the base tree of an overlay
                         problem = "is not declared"
                     elif not is_supply(target):
                         problem = f"is {target.path}, not a regulator"

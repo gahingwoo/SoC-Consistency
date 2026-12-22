@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 
 # ── Exception ─────────────────────────────────────────────────────────────────
@@ -245,9 +245,8 @@ def _cpp_preprocess(path: str, include_dirs: Optional[list] = None) -> str:
     return result.stdout
 
 
-def _python_preprocess(path: str, include_dirs: list) -> str:
-    from socc.cpp import Preprocessor, PreprocessError
-
+def _finder(path: str, include_dirs: list):
+    """Return the function by which socc.cpp finds the files *path* includes."""
     dirs = [Path(path).parent, *map(Path, include_dirs)]
 
     def include(name: str, current: str, kind: str):
@@ -257,8 +256,35 @@ def _python_preprocess(path: str, include_dirs: list) -> str:
                 return str(candidate), candidate.read_text(encoding="utf-8", errors="replace")
         return None
 
+    return include
+
+
+def _python_preprocess(path: str, include_dirs: list) -> str:
+    from socc.cpp import Preprocessor, PreprocessError
+
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
-        return Preprocessor(include).run(path, text).text
+        return Preprocessor(_finder(path, include_dirs)).run(path, text).text
+    except PreprocessError as exc:
+        raise UnpreprocessedDTSError(f"preprocessing failed: {exc}") from None
+
+
+def parse_without_missing(path: str, include_dirs: Sequence[str] = (), preprocess: bool = True):
+    """Parse a board whose source tree lacks labels or files, see :mod:`socc.missing`.
+
+    Returns ``(model, what is missing)``.  Always uses socc's own preprocessor:
+    the others stop at the first file they do not find.
+    """
+    from socc.cpp import PreprocessError
+    from socc.missing import load_incomplete
+
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    if not preprocess:
+        message = detect_unpreprocessed(text, path)
+        if message:
+            raise UnpreprocessedDTSError(message)
+    try:
+        return load_incomplete(path, text, _finder(path, list(include_dirs)),
+                               include_dirs=[str(Path(path).parent), *include_dirs])
     except PreprocessError as exc:
         raise UnpreprocessedDTSError(f"preprocessing failed: {exc}") from None

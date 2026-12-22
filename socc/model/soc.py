@@ -1,7 +1,7 @@
 """SoC top-level model."""
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple, Union
 
 from .base import IRNode
 from .clock import ClockTree
@@ -40,6 +40,35 @@ class SoC:
     is_overlay: bool = False  # /plugin/ source: labels of the base tree are unresolved here
     omitted_labels: List[str] = field(default_factory=list)  # of /omit-if-no-ref/ nodes nothing refers to
     phandles: Dict[int, str] = field(default_factory=dict)  # numeric phandle -> full path (decompiled DTB)
+    # Set only if the check was told to go on without them, see socc.missing
+    missing_refs: FrozenSet[str] = frozenset()  # "&label" that the source tree does not have
+    missing_includes: Tuple[str, ...] = ()
+    # Labels ("&vcc") and macros that properties use and nothing defines; dtc refuses them.
+    # Empty for an overlay or a fragment, which may leave them to another file.
+    undefined: Tuple[str, ...] = ()
+    # A PCI host at the root whose only binding is "pci-host-ecam-generic" is made by a
+    # hypervisor; its guest does not see the clocks, pads and rails of the board
+    # (imx8mm-evk-inmate.dts for Jailhouse in NXP's kernel).
+    is_guest: bool = False
+    unknown_blocks: Optional[Tuple[str, ...]] = None  # see socc.rules._vendor_tree
+
+    @property
+    def is_partial(self) -> bool:
+        """True if nodes may exist that are not in this tree: an overlay, a guest, or a
+        board without one of its .dtsi files.  A missing header holds macros only."""
+        return self.is_overlay or self.is_guest or any(not name.endswith(".h") for name in self.missing_includes)
+
+    def may_be_elsewhere(self, ref: Union[str, int]) -> bool:
+        """True if *ref*, which leads nowhere here, may lead to a node of the full tree."""
+        return self.is_partial or ref in self.missing_refs
+
+    def is_below_missing(self, node: IRNode) -> bool:
+        """True if *node* is in the block of a label that the source tree lacks, so that
+        properties of the nodes around it may be missing."""
+        top = node
+        while top.parent is not None:
+            top = top.parent
+        return f"&{top.name}" in self.missing_refs
 
     def resolve(self, ref: Union[str, int]) -> Optional[IRNode]:
         """Return the node a phandle cell points to, or None if it dangles.
@@ -109,8 +138,10 @@ class SoC:
         while i < len(cells):
             ref = cells[i]
             i += 1
-            if ref == 0:
-                continue  # <0> is an empty entry
+            if ref == 0 or ref is True:
+                # <0> is an empty entry; so is a property without a value, such as
+                # sensor0_avdd-supply in Allwinner's sun55iw3p1.dtsi
+                continue
             if isinstance(ref, int) and not self.phandles:
                 continue  # source DTS: references are labels, this is a stray cell
             if not isinstance(ref, int) and not str(ref).startswith("&"):

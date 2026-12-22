@@ -9,6 +9,7 @@ import yaml
 from socc.model import SoC, Violation
 
 from .._peripherals import is_supply
+from .._vendor_tree import is_vendor_tree
 from ..base import BaseRule, CheckContext, iter_compatibles
 from ._supplies import core_supplies, supply_consumers, voltage_limits_uv
 
@@ -46,7 +47,7 @@ class PD001SupplyNotFound(BaseRule):
                     continue
                 for ref, target, _ in model.phandle_args(value, None):
                     if target is None:
-                        if not model.is_overlay:  # else defined in the base tree
+                        if not model.may_be_elsewhere(ref):  # e.g. in the base tree
                             violations.append(
                                 self._missing(node.name, str(ref).lstrip("&"), node.path))
                     elif target.path not in regulators and not is_supply(target):
@@ -96,8 +97,8 @@ class PD010PowerDomainNotFound(BaseRule):
                 node.properties["power-domains"], "#power-domain-cells"
             ):
                 if target is None:
-                    if model.is_overlay:
-                        continue  # defined in the base tree
+                    if model.may_be_elsewhere(ref):
+                        continue  # e.g. defined in the base tree of an overlay
                     problem = f"{ref}, which is not defined"
                 elif "#power-domain-cells" not in target.properties:
                     problem = f"at {target.path}, which is not a power domain controller"
@@ -162,18 +163,32 @@ class PD003RegulatorCircularDependency(BaseRule):
 
 
 class PD006OrphanedRegulator(BaseRule):
-    """PD-006: Orphaned Regulator"""
+    """PD-006: Regulator Without a User
+
+    A device tree describes hardware, so a rail without a consumer node is normal: it
+    feeds the DRAM or a connector.  Two kinds are worth a look:
+
+    * A rail that Linux can switch and that is not regulator-always-on.  30 seconds
+      after boot regulator_late_cleanup() in drivers/regulator/core.c turns off what
+      nobody uses.
+    * A rail named after a peripheral, whose node could name it as its supply.
+    """
 
     code = "PD-006"
-    name = "Orphaned Regulator"
-    description = "Detect regulators not used by any device."
+    name = "Regulator Without a User"
+    description = (
+        "No device names the regulator as its supply, although Linux will switch it off "
+        "for that reason, or its name says which peripheral it feeds."
+    )
     severity = "info"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """
-        Check for unused orphaned regulators.
+        Check for regulators that no property refers to.
         """
         violations: List[Violation] = []
+
+        from ..common.power_audit_rules import has_no_switch, is_peripheral  # imports this package
 
         orphaned = model.power_tree.get_all_orphaned()
         referenced = model.referenced_paths()
@@ -186,12 +201,30 @@ class PD006OrphanedRegulator(BaseRule):
                 # Always-on PMIC rails feed loads the DTS does not describe, e.g.
                 # vdd_ddr_s0 in rk3588-rock-5b-5bp-5t.dtsi.
                 continue
+            name = str(node.properties.get("regulator-name", "")) if node is not None else ""
+            if node is not None and not regulator.always_on and not has_no_switch(node):
+                message = (f"No device uses regulator {reg_name!r}, so Linux switches it off "
+                           f"about 30 seconds after boot.")
+                impact = ("None if nothing is connected.  A part that has no node, or whose node "
+                          "does not name this supply, loses its power.")
+                suggestion = ("If a device on the board needs the rail, name it in the *-supply "
+                              "property of that device. If the part has no node, add "
+                              "regulator-always-on.")
+            elif node is not None and regulator.always_on and not has_no_switch(node):
+                continue  # PWR-101
+            elif node is None or is_peripheral(f"{node.name} {name}".lower()):
+                message = f"No device names regulator {reg_name!r} as its supply."
+                impact = "None for the rail itself.  Linux does not know that a device depends on it."
+                suggestion = ("If the device that it feeds has a node, name the regulator in the "
+                              "*-supply property there. Otherwise there is nothing to do.")
+            else:
+                continue
             violations.append(
                 self._create_violation(
-                    message=f"Regulator {reg_name!r} is not used by any device.",
-                    impact="Dead code increases maintenance burden and may cause unnecessary power draw.",
-                    suggestion=f"Remove the unused regulator definition or document its intended use.",
-                    location=f"/regulators/{reg_name}",
+                    message=message,
+                    impact=impact,
+                    suggestion=suggestion,
+                    location=regulator.path or f"/regulators/{reg_name}",
                     affected_nodes=[reg_name],
                 )
             )
@@ -320,7 +353,10 @@ class PD005LoadImbalance(BaseRule):
 
         # Sharing a rail is normal (vcc5v0_sys feeds a dozen regulators), so
         # compare with the busiest rail of all mainline boards of the SoC.
+        # A vendor tree describes other parts, such as every camera that may be fitted.
         limit = mainline_data(context.soc_name).get("max_supply_consumers")
+        if is_vendor_tree(model):
+            return violations
         if limit is not None and model.nodes:
             for path, count in supply_consumers(model).items():
                 if count > limit:
@@ -393,6 +429,10 @@ class PD011SupplyOutsideMainlineRange(BaseRule):
     the commit recorded in the data file; e.g. rk3588-rock-5b-5bp-5t.dtsi sets
     vdd_npu_s0 and vdd_gpu_s0 to 550000-950000.  The range is what mainline
     boards use, not an electrical limit, so the finding only asks for a check.
+
+    A vendor tree comes with OPP tables of its own, which reach lower or higher (all
+    PX30 boards of Rockchip's 6.1 kernel allow 0.85 V).  There only a supply whose whole
+    range lies outside the one of mainline is reported.
     """
 
     code = "PD-011"
@@ -406,6 +446,7 @@ class PD011SupplyOutsideMainlineRange(BaseRule):
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Compare each CPU / GPU / NPU supply with the mainline range."""
         ranges = _mainline_supply_ranges(context.soc_name)
+        vendor = is_vendor_tree(model)
         violations: List[Violation] = []
         reported: Set[str] = set()
         for supply in core_supplies(model):
@@ -418,6 +459,8 @@ class PD011SupplyOutsideMainlineRange(BaseRule):
             if len(declared) == 2 and low > high:
                 continue  # PD-012
             if all(spec["min_uv"] <= v <= spec["max_uv"] for v in declared):
+                continue
+            if vendor and declared[0] <= spec["max_uv"] and declared[-1] >= spec["min_uv"]:
                 continue
             used = "-".join("unset" if v is None else f"{v / 1e6:.3f}" for v in (low, high))
             reported.add(path)

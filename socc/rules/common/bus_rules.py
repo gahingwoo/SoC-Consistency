@@ -79,6 +79,11 @@ class BUS401SlaveAddressCollision(BaseRule):
 
         Basis: on all mainline rk*.dts boards only syscon register files
         overlap (rk3588-base.dtsi, syscon@fd58a000 and syscon@fd58c000).
+
+        Rockchip's own kernel shares some windows on purpose.  An IOMMU may lie in the
+        window of its device; a node may list the registers of its partner as a further
+        entry (phy@fe850000 in rk3568.dtsi: those of dsi@fe060000); and a helper without
+        unit address may take over a device (thunder-boot-mmc in rv1126b-fastboot-emmc.dtsi).
         """
         windows = []
         for node in model.nodes.values():
@@ -88,26 +93,41 @@ class BUS401SlaveAddressCollision(BaseRule):
             compatibles = iter_compatibles(node)
             if not compatibles or "syscon" in compatibles:
                 continue
-            windows += [(start, start + size, node) for start, size in reg_regions(node) if size]
+            windows += [(start, start + size, node, i)
+                        for i, (start, size) in enumerate(reg_regions(node)) if size]
         windows.sort(key=lambda w: w[0])
         violations: List[Violation] = []
-        for i, (start, end, node) in enumerate(windows):
-            for start2, end2, other in (windows[j] for j in range(i + 1, len(windows))):
+        for i, (start, end, node, index) in enumerate(windows):
+            for start2, end2, other, index2 in (windows[j] for j in range(i + 1, len(windows))):
                 if start2 >= end:
                     break
-                if other is node:
+                if other is node or _is_inside_block(model, other, start2 >= start and end2 <= end, node):
+                    continue
+                if (start, end) == (start2, end2) and (
+                        index or index2 or "@" not in node.name or "@" not in other.name):
                     continue
                 violations.append(self._create_violation(
                     message=(
                         f"Registers of {node.name} (0x{start:x}-0x{end - 1:x}) overlap those of "
                         f"{other.name} (0x{start2:x}-0x{end2 - 1:x})."
                     ),
-                    impact="Two drivers claim the same registers; the second one fails to probe.",
+                    impact="Two drivers use the same registers; if both reserve them, the second fails to probe.",
                     suggestion="Correct reg of one of the two nodes.",
                     location=other.path,
                     affected_nodes=[node.name, other.name],
                 ))
         return violations
+
+
+def _is_inside_block(model: SoC, iommu, inside: bool, device) -> bool:
+    """True for an IOMMU in the register window of the device it serves.
+
+    rga@fdb60000 (0x1000) with iommu@fdb60f00 in rk3588s.dtsi of Rockchip's 6.1 kernel;
+    mainline makes the window of the device smaller.
+    """
+    return inside and "#iommu-cells" in iommu.properties and any(
+        target is iommu
+        for _, target, _ in model.phandle_args(device.properties.get("iommus", []), "#iommu-cells"))
 
 
 class BUS402FrequencyMismatch(BaseRule):

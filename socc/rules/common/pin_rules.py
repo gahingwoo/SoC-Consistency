@@ -24,6 +24,7 @@ from typing import Dict, Iterator, List, Tuple
 from socc.dt import aliases
 from socc.model import SoC, IRNode, Violation
 from socc.rules._mainline import mainline_data
+from socc.rules._vendor_tree import is_like_mainline
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -133,10 +134,11 @@ def _is_bus_child(ir_node) -> bool:
 def _pads_need_no_pinctrl(model: SoC, node) -> bool:
     """True where mainline boards rightly omit pinctrl-0.
 
+    * a bus without registers is none of the SoC: i2c-gpio and spi-gpio
+      (meson-gxm-t95z-plus.dts of Armbian) are bit-banged, and requesting a GPIO
+      selects its pad; "fsl,i2c-rpbus" runs over messages to another core.
     * rk3399-base.dtsi, "rockchip,rk3399-sdhci-5.1": eMMC pads have no mux.
     * i2c-mux-*: selects between buses with GPIOs, drives no SCL/SDA itself.
-    * i2c-gpio: bit-banged; sun50i-a64-pinetab.dts, i2c-csi names its lines in
-      sda-gpios and scl-gpios, and requesting a GPIO selects the pad.
     * the console UART (``stdout-path``) of a Rockchip SoC whose dtsi gives its
       UARTs no default pins: rk3562.dtsi and rk3368.dtsi, used by
       rk3562-evb2-v10.dts (uart0) and rk3368-px5-evb.dts (uart4).  The boot
@@ -159,14 +161,15 @@ def _pads_need_no_pinctrl(model: SoC, node) -> bool:
     * the pads are selected in another node; see _other_node_selects_pads().
     """
     compatibles = iter_compatibles(node)
-    if "i2c-gpio" in compatibles and "sda-gpios" in node.properties:
+    if model.nodes and "reg" not in node.properties:
         return True
     if any(c.startswith("qcom,sa8797p-geni-") for c in compatibles):
         return True
     if any(c == "rockchip,rk3399-sdhci-5.1" or c.startswith("i2c-mux-") for c in compatibles):
         return True
-    if "#pwm-cells" in node.properties and _pwm_consumer_selects_pad(model, node):
-        return True
+    if "#pwm-cells" in node.properties and (
+            _pwm_consumer_selects_pad(model, node) or model.missing_refs):
+        return True  # or the consumer may be missing: &ac200_pwm_clk in Armbian's sun50i-h6-orangepi-3-lts.dts
     if model.is_built_on("nvidia") or _is_layerscape(model):
         return True
     if _other_node_selects_pads(model, node):
@@ -234,6 +237,45 @@ def _advice(model: SoC, node: IRNode, name: str, signals: str) -> str:
             "schematic.")
 
 
+def _tree_routes_pads(model: SoC, node) -> bool:
+    """True if this tree gives pins to every other enabled device like *node*.
+
+    For trees that mainline says nothing about: a vendor kernel, or a SoC without
+    data.  There is no other device like the flash controller, and Rockchip's
+    kernel leaves its pads to the boot loader (sfc: spi@fe300000 in rk3568.dtsi of
+    its 6.1 kernel has no pinctrl-0, nor has any board).  SoCs like the BCM4708 have
+    pads of a fixed function.  A UART that may be the console works with the pads
+    of the boot loader as well, and so does a PWM that sets a core voltage.  A PWM
+    that nothing uses drives nothing (adma_pwm: pwm@5a190000 in imx8-ss-dma.dtsi is
+    always enabled).  The I2C bus of an HDMI output has pads of its own (ddc = <&i2c2>
+    in bcm2835-common.dtsi), and an "i2c-mux-pinctrl" selects those of its i2c-parent.
+    """
+    alike = [other for other in model.nodes.values()
+             if other is not node and iter_compatibles(other)[:1] == iter_compatibles(node)[:1]
+             and model.is_enabled(other)]
+    if not alike or not all("pinctrl-0" in other.properties for other in alike):
+        return False
+    if "#pwm-cells" in node.properties:
+        users = [user for user in _users(model, node, "pwms")
+                 if "pwm-regulator" not in iter_compatibles(user)]
+        if not users or any("pinctrl-0" in user.properties for user in users):
+            return False
+    if any(_users(model, node, r"ddc(-i2c-bus)?|i2c-parent")):
+        return False
+    is_uart = _classify_bus(node.name, _compatible_str(node.properties)) in ("uart", "serial")
+    return not (is_uart and _may_be_console(model, node))
+
+
+def _users(model: SoC, target, prop_pattern: str) -> Iterator[IRNode]:
+    """Enabled nodes that name *target* in a property that matches."""
+    for node in model.nodes.values():
+        for prop, value in node.properties.items():
+            if re.fullmatch(prop_pattern, prop) and model.is_enabled(node) and any(
+                    found is not None and found.path == target.path
+                    for _, found, _ in model.phandle_args(value, "#pwm-cells")):
+                yield node
+
+
 def _is_layerscape(model: SoC) -> bool:
     root = model.nodes.get("/")
     return root is not None and any(
@@ -248,8 +290,16 @@ def _other_node_selects_pads(model: SoC, node) -> bool:
     * bcm2835-common.dtsi, hdmi with ddc = <&i2c2>: the DDC lines of the SoC's HDMI
       output have no pin groups;
     * k3-am65-iot2050-arduino-connector.dtsi: the pin controller itself has states
-      such as "d0-uart0-rxd"; pinctrl-0 selects them, user space may change them.
+      such as "d0-uart0-rxd"; pinctrl-0 selects them, user space may change them;
+    * mt7622-smartrg-sdg-841-t6.dts of OpenWrt: the bluetooth node on serial@11005000
+      selects uart3_pins, for its state "runtime".
     """
+    uart = _classify_bus(node.name, _compatible_str(node.properties)) in ("uart", "serial")
+    for child in node.children if uart else ():
+        for _, group, _ in model.phandle_args(child.properties.get("pinctrl-0", []), None):
+            if group is not None and any(
+                    "uart" in str(mux.properties.get("function", "")) for mux in (group, *group.children)):
+                return True
     for other in model.nodes.values():
         if not other.properties.keys() & {"i2c-parent", "ddc", "pinctrl-1"}:
             continue
@@ -278,7 +328,10 @@ def _pwm_consumer_selects_pad(model: SoC, controller) -> bool:
         if not any(p is not None and p.path == controller.path for _, p, _ in used):
             continue
         for _, group, _ in model.phandle_args(consumer.properties["pinctrl-0"], None):
-            if group is not None and str(group.properties.get("function", "")).startswith("pwm"):
+            # The function of an i.MX pad is a number in fsl,pins; pwm-fan of
+            # imx93-phyboard-nash-pwm-fan.dtso selects the pad of &tpm6 as fangrp
+            if group is not None and (str(group.properties.get("function", "")).startswith("pwm")
+                                      or "fsl,pins" in group.properties):
                 return True
     return False
 
@@ -364,11 +417,12 @@ class PIN301PhantomPinmux(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_overlay:
+        if model.is_partial:
             return violations  # pinctrl-0 may be set in the base tree
         data = mainline_data(context.soc_name)
         without_pins = data.get("uarts_without_pins", ())
         known = data.get("controllers_without_pins", {"compatibles": (), "enabled_by_dtsi": ()})
+        comparable = is_like_mainline(model, context.soc_name)
 
         for node_name, ir_node in model.devices.items():
             props = ir_node.properties
@@ -409,6 +463,14 @@ class PIN301PhantomPinmux(BaseRule):
             if _is_bus_child(ir_node):
                 continue
 
+            if not comparable and not _tree_routes_pads(
+                    model, model.nodes.get(ir_node.path, ir_node)):
+                continue
+
+            # The bus this chip is on may be a block of a label that the tree lacks
+            if model.is_below_missing(ir_node):
+                continue
+
             # Check for pinctrl binding
             has_pinctrl = (
                 props.get("pinctrl-0") not in (None, True, [], "")
@@ -432,10 +494,9 @@ class PIN301PhantomPinmux(BaseRule):
                         f"enabled but has no pinctrl-0 binding."
                     ),
                     impact=(
-                        f"The {bus_type.upper()} controller probes successfully "
-                        f"and appears in /dev, but {required} are never routed "
-                        f"to physical pads.  External devices will see no "
-                        f"activity — the peripheral is electrically disconnected."
+                        f"Linux does not connect {required} to pads.  The controller "
+                        f"probes, but reaches its devices only if the boot loader has "
+                        f"already set up the pads."
                     ),
                     suggestion=_advice(model, ir_node, node_name, required),
                     location=ir_node.path,

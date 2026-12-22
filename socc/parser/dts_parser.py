@@ -12,6 +12,9 @@ the two.  Four things differ on purpose:
   keeps the property and rejects the node.
 * References to missing labels in property values are kept as ``"&label"``, so
   that a rule can say which device is affected.
+
+With ``missing``, a dict, ``parse_dts`` reads a board whose tree lacks something,
+e.g. one written for a patched kernel: see :meth:`DTSParser._lacks`.
 """
 
 import operator
@@ -345,14 +348,20 @@ class DTSParser:
     """DTS parser: converts token list into a nested dict tree."""
 
     def __init__(self, tokens: List[Token], include_dirs: Sequence[str] = (),
-                 keep_unreferenced: bool = False):
+                 keep_unreferenced: bool = False,
+                 missing: Optional[Dict[str, int]] = None):
         self.tokens = tokens
         self.pos = 0
+        self._missing = missing
+        self._macros: Dict[str, int] = {}  # words left in <...> -> line
+        self._refs: Set[str] = set()  # references in property values; "&status" may be text
+        self._detached: Dict[str, Dict[str, Any]] = {}  # missing label -> its blocks
         self.include_dirs = include_dirs
         self._root: Dict[str, Any] = {}
         self._labels: Dict[str, Dict[str, Any]] = {}  # label -> live node
         self._complete = False  # /dts-v1/ without /plugin/: nothing may stay open
         self._suspects: List[Tuple[Dict[str, Any], str]] = []  # see _check_duplicates
+        self._merged: Set[int] = set()  # id of nodes that revive a deleted one
         self._relabelled: Set[str] = set()  # labels seen on a second node
         self._omittable = False
         self._keep_unreferenced = keep_unreferenced
@@ -420,7 +429,7 @@ class DTSParser:
                     self._parse_integer()
                 elif tok.value == "/delete-node/":
                     ref = self._parse_reference()
-                    if not self._delete_reference(ref):
+                    if not self._delete_reference(ref) and not self._lacks(ref, tok.line):
                         if version:
                             raise DTSSyntaxError(f"Label or path {ref} not found (line {tok.line})")
                         root.setdefault("deleted_nodes", []).append(ref)
@@ -429,7 +438,7 @@ class DTSParser:
                     target = self._find_ref(ref)
                     if target is not None:
                         target["omit_if_no_ref"] = self._omittable = True
-                    elif version:
+                    elif version and not self._lacks(ref, tok.line):
                         raise DTSSyntaxError(f"Label or path {ref} not found (line {tok.line})")
                 else:
                     self.pos -= 1
@@ -452,6 +461,8 @@ class DTSParser:
                 target = None if in_base else self._find_ref(tok.value)
                 if target is not None:
                     self._merge_node(target, node)
+                elif self._complete and self._lacks(tok.value, tok.line):
+                    self._detach(node)
                 elif self._complete:
                     raise DTSSyntaxError(f"Label or path {tok.value} not found (line {tok.line})")
                 else:
@@ -462,12 +473,59 @@ class DTSParser:
 
         if not root["children"]:
             raise DTSSyntaxError("No device tree in the input")
+        self._finish_detached()
         if not root.get("plugin"):
             self._merge_pending_overrides()
         self._check_duplicates()
         if self._omittable and not self._keep_unreferenced and (self._complete or root.get("plugin")):
             self._omit_unreferenced()
+        if self._missing is not None or self._complete:
+            root["dangling"] = self._dangling()
+            root["macros"] = self._macros
         return root
+
+    def _dangling(self) -> Dict[str, int]:
+        """References in property values that lead nowhere -> line of the node."""
+        found: Dict[str, int] = {}
+        for node in _walk(self._root):
+            for value in node["properties"].values():
+                for item in value if isinstance(value, list) else (value,):
+                    for ref in item if isinstance(item, list) else (item,):
+                        if (isinstance(ref, str) and ref in self._refs
+                                and self._find_ref(ref) is None):
+                            found.setdefault(ref, node["line"])
+        return found
+
+    def _lacks(self, ref: str, line: int) -> bool:
+        """Note that the tree has no node *ref*; False if that is an error.
+
+        A board for a patched kernel extends labels and uses macros that this
+        tree does not have.  dtc refuses it, and so does this parser unless the caller
+        gave a dict for what is missing: reference -> line of its first use.
+        """
+        if self._missing is None:
+            return False
+        self._missing.setdefault(ref, line)
+        return True
+
+    def _detach(self, node: Dict[str, Any]) -> None:
+        """Keep a block whose target is missing, as a root node of its own.
+
+        Its children may be complete, such as a PMIC on a missing I2C bus, and
+        the rest of the board refers to them.  Whether the device is enabled is
+        known only if a block says so.
+        """
+        known = self._detached.get(node["name"])
+        if known is not None:
+            self._merge_node(known, node)
+            return
+        self._detached[node["name"]] = node
+        self._root["children"].append(node)
+        self._index_labels(node)
+
+    def _finish_detached(self) -> None:
+        for node in self._detached.values():
+            node["properties"].setdefault("status", "disabled")
 
     def _parse_labels(self) -> List[str]:
         labels: List[str] = []
@@ -498,11 +556,31 @@ class DTSParser:
         if existing is not None:
             self._merge_node(existing, child, in_tree)
         else:
+            self._revive(parent.get("deleted", {}).get(child["name"]), child)
             parent["children"].append(child)
             if id(parent) in self._names:
                 self._names[id(parent)][1][child["name"]] = child
             if in_tree:
                 self._index_labels(child)
+
+    def _revive(self, deleted: Optional[Dict[str, Any]], node: Dict[str, Any]) -> None:
+        """Note which nodes dtc merges into deleted ones, see _check_duplicates().
+
+        dtc only marks a deleted node, so gpio-keys in rk3399-nanopi4-common.dtsi of
+        FriendlyElec's kernel, deleted and defined anew, may set debounce-interval
+        twice in a child that the deleted node had as well.
+        """
+        if deleted is None:
+            return
+        self._merged.add(id(node))
+        before = self._ever_below(deleted)
+        for child in node["children"]:
+            self._revive(before.get(child["name"]), child)
+
+    @staticmethod
+    def _ever_below(node: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+        """Children of *node* by name, deleted ones included."""
+        return {**node.get("deleted", {}), **{c["name"]: c for c in node["children"]}}
 
     def _index_labels(self, node: Dict[str, Any]) -> None:
         for each in _walk(node):
@@ -557,6 +635,10 @@ class DTSParser:
         del children[next(i for i, each in enumerate(children) if each is child)]
         if id(parent) in self._names:
             del self._names[id(parent)][1][name]
+        earlier = parent.setdefault("deleted", {}).get(name)
+        parent["deleted"][name] = child
+        if earlier is not None:
+            child["deleted"] = {**self._ever_below(earlier), **child.get("deleted", {})}
         for node in _walk(child):
             for label in node["labels"]:
                 if self._labels.get(label) is node:
@@ -608,13 +690,16 @@ class DTSParser:
         """Reject what dtc rejects once all blocks are merged.
 
         A property or child may be defined twice in one body only if that body
-        overrides a node that exists; a label may name one node only.
+        overrides a node that exists or has existed; a label may name one node only.
+        The body of a missing node overrides one that is not in this tree.
         """
         if not self._suspects and not self._relabelled:
             return
         live = {id(node): node for node in _walk(self._root)}
+        merged = self._merged.union(
+            id(node) for block in self._detached.values() for node in _walk(block))
         for node, message in self._suspects:
-            if id(node) in live:
+            if id(node) in live and id(node) not in merged:
                 raise DTSSyntaxError(message)
         for label in sorted(self._relabelled):
             nodes = [node for node in live.values() if label in node.get("labels", ())]
@@ -746,6 +831,7 @@ class DTSParser:
             elif kind is TokenType.PHANDLE:
                 self.pos += 1
                 values.append(token.value)
+                self._refs.add(token.value)
             elif kind is TokenType.BYTESTRING:
                 self.pos += 1
                 values.append(Cells(bytes.fromhex(token.value), 8))
@@ -759,6 +845,11 @@ class DTSParser:
                 values.append(self._parse_cells(width))
             elif kind is TokenType.INCBIN:
                 values.append(self._parse_incbin())
+            elif kind is TokenType.NODE_NAME and self._lacks(token.value, token.line):
+                self.pos += 1
+                values.append(token.value)
+                if self._current().type is TokenType.LPAREN:
+                    self._parse_macro_expression(always=True)
             else:
                 raise self._unexpected("a value")
             self._parse_labels()
@@ -783,12 +874,14 @@ class DTSParser:
                 array.append(self._parse_integer() & mask if macro is None else macro)
             elif kind is TokenType.NODE_NAME:
                 array.append(token.value)
+                self._macros.setdefault(token.value, token.line)
                 self.pos += 1
             elif kind is TokenType.PHANDLE:
                 if bits != 32:
                     raise DTSSyntaxError(f"{token.value} needs an array with 32-bit"
                                          f" elements (line {token.line})")
                 array.append(token.value)
+                self._refs.add(token.value)
                 self.pos += 1
             elif kind is TokenType.LABEL:
                 self.pos += 1
@@ -798,12 +891,12 @@ class DTSParser:
             else:
                 raise self._unexpected("a number, a reference or '>'")
 
-    def _parse_macro_expression(self) -> Optional[str]:
-        """Consume ``( ... )`` and return its text if it contains a macro.
+    def _parse_macro_expression(self, always: bool = False) -> Optional[str]:
+        """Consume ``( ... )`` and return its text if it contains a macro, or *always*.
 
         Otherwise return None and consume nothing.
         """
-        depth, macro, end = 0, False, self.pos
+        depth, macro, end = 0, always, self.pos
         while True:
             token = self.tokens[end]
             if token.type is TokenType.LPAREN:
@@ -920,11 +1013,16 @@ def _walk(node: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
 
 
 def parse_dts(content: str, path: Optional[Union[str, Path]] = None,
-              include_dirs: Sequence[str] = (), keep_unreferenced: bool = False) -> Dict[str, Any]:
+              include_dirs: Sequence[str] = (), keep_unreferenced: bool = False,
+              missing: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
     """Parse DTS text and return the nested dict tree.
 
     *path* and *include_dirs* tell where ``/include/`` and ``/incbin/`` look
-    for files.  *keep_unreferenced* keeps ``/omit-if-no-ref/`` nodes, as ``dtc -@`` does.
+    for files.  With *missing* a ``&label { ... }`` block without its target is
+    no error; the dict receives each such reference and its first line.  Nor is
+    ``function = LED_FUNCTION_WAN;`` with a macro that no header defines: the name is
+    kept as text and goes to the dict, without a "&".  *keep_unreferenced* keeps
+    ``/omit-if-no-ref/`` nodes, as ``dtc -@`` does.
     """
     tokens = DTSTokenizer(content, None if path is None else str(path), include_dirs).tokenize()
-    return DTSParser(tokens, include_dirs, keep_unreferenced).parse()
+    return DTSParser(tokens, include_dirs, keep_unreferenced, missing).parse()

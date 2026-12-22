@@ -16,7 +16,7 @@ over-provisioned designs; the finding says that it is an estimate.
 from __future__ import annotations
 
 import re
-from typing import Dict, FrozenSet, List, Tuple
+from typing import Dict, FrozenSet, List, Optional, Tuple
 
 from socc.model import SoC, Violation
 from socc.rules.base import BaseRule, CheckContext
@@ -78,7 +78,7 @@ _DDR_LIMITS: Dict[str, int] = {
     "allwinner,sun50i": 10000,
     "generic":          17000,   # conservative default
 }
-_DDR_DEFAULT_LIMIT = 17000   # MB/s (conservative LPDDR4 dual-channel)
+_DDR_DEFAULT_LIMIT = 17000   # MB/s, for hand-built models without a root node
 _BW_WARN_RATIO     = 0.80    # warn at 80% of limit
 _BW_ERROR_RATIO    = 0.95    # error at 95% of limit
 
@@ -96,8 +96,8 @@ def _get_compatible_str(props: dict) -> str:
     return str(compat).lower()
 
 
-def _detect_ddr_limit(model: SoC) -> int:
-    """Return the DDR limit for the SoC this board is built on.
+def _detect_ddr_limit(model: SoC) -> Optional[int]:
+    """Return the DDR limit for the SoC this board is built on, None if unknown.
 
     Only the root node names the SoC.  Device nodes list compatibles of older
     SoCs as fallbacks (rk3576.dtsi: "rockchip,rk3576-pcie",
@@ -110,7 +110,7 @@ def _detect_ddr_limit(model: SoC) -> int:
         for soc_key, limit in _DDR_LIMITS.items():
             if soc_key in compat:
                 return limit
-    return _DDR_DEFAULT_LIMIT
+    return None if root is not None else _DDR_DEFAULT_LIMIT
 
 
 def _is_bus_master(compat: str) -> bool:
@@ -121,8 +121,10 @@ def _is_bus_master(compat: str) -> bool:
     """
     if "syscon" in compat or "display-subsystem" in compat:
         return False
-    # rk3568.dtsi: "rockchip,rk3568-pcie3-phy" is the PHY of a counted port
-    return not any(c.endswith("-phy") for c in compat.split())
+    # rk3568.dtsi: "rockchip,rk3568-pcie3-phy" is the PHY of a counted port.  In Rockchip's
+    # kernel "rockchip,rk3568-npu-pvtm" is a sensor, and "rockchip,rkisp-vir" a second
+    # name of the counted ISP.
+    return not any(c.endswith(("-phy", "-pvtm", "-vir")) for c in compat.split())
 
 
 def _has_word(text: str, keyword: str) -> bool:
@@ -174,6 +176,8 @@ class BW101DDRBandwidthSaturation(BaseRule):
         violations: List[Violation] = []
 
         ddr_limit = _detect_ddr_limit(model)
+        if ddr_limit is None:
+            return violations  # nothing to compare with
         total_bw = 0
         active_consumers: List[Tuple[str, str, int]] = []
         counted: set = set()
@@ -219,18 +223,14 @@ class BW101DDRBandwidthSaturation(BaseRule):
                     f"({pct}% of {ddr_limit:,} MB/s theoretical limit)."
                 ),
                 impact=(
-                    f"Concurrent operation of all {len(active_consumers)} enabled "
-                    f"high-bandwidth peripherals may saturate the DDR bus, causing "
-                    f"frame drops, audio glitches, DMA stalls, or CPU cache "
-                    f"thrashing under real-world workloads.\n"
+                    f"If all {len(active_consumers)} blocks run at their peak at once, some get "
+                    f"their data late: dropped frames or gaps in the sound.\n"
                     f"Top consumers:\n{consumer_lines}"
                 ),
                 suggestion=(
-                    "Enable DDR frequency scaling (devfreq / DMC) so the controller "
-                    "boosts frequency under load.  Configure QoS weights via the "
-                    "NoC QoS nodes to prioritise latency-sensitive paths (display, "
-                    "audio).  Consider whether all listed peripherals genuinely need "
-                    "to run simultaneously at peak rate."
+                    "This is an estimate from peak rates; compare it with the memory fitted "
+                    "on the board. If all of these really run at once, lower the resolution or "
+                    "rate of one, or disable what the board does not use."
                 ),
                 location="/",
                 affected_nodes=[name for name, _, _ in active_consumers],
@@ -297,20 +297,18 @@ class BW102HighBWWithoutQoS(BaseRule):
         violations.append(
             self._create_violation(
                 message=(
-                    f"{len(flagged)} high-bandwidth peripheral(s) enabled without "
-                    f"a QoS/devfreq node: {', '.join(flagged[:5])}"
+                    f"The device tree has no node that sets DRAM frequency or bus priorities, "
+                    f"for {len(flagged)} block(s) with much memory traffic: {', '.join(flagged[:5])}"
                     + (" …" if len(flagged) > 5 else ".")
                 ),
                 impact=(
-                    "Without bandwidth shaping, a GPU or NPU workload can starve "
-                    "display and audio DMA paths, causing visual tearing, audio "
-                    "dropouts, or system instability under concurrent workloads."
+                    "Usually none: the boot loader sets both, and Linux keeps them.  "
+                    "Linux cannot raise them when several of these blocks are busy."
                 ),
                 suggestion=(
-                    "Add a DMC (DRAM Frequency Controller) node and/or NoC QoS "
-                    "nodes for the critical peripherals.  For Rockchip SoCs, "
-                    "enable 'rockchip,rk3588-dmc' and set OPP tables. "
-                    "Configure QoS weights in the system NoC driver."
+                    "Nothing to change in the board file. If the .dtsi of the SoC has "
+                    "such a node that is disabled, as rk3399-base.dtsi has "
+                    "\"rockchip,rk3399-dmc\", the board may enable it."
                 ),
                 location="/",
                 affected_nodes=flagged,

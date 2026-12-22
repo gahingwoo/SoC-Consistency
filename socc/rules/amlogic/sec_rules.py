@@ -49,7 +49,7 @@ class ML301SecureMonitorMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if not model.devices:
+        if not model.devices or model.is_partial:
             return violations
 
         def _has_sm() -> bool:

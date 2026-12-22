@@ -30,6 +30,7 @@ RK3588, RK3399 = "rk3588-rock-5b.dts", "rk3399-rockpro64.dts"
 A64, H6 = "sun50i-a64-pinebook.dts", "sun50i-h6-pine-h64.dts"
 G12B, A1 = "meson-g12b-odroid-n2.dts", "meson-a1-ad401.dts"
 IMX8MP, SM8250, SDM845 = "imx8mp-evk.dts", "sm8250-hdk.dts", "sdm845-db845c.dts"
+A100, AM625, SM8550 = "sun50i-a100-allwinner-perf1.dts", "k3-am625-sk.dts", "sm8550-hdk.dts"
 
 LOOP = """/ { r1: r1 { compatible = "regulator-fixed"; regulator-name = "a"; vin-supply = <&r2>; };
     r2: r2 { compatible = "regulator-fixed"; regulator-name = "b"; vin-supply = <&r1>; }; };"""
@@ -68,6 +69,7 @@ FAULTS = [
     ("DMA-001", RK3588, "&vop { /delete-property/ iommus; };"),
     ("DMA-002", RK3588, "&rknn_core_0 { iommus = <&uart7>; };"),
     ("GEN-401", RK3588, '/ { zz { compatible = "a,b"; }; };'),
+    ("GEN-402", RK3588, "&uart2 { some-prop = <NO_SUCH_MACRO>; };"),
     ("IRQ-501", RK3588, "&uart2 { interrupts = <0 340 4 0>; };"
      ' &uart9 { status = "okay"; interrupts = <0 340 4 0>; };'),
     ("IRQ-502", RK3588, "", limits("interrupt_priority: {timer: {irq: 27, priority: 9}}")),
@@ -123,7 +125,7 @@ FAULTS = [
     ("PD-004", RK3588, "", limits("regulators: {vdd_npu_s0: {min_voltage: 0.6, max_voltage: 0.9}}")),
     ("PD-005", RK3588, "/ { " + "".join(
         f"q{i} {{ vcc-supply = <&vcc5v0_sys>; }}; " for i in range(30)) + "};"),
-    ("PD-006", RK3588, '/ { w { compatible = "regulator-fixed"; regulator-name = "w"; }; };'),
+    ("PD-006", RK3588, '/ { w { compatible = "regulator-fixed"; regulator-name = "wifi"; }; };'),
     ("PD-010", RK3588, "&gpu { power-domains = <&power 99>; };"),
     ("PD-011", RK3588, "&vdd_npu_s0 { regulator-max-microvolt = <1800000>; };"),
     ("PD-012", RK3588, "&vdd_npu_s0 { regulator-min-microvolt = <960000>; };"),
@@ -181,7 +183,16 @@ FAULTS = [
     ("QC-202", SM8250, ON_5V % ("tlmm", "vdd-supply")),
     ("QC-203", SM8250, '&uart12 { status = "disabled"; };'),
     ("PD-003", SM8250, LOOP),
+    # ── later SoCs; tests/test_vendors_mainline.py has four or more faults for each of them ──
+    ("AW-103", A100, '&r_uart { status = "okay"; clocks = <&ccu 60>; pinctrl-0 = <&r_i2c0_pins>; };'),
+    ("BND-001", IMX8MP, "&usdhc2 { cd-gpios = <&gpio2 40 1>; };"),
+    ("PD-003", AM625, LOOP),
+    ("QC-102", SM8550, "&cpu7_opp_table { opp-4000000000 { opp-hz = /bits/ 64 <4000000000>; }; };"),
+    ("QC-103", SM8550, "&remoteproc_adsp { /delete-property/ firmware-name; };"),
 ]
+
+
+REFUSED_BY_DTC = {"GEN-402"}  # so there is no compiled tree with this fault
 
 
 @lru_cache(maxsize=None)
@@ -200,10 +211,15 @@ def findings(path, options):
     return {(v["code"], v["message"], v["location"]) for v in json.loads(result.stdout)["violations"]}
 
 
-def source_and_dtb(directory, board, text, options=()):
+def source_and_dtb(directory, board, text, options=(), refused=False):
     dts, dtb = directory / board, directory / "board.dtb"
     dts.write_text(text)
-    subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", str(dtb), str(dts)], check=True)
+    result = subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", str(dtb), str(dts)],
+                            stderr=subprocess.PIPE)
+    if refused:
+        assert result.returncode, "dtc accepts it, so the rule must find it in the binary as well"
+        return (findings(dts, options),)
+    assert not result.returncode, result.stderr
     return findings(dts, options), findings(dtb, options)
 
 
@@ -225,7 +241,7 @@ def test_rule_reports_its_fault(row, clean, tmp_path):
         path.write_text(content)
         options += [option, str(path)]
     for form, before, after in zip(("source", "dtb"), clean(board),
-                                   source_and_dtb(tmp_path, board, text, options)):
+                                   source_and_dtb(tmp_path, board, text, options, code in REFUSED_BY_DTC)):
         new = {finding[0] for finding in after - before}
         assert code in new, f"{code} is silent on the {form}; reported: {sorted(new)}"
 

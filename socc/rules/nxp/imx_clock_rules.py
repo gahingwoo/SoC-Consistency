@@ -53,7 +53,7 @@ class IMX101CCMControllerMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_overlay:
+        if model.is_partial:
             return violations  # the clock tree is in the base
 
         # A CCM may surface either as a device node or as a registered clock
@@ -147,7 +147,7 @@ class IMX102ReferenceOscMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_overlay:
+        if model.is_partial:
             return violations  # the clock tree is in the base
 
         for name, megahertz in _missing_oscillators(model):

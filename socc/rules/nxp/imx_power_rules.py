@@ -86,7 +86,7 @@ class IMX201PmicMissing(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
-        if model.is_overlay:
+        if model.is_partial:
             return violations  # the PMIC is in the base tree
 
         found = any(
@@ -160,7 +160,7 @@ class IMX202CoreRailMissing(BaseRule):
 
         # Don't fire on a model with no power tree at all (parser found nothing);
         # the PMIC-missing rule already covers that case.
-        if not names or model.is_overlay:
+        if not names or model.is_partial:
             return violations
 
         # Rails are labelled freely ("reg_arm", "VCC_SOC", "fan53555")

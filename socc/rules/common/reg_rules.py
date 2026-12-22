@@ -149,15 +149,19 @@ class RegNameMismatchRule(BaseRule):
         for node in model.nodes.values():
             if not model.is_enabled(node):
                 continue
-            if (model.is_overlay and node.parent is not None
-                    and "#address-cells" not in node.parent.properties):
-                continue  # the cell sizes are in the base tree
+            parent = node.parent
+            if (parent is not None and "#address-cells" not in parent.properties
+                    and (model.is_partial or model.is_below_missing(node))):
+                continue  # the cell sizes are in the base tree or in a missing .dtsi
             leftover = _incomplete_reg(node)
             if leftover:
                 violations.append(self._create_violation(
                     message=f"reg of {node.name!r} {leftover}.",
-                    impact="The address or size is decoded from the wrong cells.",
-                    suggestion="Give every address and size the number of cells the parent bus defines.",
+                    impact=("Where Linux maps registers it splits reg by these sizes and gets a wrong "
+                            "address.  Code that reads reg itself, as for SPI chip selects "
+                            "and display or camera ports, is not affected."),
+                    suggestion=("Give every address and size the number of cells that the parent "
+                                "defines, or correct #address-cells and #size-cells of the parent."),
                     location=node.path,
                     affected_nodes=[node.name],
                 ))
@@ -168,20 +172,16 @@ class RegNameMismatchRule(BaseRule):
                 continue
             last = unit.split(",")[-1]
             wanted = int(last, 16)
-            decimal = (node.name.startswith(("power-domain@", "dai-link@"))
-                       or node.parent.name.startswith("mdio")
-                       or _numbers_its_children(node.parent))
-            if decimal and last.isdigit() and any(start == int(last) for start, _ in regions):
-                # `power-domain@RK3588_PD_GPU` in rk3588-base.dtsi expands to a
-                # decimal unit address; `dai-link@25 { reg = <LPASS_CDC_DMA_VA_TX0>; }`
-                # (25) in sc7280-idp.dtsi is an audio port number; MDIO addresses are
-                # decimal by habit
-                # (rk3582-radxa-e54c.dts, ethernet-switch@29).
+            if (last.isdigit() and any(start == int(last) for start, _ in regions)
+                    and _is_counted_in_decimal(node, int(last))):
                 continue
             # A unit address a little above the base is fine, a whole other
-            # block that a too large size happens to cover is not.
+            # block that a too large size happens to cover is not.  Nor is it wrong to
+            # name the page a block starts in: rng@ff0b0000 in Rockchip's px30.dtsi
+            # (6.1 kernel) uses the registers from 0xff0b0400 on.
             if any(
                 start <= address < start + min(max(size, 1), 0x1000)
+                or (address and address % 0x1000 == 0 and size and 0 < start - address < 0x1000)
                 for start, size in regions
                 for address in {wanted, (start >> 32 << 32) | wanted}
             ):
@@ -194,7 +194,8 @@ class RegNameMismatchRule(BaseRule):
                     f"Node is named {node.name!r} (address 0x{wanted:08x}) but its reg "
                     f"property declares base address 0x{actual:08x}."
                 ),
-                impact="One of the two addresses is wrong; Linux uses the one in reg.",
+                impact=("Linux uses the address in reg.  If that one is right, the name only "
+                        "misleads; if the name is right, the driver gets the wrong registers."),
                 suggestion=(
                     f"Rename the node to {node.name.split('@')[0]}@{actual:x}, or correct reg."
                 ),
@@ -204,20 +205,54 @@ class RegNameMismatchRule(BaseRule):
         return violations
 
 
-def _numbers_its_children(node) -> bool:
-    """Bindings that number their children in decimal.
+def _is_counted_in_decimal(node, number: int) -> bool:
+    """True if the unit address is a number that is written in decimal on purpose.
 
-    kodiak.dtsi, compute-cb@11 with ``reg = <11>`` below "qcom,fastrpc",
-    sdm845-db845c.dts, dai@22 with ``reg = <QUATERNARY_MI2S_RX>`` (22) below
-    "qcom,q6afe-dais", and qcs8550-ayntec-common.dtsi, dai@16 with
-    ``reg = <PRIMARY_MI2S_RX>`` (16) below "qcom,q6apm-lpass-dais".
+    By binding: `power-domain@RK3588_PD_GPU` in rk3588-base.dtsi (and pd_vdpu@11 below the
+    power controller in rk3562.dtsi of Rockchip's kernel), `dai-link@25 { reg =
+    <LPASS_CDC_DMA_VA_TX0>; }` (25) in sc7280-idp.dtsi, compute-cb@11 below "qcom,fastrpc" in
+    kodiak.dtsi, dai@22 below "qcom,q6afe-dais" in sdm845-db845c.dts, dai@16 below
+    "qcom,q6apm-lpass-dais" in qcs8550-ayntec-common.dtsi, and by habit the addresses on MDIO
+    (rk3582-radxa-e54c.dts, ethernet-switch@29).
+
+    By counting: led@10 follows led@9 and is not an address (sm8250-retroidpocket-rp5.dts of
+    Armbian).  Without the numbers before it the name may as well be a hexadecimal one and
+    reg wrong: `rmi4-f11@11 { reg = <11>; }` in msm8916-motorola-common.dtsi, or
+    `rtc@51 { reg = <51>; }`.
     """
-    return any(c in ("qcom,fastrpc", "qcom,q6afe-dais", "qcom,q6apm-lpass-dais")
-               for c in iter_compatibles(node))
+    parent = node.parent
+    if (node.name.startswith(("power-domain@", "dai-link@")) or parent.name.startswith(("mdio", "ethernet-phy-package"))
+            or _is_below(node, "#power-domain-cells")
+            or any(c in ("qcom,fastrpc", "qcom,q6afe-dais", "qcom,q6apm-lpass-dais")
+                   for c in iter_compatibles(parent))):
+        return True
+    if number < 10 or parent.properties.get("#size-cells") not in (0, [0]):
+        return False
+    counted = {child.name.partition("@")[2] for child in parent.children
+               if _flatten(child.properties.get("reg", 0))[:1] == [_decimal(child)]}
+    return all(str(n) in counted for n in range(9, number))
+
+
+def _is_below(node, prop: str) -> bool:
+    """True if a node around *node* has *prop*; power domains nest."""
+    parent = node.parent
+    while parent is not None:
+        if prop in parent.properties and _cell_count(parent, "#size-cells", 1) == 0:
+            return True
+        parent = parent.parent
+    return False
+
+
+def _decimal(node):
+    unit = node.name.partition("@")[2]
+    return int(unit) if unit.isdigit() else None
 
 
 def _has_other_convention(node, unit: str, wanted: int, regions: list) -> bool:
     """Bindings whose unit address is not simply the first reg address."""
+    if set(regions) == {(0, 0)} and _cell_count(node.parent, "#size-cells", 1):
+        # left to the boot loader: the NAND partitions of s4_s905y4_ap222_linux-nand.dts (Khadas)
+        return True
     if {"arm,gic-400", "nvidia,tegra210-agic"} & set(iter_compatibles(node)):
         # rk3308.dtsi: interrupt-controller@ff580000 names the GIC aperture;
         # the distributor in reg starts 4 KiB into it, and so it does in the
@@ -278,7 +313,10 @@ def _incomplete_reg(node) -> str:
             + _cell_count(node.parent, "#size-cells", 1))
     count = len(_flatten(reg))
     if step and count and count % step:
-        return f"has {count} cells, but each entry needs {step}"
+        undefined = [p for p in ("#address-cells", "#size-cells") if p not in node.parent.properties]
+        return (f"has {count} cell{'s' * (count != 1)}, but each entry needs {step}"
+                + (f": its parent {node.parent.name!r} has no {' and '.join(undefined)}, so the "
+                   f"defaults 2 and 1 apply" if undefined else ""))
     return ""
 
 

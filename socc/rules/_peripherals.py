@@ -63,7 +63,7 @@ def unclocked_controllers(model: SoC) -> Iterator[IRNode]:
       meson-g12-common.dtsi          usb@ff500000 ("snps,dwc3") gets its clock from
                                      the enclosing usb@ffe09000
     """
-    if model.is_overlay:
+    if model.is_partial:
         return  # clocks may be set in the base tree
     for node in model.nodes.values():
         if (not _CLOCKED_RE.fullmatch(node.name) or not iter_compatibles(node)

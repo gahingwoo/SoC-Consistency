@@ -1,11 +1,13 @@
 """Common rules applicable to all SoC targets."""
 
+import re
 from typing import List
 
 from socc.model import SoC, Violation
 from socc.model.soc import _flatten
 
-from ..base import BaseRule, CheckContext
+from .._vendor_tree import is_vendor_tree
+from ..base import BaseRule, CheckContext, iter_compatibles
 from .netlist_rules import register_netlist_rules
 from .power_rules import register_common_power_rules
 from .thermal_rules import register_thermal_rules
@@ -43,11 +45,18 @@ def _is_connected(node, referenced, phandles) -> bool:
 
 
 class GEN401OrphanedNode(BaseRule):
-    """GEN-401: Orphaned Node"""
+    """GEN-401: Unconnected Node
+
+    A device of its own, i.e. with a compatible and at the top level, whose node refers
+    to nothing and is referred to by nothing.  It has no registers, supply, clock or
+    GPIO either, so its driver learns nothing from the tree.  That is the point of the
+    virtual devices of a vendor kernel ("rockchip,system-monitor"), so such trees are
+    left out.
+    """
 
     code = "GEN-401"
-    name = "Orphaned Node"
-    description = "Detect nodes that are defined but never referenced."
+    name = "Unconnected Node"
+    description = "A device node has no registers, refers to nothing and is referred to by nothing."
     severity = "info"
 
     # Well-known structural / topology node names that are not peripheral
@@ -72,6 +81,8 @@ class GEN401OrphanedNode(BaseRule):
         Check for orphaned device nodes.
         """
         violations: List[Violation] = []
+        if is_vendor_tree(model):
+            return violations
 
         referenced = model.referenced_paths()
         clock_consumers = {
@@ -103,6 +114,13 @@ class GEN401OrphanedNode(BaseRule):
             ):
                 continue
 
+            # An interrupt is a connection, and a bus only holds its children.
+            # Oscillators and rails that nobody uses are normal, see PD-006.
+            if node is not None and ("interrupts" in node.properties or any(
+                    re.fullmatch(r"simple-bus|fixed-clock|regulator-.*|operating-points-v2.*", c)
+                    for c in iter_compatibles(node))):
+                continue
+
             # Skip well-known structural / CPU-topology nodes.
             base = device_name.split("@")[0]
             if base in self._STRUCTURAL_EXACT or any(
@@ -120,9 +138,12 @@ class GEN401OrphanedNode(BaseRule):
             if not (has_supplies or has_power_domains or has_clocks or in_power_tree or in_clock_consumers):
                 violations.append(
                     self._create_violation(
-                        message=f"Device {device_name!r} is not referenced by any other node.",
-                        impact="Dead code; increases maintenance burden.",
-                        suggestion="Remove the orphaned node or document its purpose.",
+                        message=(
+                            f"Device {device_name!r} ({iter_compatibles(device)[0]}) has no registers, "
+                            f"supply, clock or GPIO, and no other node refers to it."
+                        ),
+                        impact="None if its driver needs no such data.  Otherwise it cannot find its hardware.",
+                        suggestion="Compare the node with the binding of its compatible string.",
                         location=f"/{device_name}",
                         affected_nodes=[device_name],
                     )
@@ -131,9 +152,39 @@ class GEN401OrphanedNode(BaseRule):
         return violations
 
 
+class GEN402UndefinedName(BaseRule):
+    """GEN-402: A property uses a label or a macro that nothing defines
+
+    socc keeps such a name so that it does not hide other findings, but dtc refuses the
+    source: pwm_d_a_pins in meson-g12b-a311d-cainiao-cniot-core.dts and SCLK_I2SOUT_SRC in
+    rk3399-orangepi-4.dts, both of Armbian.  No mainline board has one.
+    """
+
+    code = "GEN-402"
+    name = "Undefined Label or Macro"
+    description = "Every label and macro that a property uses must be defined, or dtc refuses the source."
+    severity = "warning"
+
+    def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        if model.is_partial:
+            return []
+        users = {name: node for node in model.nodes.values()
+                 for value in node.properties.values()
+                 for name in _flatten(value) if name in model.undefined}
+        return [self._create_violation(
+            message=f"{'Label' if name.startswith('&') else 'Macro'} {name} is not defined"
+                    + (f" (used in {users[name].path})." if name in users else "."),
+            impact="dtc refuses the source; no device tree is built from it.",
+            suggestion="Correct the name, or include the file of the kernel that defines it.",
+            location=users[name].path if name in users else "/",
+            affected_nodes=[name],
+        ) for name in model.undefined]
+
+
 def register_common_rules(registry, soc_name: str = "common") -> None:
     """Register common rules into *registry*."""
     registry.register(GEN401OrphanedNode(), soc_name)
+    registry.register(GEN402UndefinedName(), soc_name)
     register_iommu_rules(registry, soc_name)
     register_netlist_rules(registry, soc_name)
     register_common_power_rules(registry, soc_name)
@@ -157,6 +208,7 @@ def register_common_rules(registry, soc_name: str = "common") -> None:
 __all__ = [
     "register_common_rules",
     "GEN401OrphanedNode",
+    "GEN402UndefinedName",
     "register_netlist_rules",
     "register_common_power_rules",
     "register_pin_rules",

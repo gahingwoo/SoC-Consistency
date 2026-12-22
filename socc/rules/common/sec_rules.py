@@ -19,8 +19,10 @@ from __future__ import annotations
 import re
 from typing import FrozenSet, List, Optional, Tuple
 
+from socc.explain import mainline_compatibles
 from socc.model import SoC, Violation
 from socc.rules._mainline import mainline_data
+from socc.rules._vendor_tree import is_like_mainline
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 from socc.rules.common._classifiers import is_dma_master
 from socc.rules.common.iommu_rules import unprotected_masters
@@ -182,11 +184,11 @@ class SEC201SecureMemoryLeakage(BaseRule):
                             "up, keeps this master away from the secure memory."
                         ),
                         suggestion=(
-                            f"Add 'iommus = <&iommu_node>;' to the {dev_name} node "
-                            f"and ensure the SMMU / IOMMU driver is enabled.  "
-                            f"If this DMA master genuinely needs access to the "
-                            f"secure region, use a dedicated CMA/non-secure carveout "
-                            f"instead of a no-map region."
+                            f"Point memory-region of {dev_name} at a region that is not "
+                            f"reserved for the secure world."
+                            if overlaps_secure else
+                            f"Restore the iommus (PCIe: iommu-map) property that the .dtsi of "
+                            f"the SoC gives {dev_name}."
                         ),
                         location=dev_node.path,
                         affected_nodes=[dev_name] + [sn for sn, _ in secure_nodes],
@@ -230,6 +232,10 @@ def _is_reserved(node, soc_name: str) -> bool:
     blocks = mainline_data(soc_name).get("security_blocks")
     if blocks is None:
         return not _is_normal_world_block(node)
+    if not set(iter_compatibles(node)) & mainline_compatibles():
+        # The block of another kernel release: crypto@10320000 of mt7986a.dtsi was
+        # "inside-secure,safexcel-eip97" in 6.18
+        return False
     return node.name in blocks["disabled"] or not (
         set(iter_compatibles(node)) & set(blocks["enabled"]))
 
@@ -264,10 +270,13 @@ class SEC202CryptoAccessibleFromNS(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        if not is_like_mainline(model, context.soc_name):
+            return violations  # a vendor kernel and its firmware agree on other blocks
 
         for dev_name, dev_node in model.devices.items():
             compat = _get_compatible_str(dev_node.properties)
-            if not is_security_block(dev_node) or not model.is_enabled(dev_node):
+            if (not is_security_block(dev_node) or not model.is_enabled(dev_node)
+                    or model.is_below_missing(dev_node)):
                 continue
             if not _is_reserved(dev_node, context.soc_name):
                 continue
@@ -284,8 +293,8 @@ class SEC202CryptoAccessibleFromNS(BaseRule):
                         "the firmware."
                     ),
                     suggestion=(
-                        f"Set status = \"disabled\" on {dev_name} in the Normal-world "
-                        f"DTS, or make sure that the firmware leaves the block to Linux."
+                        f"Find out whether the firmware of the board leaves {dev_name} to Linux; "
+                        f"if it does not, disable the node."
                     ),
                     location=dev_node.path,
                     affected_nodes=[dev_name],
@@ -333,8 +342,8 @@ class SEC203DebugInterfaceEnabled(BaseRule):
                 "device tree."
             ),
             suggestion=(
-                "Set status = \"disabled\" on the components for production builds that "
-                "do not need tracing, and lock JTAG by fuse."
+                "Nothing to do on a development board. A product that needs no tracing "
+                "can set status = \"disabled\" on these nodes."
             ),
             location=parts[0].path,
             affected_nodes=[node.name for node in parts],

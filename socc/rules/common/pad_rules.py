@@ -12,6 +12,8 @@ from socc.model import IRNode, SoC, Violation
 from socc.model.soc import _flatten
 from socc.rules._scmi import PINCTRL, is_scmi_protocol
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
+from socc.rules._vendor_tree import is_vendor_tree
+from socc.rules.rockchip.gpio_rules import _gpio_claims
 from .i2c_rules import is_i2c_bus
 
 
@@ -93,6 +95,8 @@ def _claims_of(node: IRNode, controller: IRNode) -> Iterator[Claim]:
         if "brcm,function" in props:
             functions = _flatten(props["brcm,function"])
             for i, pin in enumerate(_flatten(props["brcm,pins"])):
+                if type(pin) is not int:
+                    break  # audio_pins: `brcm,pins;` in bcm2710-rpi-cm0.dts, Raspberry Pi's kernel
                 function = functions[i if len(functions) > 1 and i < len(functions) else 0]
                 yield Claim((pin,), f"{pin} of {controller.name}", function, function in (0, 1))
     elif "nvidia,pins" in props:
@@ -120,11 +124,19 @@ def pad_claims(group: IRNode) -> List[Tuple[IRNode, Claim]]:
 
 
 def _groups_of(model: SoC, node: IRNode) -> Iterator[Tuple[str, IRNode]]:
-    """(state name, group) for each pinctrl state of *node*."""
+    """(state name, group) for each pinctrl state of *node* that Linux can select.
+
+    Those are the ones with a name: rk3568-boardcon-sbc-v4.dts (Rockchip's 6.12 kernel)
+    sets pinctrl-0 of &spi2 and one name; pinctrl-1 of the .dtsi stays, but nothing
+    selects it.  Without any name only pinctrl-0 is taken as meant (&i2s3_2ch in
+    rk3588-evb5-lp4.dtsi of its 6.1 kernel).
+    """
     names = _flatten(node.properties.get("pinctrl-names", []))
     for prop, value in node.properties.items():
         if prop.startswith("pinctrl-") and prop[8:].isdigit():
             index = int(prop[8:])
+            if index >= (len(names) or 1):
+                continue
             for _, group, _ in model.phandle_args(value, None):
                 if group is not None:
                     yield str(names[index]) if index < len(names) else str(index), group
@@ -149,6 +161,30 @@ _SHARES_GPIOS = ("qcom,", "allwinner,", "brcm,bcm2712")
 class _Owner(NamedTuple):
     group: IRNode
     claim: Claim
+
+
+def are_second_source(model: SoC, paths: List[str]) -> bool:
+    """True for parts of a vendor's reference board of which one is fitted.
+
+    rk3576-evb1-v10.dtsi of Rockchip's kernel enables the touch controllers gt1x@14
+    and hynitron@5a with the same interrupt and reset line, and up to six cameras on
+    one connector.  The driver of a missing chip fails and gives its pins back.
+    Such parts are on one bus and share at least two signals; a single
+    shared pin is more likely a mistake.  Mainline describes what is fitted.
+    """
+    if not is_vendor_tree(model):
+        return False
+    nodes = [model.nodes[p] for p in paths]
+    bus = nodes[0].parent
+    if (bus is None or bus.properties.get("#size-cells") not in (0, [0])
+            or any(n.parent is not bus for n in nodes)):
+        return False
+    signals = [
+        {("gpio", *claim[:2]) for claim in _gpio_claims(model, n)}
+        | {(controller.path, *claim.pad) for _, group in _groups_of(model, n)
+           for controller, claim in pad_claims(group) if not claim.is_gpio}
+        for n in nodes]
+    return all(len(a & b) >= 2 for i, a in enumerate(signals) for b in signals[i + 1:])
 
 
 class PIN203PadConflict(BaseRule):
@@ -192,8 +228,18 @@ class PIN203PadConflict(BaseRule):
                 # Linux creates no device for a fixed-clock, so its pinctrl
                 # state is never applied (rk356x-base.dtsi: xin32k).
                 continue
+            if "compatible" not in node.properties and "reg" not in node.properties:
+                # Nor for a part of another device: key-power in gpio-keys
+                # (rk3399-sapphire-excavator.dtsi of Rockchip's kernel).
+                continue
+            is_controller = any(re.search(r"-(pinctrl|iomuxc)$", c) for c in iter_compatibles(node))
             for state, group in _groups_of(model, node):
                 if not any_state and state not in ("default", "init"):
+                    continue
+                if is_controller and state == "init":
+                    # pinctrl_claim_hogs() in drivers/pinctrl/core.c takes the pins of the
+                    # controller itself in "default" only (rk3588-vehicle-evb-v23.dts of
+                    # Rockchip's kernel has "init")
                     continue
                 for controller, claim in pad_claims(group):
                     controllers[controller.path] = controller
@@ -211,7 +257,8 @@ class PIN203PadConflict(BaseRule):
         violations: List[Violation] = []
         for key, claims in owners.items():
             controller = controllers[key[0]]
-            if len(claims) < 2 or _may_share(model, controller, claims):
+            if (len(claims) < 2 or _may_share(model, controller, claims)
+                    or are_second_source(model, list(claims))):
                 continue
             pad = next(iter(claims.values())).claim.name
             users = ", ".join(f"{path} (group {owner.group.name})" for path, owner in claims.items())

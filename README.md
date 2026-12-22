@@ -231,6 +231,7 @@ socc check board.dts --soc rk3588 \
 | `--format` | Output: `text` (default) \| `json` \| `sarif` \| `annotations` |
 | `--preprocess` | Expand `#include` and macros, or decompile a `.dtb`, first |
 | `--include DIR` | Header directory for `--preprocess` (can be repeated); a kernel tree has two, `include` and `scripts/dtc/include-prefixes` |
+| `--skip-missing` | Check a board for a patched or vendor kernel without the labels and files that this source tree lacks; the report lists them and says that it is incomplete |
 | `--netlist` | Cross-check against a CSV netlist |
 | `--constraints` | Compare with limits from a YAML file, see [docs/rules.md](docs/rules.md) |
 | `--ignore-rule` | Suppress a rule code (can be repeated) |

@@ -52,6 +52,7 @@ Checker.generate_report()     -- text or JSON output
 socc/
   cli.py             Command-line interface (Click), commands in commands/
   api.py             check_source(): the check of a tree in memory
+  missing.py         A board whose source tree lacks labels, files or macros
   boards.py          Board data from SBC Mainline (socc board)
   cpp.py             C preprocessor in Python
   places.py          Finds the source line of a finding

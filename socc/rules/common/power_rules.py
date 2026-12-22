@@ -57,10 +57,10 @@ def _input_is_expected(model: SoC, reg) -> bool:
         return False
     regulators = {r.path for r in model.power_tree.nodes.values()}
     return not any(
-        model.is_overlay if source is None
+        model.may_be_elsewhere(ref) if source is None
         else source is not node and source.path in regulators
         for prop, value in node.properties.items() if prop.endswith("-supply")
-        for _, source, _ in model.phandle_args(value, None))
+        for ref, source, _ in model.phandle_args(value, None))
 
 
 def _voltage(node, prop: str) -> Optional[int]:

@@ -56,6 +56,10 @@ def _gpio_claims(model: SoC, device) -> List[Tuple[str, int, str]]:
     for prop, value in device.properties.items():
         if prop not in ("gpio", "gpios") and not prop.endswith(("-gpio", "-gpios")):
             continue
+        if prop == "rockchip,power-ctrl-gpios":
+            # rk3399-box.dtsi of Rockchip's kernel names the pins of its regulators for the
+            # firmware, which drives them in suspend; Linux does not request them
+            continue
         for ref, target, args in model.phandle_args(value, "#gpio-cells"):
             if target is not None and args:
                 claims.append((target.path, args[0], f"{model.ref_name(ref, target)}_{args[0]}"))
@@ -97,6 +101,8 @@ class PIN201DuplicateDefinition(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         """Check for GPIO pins claimed by more than one device."""
+        from socc.rules.common.pad_rules import are_second_source  # imports this package
+
         violations: List[Violation] = []
         
         # users per pin; regulators and other non-device nodes claim pins too
@@ -112,14 +118,18 @@ class PIN201DuplicateDefinition(BaseRule):
         # report pins claimed by multiple devices
         for pin_name, devices in pin_definitions.values():
             if model.nodes and (all(_is_regulator(model.nodes[d]) for d in devices)
-                                or _are_peer_hubs(model, devices)):
+                                or _are_peer_hubs(model, devices)
+                                or len(devices) > 1 and are_second_source(model, devices)):
                 continue
             if len(devices) > 1:
                 violations.append(
                     self._create_violation(
                         message=f"GPIO pin {pin_name!r} is claimed by multiple devices: {', '.join(devices)}.",
-                        impact="Hardware conflict; multiple drivers may short-circuit or corrupt logic.",
-                        suggestion="Reassign GPIO pins so each device has a unique pin.",
+                        impact="Linux gives a GPIO to one device; the request of the other fails with -EBUSY.",
+                        suggestion=(
+                            "Correct the GPIO of the device that is not wired to it, or disable "
+                            "the one that is not fitted."
+                        ),
                         location=f"/gpio/{pin_name}",
                         affected_nodes=[pin_name] + devices,
                     )
