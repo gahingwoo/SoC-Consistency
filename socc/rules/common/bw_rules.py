@@ -8,14 +8,14 @@ the total approaches or exceeds the DDR controller limit.
 BW-101  Estimated DDR peak bandwidth exceeds controller limit
 BW-102  High-bandwidth peripheral enabled without QoS configuration
 
-The bandwidth figures below are conservative worst-case estimates for
-common IP blocks at typical clock rates.  They are intentionally broad —
-the goal is to flag *obviously* over-provisioned designs, not to provide
-cycle-accurate simulation.
+The bandwidth figures and DDR limits below are rough guesses that no device
+tree or mainline source confirms.  They only serve to flag *obviously*
+over-provisioned designs; the finding says that it is an estimate.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
 from socc.model import SoC, Violation
@@ -82,9 +82,10 @@ _DDR_DEFAULT_LIMIT = 17000   # MB/s (conservative LPDDR4 dual-channel)
 _BW_WARN_RATIO     = 0.80    # warn at 80% of limit
 _BW_ERROR_RATIO    = 0.95    # error at 95% of limit
 
-# QoS capability keywords — nodes that can shape bandwidth
+# QoS capability keywords — nodes that can shape bandwidth.  On Allwinner that is
+# the memory bus, dram-controller@1c62000 ("allwinner,sun50i-a64-mbus").
 _QOS_KEYWORDS: FrozenSet[str] = frozenset({
-    "qos", "noc", "dmc", "dfi", "devfreq",
+    "qos", "noc", "dmc", "dfi", "devfreq", "mbus",
 })
 
 
@@ -93,11 +94,6 @@ def _get_compatible_str(props: dict) -> str:
     if isinstance(compat, (list, tuple)):
         return " ".join(str(c) for c in compat).lower()
     return str(compat).lower()
-
-
-def _is_enabled(props: dict) -> bool:
-    status = props.get("status", "okay")
-    return status in ("okay", "ok", "")
 
 
 def _detect_ddr_limit(model: SoC) -> int:
@@ -129,6 +125,29 @@ def _is_bus_master(compat: str) -> bool:
     return not any(c.endswith("-phy") for c in compat.split())
 
 
+def _has_word(text: str, keyword: str) -> bool:
+    """True if a word of *text* starts with *keyword*.
+
+    "isp" is in "rockchip,rk3399-cif-isp" and in "imx8mp-isp", but "disp-..."
+    and "allwinner,sun50i-h6-display-engine" are displays, and "input" is no NPU.
+    """
+    return re.search(rf"(?<![a-z]){re.escape(keyword)}", text) is not None
+
+
+def _is_inside(node, consumers: set) -> bool:
+    """True if a node around *node* is counted already.
+
+    rk3399-base.dtsi: usb@fe800000 ("rockchip,rk3399-dwc3") only wraps the
+    controller in it ("snps,dwc3"); a port pcie@0 is a part of its pcie@f8000000.
+    """
+    parent = node.parent
+    while parent is not None:
+        if parent.path in consumers:
+            return True
+        parent = parent.parent
+    return False
+
+
 # ── BW-101 ────────────────────────────────────────────────────────────────────
 
 
@@ -156,24 +175,25 @@ class BW101DDRBandwidthSaturation(BaseRule):
         ddr_limit = _detect_ddr_limit(model)
         total_bw = 0
         active_consumers: List[Tuple[str, str, int]] = []
+        counted: set = set()
 
         for dev_name, dev_node in model.devices.items():
-            if not _is_enabled(dev_node.properties):
+            if not model.is_enabled(dev_node) or _is_inside(dev_node, counted):
                 continue
             compat = _get_compatible_str(dev_node.properties)
-            dev_lower = dev_name.lower()
 
             for kw, label, peak_mb in _BW_CONSUMERS:
                 # Match on compatible string only — never on node name, which
                 # would cause pinctrl subnodes (e.g. sdmmc-bus4, sdmmc-clk)
                 # to be counted as independent bandwidth consumers.
-                if kw in compat and _is_bus_master(compat):
+                if _has_word(compat, kw) and _is_bus_master(compat):
                     if kw == "vop" and any(c[1] == label for c in active_consumers):
                         # rk3399-pinephone-pro.dts enables both vopb and vopl
                         # for its single DSI panel; only one scans out.
                         break
                     total_bw += peak_mb
                     active_consumers.append((dev_name, label, peak_mb))
+                    counted.add(dev_node.path)
                     break  # only count once per device
 
         if not active_consumers:
@@ -253,7 +273,7 @@ class BW102HighBWWithoutQoS(BaseRule):
         violations: List[Violation] = []
 
         has_qos_node = any(
-            _get_compatible_str(n.properties).__contains__(kw) or kw in name.lower()
+            kw in _get_compatible_str(n.properties) or kw in name.lower()
             for name, n in model.devices.items()
             for kw in _QOS_KEYWORDS
         )
@@ -263,11 +283,11 @@ class BW102HighBWWithoutQoS(BaseRule):
 
         flagged: List[str] = []
         for dev_name, dev_node in model.devices.items():
-            if not _is_enabled(dev_node.properties):
+            if not model.is_enabled(dev_node):
                 continue
+            # An opp-table-gpu or a display-engine is no GPU and no ISP
             compat = _get_compatible_str(dev_node.properties)
-            dev_lower = dev_name.lower()
-            if any(kw in compat or kw in dev_lower for kw in self._QOS_REQUIRED):
+            if _is_bus_master(compat) and any(_has_word(compat, kw) for kw in self._QOS_REQUIRED):
                 flagged.append(dev_name)
 
         if not flagged:
