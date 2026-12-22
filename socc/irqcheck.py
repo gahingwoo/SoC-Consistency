@@ -206,6 +206,17 @@ def _interrupt_lines(soc: SoC, node: IRNode) -> List[_Line]:
                      and line.cells[0] not in _GIC_TYPES)]
 
 
+# Two cells that are the bank and the number in it, without flags: serial@7e201000 with
+# <2 25> and i2c@7e804000 with <2 21> in bcm2835-common.dtsi (binding
+# interrupt-controller/brcm,bcm2835-armctrl-ic.yaml, armctrl_xlate() in
+# drivers/irqchip/irq-bcm2835.c).
+_BANK_AND_NUMBER = {"brcm,bcm2835-armctrl-ic", "brcm,bcm2836-armctrl-ic"}
+
+
+def _has_banks(controller: Optional[IRNode]) -> bool:
+    return controller is not None and bool(_BANK_AND_NUMBER & set(iter_compatibles(controller)))
+
+
 def _line_key(soc: SoC, node: IRNode, line: _Line) -> Tuple:
     """Identity of a line: (domain, type, number, partition or bank)."""
     cells, controller = line.cells, line.controller
@@ -225,6 +236,8 @@ def _line_key(soc: SoC, node: IRNode, line: _Line) -> Tuple:
                 target = soc.resolve(cells[3])
                 partition = target.path if target is not None else cells[3]
         return domain, cells[0], cells[1], partition
+    if _has_banks(controller):
+        return domain, None, tuple(cells), None
     return domain, None, tuple(cells[:-1]) if len(cells) > 2 else cells[0], None
 
 
@@ -501,12 +514,13 @@ def _collect(soc: SoC, nodes: List[IRNode],
                 own.repeated = True  # channels of dma-controller@33000000 in imx8mm.dtsi
                 continue
             irq_type, cells = key[1], line.cells
-            number = key[2] if isinstance(key[2], int) else cells[-2]
+            banks = _has_banks(line.controller)
+            number = key[2] if isinstance(key[2], int) else cells[-1 if banks else -2]
             claims[key].append(IRQClaim(
                 node_name=node.name, node_path=node.path,
                 irq_type=GIC_SPI if irq_type is None else irq_type,
                 irq_num=number,
-                flags=0 if len(cells) == 1 else cells[2] if irq_type is not None else cells[-1],
+                flags=0 if len(cells) == 1 or banks else cells[2] if irq_type is not None else cells[-1],
                 global_irq=(16 if _is_per_cpu(irq_type) else 32) + number,
                 node=node))
     return claims
