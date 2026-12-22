@@ -14,10 +14,11 @@ THM-005  On-die zone has a passive trip but nothing to cool with
 from __future__ import annotations
 
 import re
-from typing import Dict, Iterator, List, Tuple
+from typing import Any, Dict, Iterator, List, Tuple
 
 from socc.model import SoC, ThermalTrip, ThermalZone, Violation
 from socc.rules._mainline import mainline_data
+from socc.rules._scmi import SENSOR, is_scmi_protocol
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 
 
@@ -77,11 +78,11 @@ def _tj_max(soc_name: str) -> int:
 
 
 def _sensors(model: SoC, zone_name: str) -> list:
-    """The nodes a zone reads; None for a sensor that does not resolve."""
+    """(node, specifier) a zone reads; the node is None if it does not resolve."""
     zone = model.nodes.get(f"/thermal-zones/{zone_name}")
     if zone is None:
         return []
-    return [sensor for _, sensor, _ in model.phandle_args(
+    return [(sensor, args) for _, sensor, args in model.phandle_args(
         zone.properties.get("thermal-sensors", []), "#thermal-sensor-cells")]
 
 
@@ -96,7 +97,7 @@ def _sensor_has_interrupt(model: SoC, zone_name: str) -> bool:
     sensors = _sensors(model, zone_name)
     return bool(sensors) and all(
         sensor is not None and {"interrupts", "interrupts-extended"} & set(sensor.properties)
-        for sensor in sensors)
+        for sensor, _ in sensors)
 
 
 def _is_throttled_by_hardware(model: SoC, zone_name: str) -> bool:
@@ -110,7 +111,7 @@ def _is_throttled_by_hardware(model: SoC, zone_name: str) -> bool:
         for node in model.nodes.values() for compat in iter_compatibles(node))
 
 
-def _sensor_is_on_die(model: SoC, zone_name: str) -> bool:
+def _sensor_is_on_die(model: SoC, zone_name: str, data: Dict[str, Any]) -> bool:
     """False if the zone reads a sensor of another chip or a board thermistor.
 
     Basis: sm8250.dtsi, cpu0-thermal reads <&tsens0 1>, a register block of the
@@ -118,12 +119,18 @@ def _sensor_is_on_die(model: SoC, zone_name: str) -> bool:
     and sc7180-trogdor-coachz.dtsi, skin-temp-thermal an ADC input of the PMIC.
     sm7225-fairphone-fp4.dts uses "generic-adc-thermal" nodes, which have
     io-channels.  The junction limit of the SoC says nothing about those.
+    A sensor behind SCMI firmware does not tell where it is.  The SoC dtsi only
+    uses its own (`scmi_soc_sensors` in *data*, the data file): imx95.dtsi has 0
+    and 1, and imx95-19x19-evk.dts adds 2 to 4 for the PF09 and PF53 PMICs.
     An unresolved sensor counts as on-die, so that the zone is still checked.
     """
-    for sensor in _sensors(model, zone_name):
+    for sensor, args in _sensors(model, zone_name):
         if sensor is None:
             continue
         if "io-channels" in sensor.properties:
+            return False
+        if (is_scmi_protocol(sensor, SENSOR) and "scmi_soc_sensors" in data
+                and args[:1] and args[0] not in data["scmi_soc_sensors"]):
             return False
         while sensor is not None:
             if re.match(r"(i2c|spi|spmi)(@|-?\d|$)", sensor.name):
@@ -132,14 +139,14 @@ def _sensor_is_on_die(model: SoC, zone_name: str) -> bool:
     return True
 
 
-def on_die_trips(model: SoC) -> Iterator[Tuple[ThermalZone, ThermalTrip]]:
+def on_die_trips(model: SoC, data: Dict[str, Any]) -> Iterator[Tuple[ThermalZone, ThermalTrip]]:
     """Trips of all zones that read an on-die sensor.
 
     Shared with scripts/gen_soc_data.py so that the limit and the check always
     look at the same trips.
     """
     for zone_name, zone in model.thermal_zones.items():
-        if _sensor_is_on_die(model, zone_name):
+        if _sensor_is_on_die(model, zone_name, data):
             for trip in zone.trips:
                 yield zone, trip
 
@@ -170,10 +177,11 @@ class THM001CriticalTripOverTjMax(BaseRule):
         if not model.thermal_zones:
             return violations
 
-        used = mainline_data(context.soc_name).get("max_trip")
+        data = mainline_data(context.soc_name)
+        used = data.get("max_trip")
         if used:
             limit = used["millicelsius"]
-            for zone, trip in on_die_trips(model):
+            for zone, trip in on_die_trips(model, data):
                 if trip.temperature > limit:
                     violations.append(self._create_violation(
                         message=(
@@ -191,7 +199,7 @@ class THM001CriticalTripOverTjMax(BaseRule):
 
         tj_max = _tj_max(context.soc_name)
 
-        for zone, trip in on_die_trips(model):
+        for zone, trip in on_die_trips(model, data):
             zone_name = zone.name
             if trip.temperature >= tj_max:
                 violations.append(self._create_violation(
@@ -222,6 +230,13 @@ class THM002MissingCriticalTrip(BaseRule):
     (sc7180-trogdor-coachz.dtsi, skin-temp-thermal), and zones whose trips are
     all "hot", which only notify (sdm845.dtsi, aoss0-thermal and others next to
     cpu0-thermal, which has the critical trip).
+
+    Nor are zones that have no critical trip in the SoC dtsi itself
+    (`zones_without_critical` in the data file): lemans.dtsi has none in any zone,
+    sm8450.dtsi has "passive" trips without cooling device in aoss0-thermal, and
+    msm8996.dtsi has critical trips in the CPU zones but not in gpu-top-thermal.
+    An overlay may add trips to a zone of the base tree
+    (imx93-phyboard-nash-pwm-fan.dtso).
     """
 
     code = "THM-002"
@@ -235,12 +250,17 @@ class THM002MissingCriticalTrip(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        data = mainline_data(context.soc_name)
         for zone_name, zone in model.thermal_zones.items():
             if not zone.trips:
                 continue  # empty zone — THM-003 may catch it
+            if zone_name in data.get("zones_without_critical", ()):
+                continue
+            if model.is_overlay and not zone.has_sensor:
+                continue
             has_critical = any(t.trip_type == "critical" for t in zone.trips)
             only_notifies = all(t.trip_type == "hot" for t in zone.trips)
-            if not has_critical and not only_notifies and _sensor_is_on_die(model, zone_name):
+            if not has_critical and not only_notifies and _sensor_is_on_die(model, zone_name, data):
                 max_temp = zone.max_trip_temp
                 violations.append(self._create_violation(
                     message=(
@@ -329,6 +349,8 @@ class THM004MissingThermalSensor(BaseRule):
         violations: List[Violation] = []
         for zone_name, zone in model.thermal_zones.items():
             if not getattr(zone, "has_sensor", True):
+                if model.is_overlay:
+                    continue  # imx93-phyboard-nash-pwm-fan.dtso extends a zone of the base
                 violations.append(self._create_violation(
                     message=(
                         f"Thermal zone '{zone_name}' has no 'thermal-sensors' "
@@ -375,10 +397,11 @@ class THM005MissingCoolingDevice(BaseRule):
     severity = "warning"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
+        data = mainline_data(context.soc_name)
         violations: List[Violation] = []
         for zone_name, zone in model.thermal_zones.items():
             has_passive = any(t.trip_type == "passive" for t in zone.trips)
-            if (not has_passive or not _sensor_is_on_die(model, zone_name)
+            if (not has_passive or not _sensor_is_on_die(model, zone_name, data)
                     or _is_throttled_by_hardware(model, zone_name)):
                 continue
             has_cooling = bool(zone.cooling_devices)
