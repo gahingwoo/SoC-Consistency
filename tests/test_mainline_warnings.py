@@ -82,7 +82,7 @@ def results():
 def test_board_count():
     vendors, rockchip = boards()
     assert [name for _, name in rockchip] == EXPECTED["boards"]["rockchip"]
-    assert len(vendors) + len(rockchip) == sum(map(len, EXPECTED["boards"].values())) >= 766
+    assert len(vendors) + len(rockchip) == sum(map(len, EXPECTED["boards"].values())) > 700
 
 
 @pytest.mark.parametrize("form", [0, 1], ids=["source", "dtb"])

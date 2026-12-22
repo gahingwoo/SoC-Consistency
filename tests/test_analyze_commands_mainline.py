@@ -329,7 +329,7 @@ def test_diff_warnings_count_in_ci_mode_only(rock5b, tmp_path, monkeypatch):
     from socc.model import Violation
     warning = Violation("X-1", "warning", "text", "", "", "/a")
     found = {"before.dts": [warning], "after.dts": [warning, warning]}
-    monkeypatch.setattr(core, "_check_board", lambda path, model: found[Path(path).name])
+    monkeypatch.setattr(core, "_check_board", lambda path, model, *_: found[Path(path).name])
     paths = [shutil.copy(rock5b, tmp_path / name) for name in found]
     assert "1 new violation" in run("diff", *paths)
     run("diff", *paths, "--ci", code=2)

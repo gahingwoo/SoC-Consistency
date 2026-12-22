@@ -71,17 +71,14 @@ class PowerStateMachine:
         visited: Set[str] = set()
         order: List[str] = []
 
-        def _dfs(name: str) -> None:
-            if name in visited:
-                return
-            visited.add(name)
-            reg = self.power_tree.nodes.get(name)
-            if reg and reg.parent and reg.parent in self.power_tree.nodes:
-                _dfs(reg.parent)
-            order.append(name)
-
-        for name in self.power_tree.nodes:
-            _dfs(name)
+        for start in self.power_tree.nodes:
+            chain: List[str] = []  # start and its inputs that are not listed yet
+            name: Optional[str] = start
+            while name in self.power_tree.nodes and name not in visited:
+                visited.add(name)
+                chain.append(name)
+                name = self.power_tree.nodes[name].parent
+            order.extend(reversed(chain))
         return order
 
     def _rev_topo_order(self) -> List[str]:
@@ -239,20 +236,18 @@ class PowerStateMachine:
         descendant regulator is (a parent rail cannot be cut while an
         always-on child still needs its input).
         """
-        memo: Dict[str, bool] = {}
-
-        def _kept(name: str) -> bool:
-            if name in memo:
-                return memo[name]
-            memo[name] = False  # cycle guard
-            reg = self.power_tree.nodes[name]
-            kept = bool(getattr(reg, "always_on", False)) or any(
-                _kept(child) for child in sorted(child_map.get(name, ()))
-            )
-            memo[name] = kept
-            return kept
-
-        return {n for n in self.power_tree.nodes if _kept(n)}
+        parents: Dict[str, List[str]] = {}
+        for parent, children in child_map.items():
+            for child in children:
+                parents.setdefault(child, []).append(parent)
+        kept: Set[str] = set()
+        queue = [n for n, reg in self.power_tree.nodes.items() if getattr(reg, "always_on", False)]
+        while queue:
+            name = queue.pop()
+            if name not in kept:
+                kept.add(name)
+                queue.extend(parents.get(name, ()))
+        return kept
 
     def simulate_suspend(
         self,
@@ -323,17 +318,27 @@ class PowerStateMachine:
             for reg in self.power_tree.nodes
         }
 
-        def _fed_rails(reg_name: str) -> List[str]:
-            rails = [reg_name]
-            for rail in rails:
-                rails.extend(c for c in sorted(child_map.get(rail, ())) if c not in rails)
-            return rails
+        leaves_first = self._rev_topo_order()
+        fed_devices: Dict[str, List[str]] = {}
+
+        def _fed_devices(reg_name: str) -> List[str]:
+            """Consumers of the regulator and of all rails below it."""
+            if reg_name not in fed_devices:
+                rails = {reg_name: None}
+                queue = [reg_name]
+                for rail in queue:
+                    for child in sorted(child_map.get(rail, ())):
+                        if child not in rails:
+                            rails[child] = None
+                            queue.append(child)
+                fed_devices[reg_name] = [dev for rail in rails for dev in consumers_map[rail]]
+            return fed_devices[reg_name]
 
         def _unsuspended_consumers(reg_name: str) -> List[str]:
             # A device with no recorded state (not in the probe order) never
             # ran a suspend callback → still counts as active.
             return [
-                dev for rail in _fed_rails(reg_name) for dev in consumers_map[rail]
+                dev for dev in _fed_devices(reg_name)
                 if device_states.get(dev, DeviceState.ACTIVE)
                 != DeviceState.SUSPENDED
             ]
@@ -357,7 +362,7 @@ class PowerStateMachine:
             progressed = True
             while progressed:
                 progressed = False
-                for reg_name in self._rev_topo_order():
+                for reg_name in leaves_first:
                     if self.states[reg_name] != RegulatorState.ON:
                         continue
                     if reg_name in keep_on:

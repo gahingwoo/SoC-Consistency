@@ -40,18 +40,39 @@ def _start_and_ready(model: SoC, rails: List[str]) -> Dict[str, Tuple[int, int]]
     """
     times: Dict[str, Tuple[int, int]] = {}
 
-    def visit(name: str, seen: Tuple[str, ...] = ()) -> int:
-        if name not in times:
-            parent = model.power_tree.nodes[name].parent
-            start = 0
-            if parent in model.power_tree.nodes and parent not in seen:
-                start = visit(parent, seen + (name,))
-            times[name] = (start, start + dt.enable_delay_us(model, name))
-        return times[name][1]
-
+    nodes = model.power_tree.nodes
     for rail in rails:
-        visit(rail)
+        chain: Dict[str, None] = {}  # rail and its inputs whose times are not known yet
+        name: Optional[str] = rail
+        while name in nodes and name not in times and name not in chain:
+            chain[name] = None
+            name = nodes[name].parent
+        ready = times[name][1] if name in times else 0
+        for each in reversed(list(chain)):
+            times[each] = (ready, ready + dt.enable_delay_us(model, each))
+            ready = times[each][1]
     return times
+
+
+def _depths(model: SoC, rails: List[str]) -> Dict[str, int]:
+    """rail → number of rails from it up to the first one, itself included."""
+    nodes = model.power_tree.nodes
+    depths: Dict[str, int] = {}
+    for rail in rails:
+        chain: Dict[str, int] = {}
+        name: Optional[str] = rail
+        while name in nodes and name not in depths and name not in chain:
+            chain[name] = len(chain)
+            name = nodes[name].parent
+        above = depths.get(name, 0) if name is not None else 0
+        in_loop = len(chain) - chain[name] if name in chain else 0
+        for each, position in reversed(list(chain.items())):
+            if in_loop and position >= chain[name]:
+                depths[each] = above = in_loop
+            else:
+                above += 1
+                depths[each] = above
+    return depths
 
 
 def _type_of(model: SoC, name: str) -> str:
@@ -109,13 +130,8 @@ def render_power_sequence(
 
     times = _start_and_ready(model, rails)
 
-    def depth(name: str) -> int:
-        chain = [name]
-        while tree.nodes[chain[-1]].parent in tree.nodes and tree.nodes[chain[-1]].parent not in chain:
-            chain.append(tree.nodes[chain[-1]].parent)
-        return len(chain)
-
-    rails.sort(key=lambda name: (times[name][0], depth(name), times[name][1], name))
+    depths = _depths(model, rails)
+    rails.sort(key=lambda name: (times[name][0], depths[name], times[name][1], name))
     max_time = max(max(ready for _, ready in times.values()), 1000)  # at least 1 ms range
 
     # ── header ────────────────────────────────────────────────────────────

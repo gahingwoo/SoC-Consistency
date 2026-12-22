@@ -3,8 +3,10 @@
 import time
 
 import pytest
+from click.testing import CliRunner
 
 from socc.api import check_source
+from socc.cli import cli
 from socc.parser import dts_to_soc, parse_dts
 
 HEAD = ('/dts-v1/; / { compatible = "radxa,rock-5b", "rockchip,rk3588";'
@@ -82,3 +84,14 @@ def test_lookup_after_many_children_were_added_and_deleted():
     assert nodes["n@6"] == {"compatible": "a,b", "reg": [6], "new": [1]}
     assert nodes["n@7"] == {"compatible": "a,b"}
     assert nodes["n@8"] == {"fresh": [1]}
+
+
+@pytest.mark.parametrize("command", [
+    ["sim", "scenario"], ["sim", "smoke"], ["viz", "power-seq"], ["analyze", "deps"]])
+def test_commands_on_a_long_supply_chain(command, tmp_path):
+    """The last regulator comes first, so that a walk up from it meets nothing known."""
+    head, *lines = regulators(1500).split("\n")
+    dts = tmp_path / "rk3588-x.dts"
+    dts.write_text("\n".join([head, *reversed(lines[:-1]), lines[-1]]))
+    result = CliRunner().invoke(cli, [*command, str(dts)])
+    assert result.exit_code == 0 and result.exception is None, result.output[-500:]
