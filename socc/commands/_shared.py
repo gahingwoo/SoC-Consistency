@@ -36,6 +36,7 @@ __all__ = [
     "ALL_SOC_CHOICES", "FuzzySoCType", "build_registry", "auto_detect_soc", "detect_soc_from_model",
     "severity_tag", "echo", "load_config", "filter_by_severity", "SAMPLE_CONFIG",
     "build_sample_model", "parse_dts_file", "parse_dts_cached",
+    "input_options", "load_board",
     "Checker", "Path", "Optional", "click",
 ]
 
@@ -274,6 +275,40 @@ def parse_dts_cached(dts_file: str, soc_name: str):
         return model
     model = parse_dts_file(dts_file, soc_name)
     set_cached_model(dts_file, soc_name, model)
+    return model
+
+
+# ── Loading a board for a command ────────────────────────────────────────────
+
+def input_options(command):
+    """Add the options of ``socc check`` for source that still needs cpp."""
+    command = click.option(
+        "--include", "include_paths", multiple=True, metavar="DIR",
+        help="Add DIR to the cpp include search path (can be repeated).")(command)
+    return click.option(
+        "--preprocess", "do_preprocess", is_flag=True,
+        help="Run cpp first, for source with #include or macros. "
+             "A .dtb is always decompiled with dtc.")(command)
+
+
+def load_board(dts_file: str, soc: Optional[str] = None,
+               do_preprocess: bool = False, include_paths=()):
+    """Parse a .dts or .dtb for a command; exit 1 with a message if that fails.
+
+    Without *soc* the SoC is taken from the file name, else from the root
+    ``compatible``.
+    """
+    from socc.preprocess import is_dtb
+    soc_name = soc if soc and soc != "auto" else auto_detect_soc(Path(dts_file).name)
+    try:
+        model = parse_dts_file(
+            dts_file, soc_name, include_dirs=list(include_paths),
+            preprocess=do_preprocess or is_dtb(dts_file) or dts_file.lower().endswith(".dtb"))
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1)
+    if soc_name == "unknown":
+        model.name = detect_soc_from_model(model)
     return model
 
 
