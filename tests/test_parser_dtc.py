@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from mainline_tree import ensure_tree, preprocess  # noqa: E402
 from socc.cli import cli  # noqa: E402
 from socc.parser import parse_dts_file  # noqa: E402
+from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import DTSSyntaxError, decode_source, parse_dts  # noqa: E402
 from socc.preprocess import preprocess_file  # noqa: E402
 
@@ -436,6 +437,8 @@ def test_unexpanded_macros_are_kept_in_cells():
     """They must not hide other errors; dtc stops at the first one."""
     tree = parse_dts("/dts-v1/; / { a = <1 FOO (FOO << 1) (2 + 1)>; };")
     assert tree["children"][0]["properties"]["a"] == [1, "FOO", "( FOO << 1 )", 3]
+    reg = dts_to_soc(parse_dts("/dts-v1/; / { reg = <BASE SIZE>; };")).nodes["/"].properties["reg"]
+    assert reg == ["BASE", "SIZE"]  # not text that dtc made of numbers
     for broken in ("<(FOO + 1>", "<FOO", "FOO"):
         with pytest.raises(DTSSyntaxError):
             parse_dts("/dts-v1/; / { a = %s; };" % broken)
