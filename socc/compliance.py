@@ -5,16 +5,15 @@ Concept: a "Safety Island" is any DTS node annotated with
   socc,safety-asil = "B"         (or "A", "C", "D")
   or: secure-status = "okay"
 
-For each such node the engine:
-  1. Traces its complete power supply chain up to the root.
-  2. Traces its complete clock source chain up to the PLL.
-  3. Detects whether any non-safe node shares a supply or clock ancestor.
-  4. Detects whether the interrupt bank (interrupt-parent) is shared with
-     non-safe nodes.
-  5. Reports pin-bank sharing (same GPIO interrupt controller).
+For each such node the engine compares, over the enabled devices of the tree:
+  1. the supplies up to the root, including the PMIC they come from,
+  2. the clocks and the controller they come from,
+  3. the interrupt controller,
+  4. the GPIO banks of its pads.
 
-Output is a structured Markdown or plain-text ASIL isolation report
-suitable for submission to a TÜV / SGS / BSI functional-safety auditor.
+What the device tree does not state is reported as not determined.  The result
+is input for a safety analysis, not an assessment: a device tree says nothing
+about fault rates, diagnostics or the hardware design.
 
 CLI entry:
   socc generate-compliance board.dts --standard iso26262-asil-b
@@ -23,13 +22,15 @@ CLI entry:
 
 from __future__ import annotations
 
+import re
 import textwrap
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from socc.model import SoC
+from socc import dt
+from socc.model import SoC, IRNode
+from socc.overlay.merger import used_pads
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -51,7 +52,7 @@ KNOWN_STANDARDS = {
 @dataclass
 class IsolationCheck:
     """Result of a single isolation check for one safety-island node."""
-    passed: bool
+    passed: Optional[bool]  # None: the device tree does not say
     category: str         # "power" | "clock" | "interrupt" | "pinmux"
     description: str
     evidence: str         # what was found
@@ -73,7 +74,7 @@ class SafetyNodeReport:
 
     @property
     def violation_count(self) -> int:
-        return sum(1 for c in self.checks if not c.passed)
+        return sum(1 for c in self.checks if c.passed is False)
 
 
 @dataclass
@@ -93,7 +94,15 @@ class ComplianceReport:
 
     @property
     def overall_pass(self) -> bool:
-        return self.total_violations == 0 and len(self.safety_nodes) > 0
+        return bool(self.safety_nodes) and all(n.passed for n in self.safety_nodes)
+
+    @property
+    def result(self) -> str:
+        if not self.safety_nodes:
+            return "NOT EVALUATED (no safety node)"
+        if self.total_violations:
+            return f"FAIL ({self.total_violations} violation(s))"
+        return "PASS" if self.overall_pass else "NOT DETERMINED (see the checks)"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -110,8 +119,8 @@ def _is_safety_node(node) -> bool:
     if secure in ("okay", "ok"):
         return True
     # Heuristic: nodes named "can", "braking", "ecu", "safety" in the path
-    path_low = node.path.lower()
-    return any(kw in path_low for kw in ("can-bus", "braking", "ecu", "safety"))
+    # As whole words: "ecu" is in "secure"
+    return re.search(r"(?<![a-z])(can-bus|braking|ecu|safety)(?![a-z])", node.path.lower()) is not None
 
 
 def _asil_level(node) -> str:
@@ -119,9 +128,7 @@ def _asil_level(node) -> str:
     asil = props.get("socc,safety-asil") or props.get("safety-asil")
     if asil:
         return str(asil).upper().strip('"')
-    if props.get("secure-status") in ("okay", "ok"):
-        return "B"  # default if unspecified
-    return "B"
+    return "not stated"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -146,216 +153,151 @@ def _power_chain(device_name: str, soc: SoC) -> List[str]:
     return chain
 
 
-def _check_power_isolation(
-    node_name: str,
-    safe_chain: List[str],
-    all_safe_names: Set[str],
-    soc: SoC,
-) -> IsolationCheck:
-    """Verify that no non-safe node shares a supply in the safe chain."""
+def _check_power_isolation(node: IRNode, safe_chain: List[str], others: Dict[str, IRNode],
+                           soc: SoC) -> IsolationCheck:
+    """Verify that no non-safe node depends on a supply in the chain."""
+    if not safe_chain:
+        return IsolationCheck(
+            passed=None, category="power",
+            description="The device tree names no supply for this node.",
+            evidence="No *-supply property",
+        )
     violators: List[str] = []
+    downstream, _ = dt.failed_rails(soc, safe_chain)
+    for name in others:
+        shared = [s for s in soc.device_supplies.get(name, []) if s in downstream]
+        if shared:
+            violators.append(f"{name} depends on '{shared[0]}'")
     for supply in safe_chain:
-        reg = soc.power_tree.nodes.get(supply)
-        if reg is None:
+        rail = dt.regulator_node(soc, supply)
+        chip = rail.parent if rail is not None else None
+        while chip is not None and "compatible" not in chip.properties:
+            chip = chip.parent
+        if chip is None or chip.parent is None:
             continue
-        for consumer in reg.consumers:
-            if consumer not in all_safe_names and consumer != node_name:
-                violators.append(f"{consumer} shares supply '{supply}'")
+        same = [n for n, r in soc.power_tree.nodes.items()
+                if n not in safe_chain and r.path.startswith(chip.path + "/")]
+        if same:
+            violators.append(f"{chip.path} also generates {', '.join(same[:3])}")
 
+    chain = " → ".join(safe_chain)
     if not violators:
         return IsolationCheck(
-            passed=True,
-            category="power",
-            description="Power supply chain is fully isolated from non-safe nodes.",
-            evidence=f"Dedicated supply chain: {' → '.join(safe_chain) or 'root'}",
+            passed=True, category="power",
+            description="No other enabled device in the tree depends on these supplies.",
+            evidence=f"Supplies: {chain}",
         )
     return IsolationCheck(
-        passed=False,
-        category="power",
-        description="Non-safe nodes share power supply with this safety island.",
-        evidence="; ".join(violators[:5]),
-        risk=(
-            "A fault in the shared regulator or a voltage glitch induced by a "
-            "non-safe consumer can propagate to the safety-critical function."
-        ),
+        passed=False, category="power",
+        description="Non-safe nodes share the power supply of this node.",
+        evidence=f"Supplies: {chain}. " + "; ".join(violators[:5]),
+        risk="A fault of the shared regulator or an overload by the other device reaches this node.",
     )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Clock chain tracing
+# Clock, interrupt and pad sharing
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _clock_chain(device_name: str, soc: SoC) -> List[str]:
-    """Return the full clock ancestry from device → PLL/oscillator."""
-    chain: List[str] = []
-    clocks = soc.device_clocks.get(device_name, [])
-    visited: Set[str] = set()
-    queue = list(clocks)
-    while queue:
-        clk_name = queue.pop(0)
-        if clk_name in visited:
-            continue
-        visited.add(clk_name)
-        chain.append(clk_name)
-        clk = soc.clock_tree.clocks.get(clk_name)
-        if clk:
-            parent = getattr(clk, "parent", None)
-            if parent:
-                queue.append(parent)
-    return chain
+def _targets(soc: SoC, node: IRNode, prop: str, cells: str) -> List[Tuple[str, Tuple[int, ...]]]:
+    return [(target.path, tuple(args))
+            for _, target, args in soc.phandle_args(node.properties.get(prop, []), cells)
+            if target is not None]
 
 
-def _check_clock_isolation(
-    node_name: str,
-    safe_clk_chain: List[str],
-    all_safe_names: Set[str],
-    soc: SoC,
-) -> IsolationCheck:
-    """Verify no non-safe node shares a clock ancestor."""
-    violators: List[str] = []
-    for clk_name in safe_clk_chain:
-        clk = soc.clock_tree.clocks.get(clk_name)
-        if clk is None:
-            continue
-        consumers = getattr(clk, "consumers", []) or []
-        for consumer in consumers:
-            if consumer not in all_safe_names and consumer != node_name:
-                violators.append(f"{consumer} shares clock '{clk_name}'")
-
-    if not violators:
+def _check_clock_isolation(node: IRNode, others: Dict[str, IRNode], soc: SoC) -> IsolationCheck:
+    """Verify that no non-safe node uses the same clock controller."""
+    clocks = _targets(soc, node, "clocks", "#clock-cells")
+    if not clocks:
         return IsolationCheck(
-            passed=True,
-            category="clock",
-            description="Clock tree path has no shared descendants with non-safe nodes.",
-            evidence=f"Clock chain: {' → '.join(safe_clk_chain) or 'unknown'}",
+            passed=None, category="clock",
+            description="The device tree names no clock for this node.",
+            evidence="No clocks property",
         )
+    controllers = {path for path, _ in clocks}
+    same_clock, same_controller = [], []
+    for name, other in others.items():
+        theirs = _targets(soc, other, "clocks", "#clock-cells")
+        if set(theirs) & set(clocks):
+            same_clock.append(name)
+        elif controllers & {path for path, _ in theirs}:
+            same_controller.append(name)
+    evidence = f"Clock controller(s): {', '.join(sorted(controllers))}"
+    if not same_clock and not same_controller:
+        return IsolationCheck(
+            passed=True, category="clock",
+            description="No other enabled device in the tree uses this clock controller.",
+            evidence=evidence,
+        )
+    if same_clock:
+        evidence += f". Same clock: {', '.join(same_clock[:4])}"
+    if same_controller:
+        evidence += f". Same controller: {len(same_controller)} device(s), e.g. {', '.join(same_controller[:3])}"
     return IsolationCheck(
-        passed=False,
-        category="clock",
-        description="Non-safe nodes share a clock source with this safety island.",
-        evidence="; ".join(violators[:5]),
-        risk=(
-            "Clock glitches, frequency scaling by a non-safe power manager, or "
-            "gate toggling could interrupt the safety-critical clock domain."
-        ),
+        passed=False, category="clock",
+        description="Non-safe nodes share a clock controller with this node.",
+        evidence=evidence,
+        risk="Another driver can change the rate of, or gate, a parent of this clock.",
     )
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Interrupt bank sharing
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _check_interrupt_isolation(
-    node_name: str,
-    node,
-    all_safe_names: Set[str],
-    soc: SoC,
-) -> IsolationCheck:
-    """Check that the interrupt-parent / GPIO bank is not shared with non-safe nodes."""
-    irq_parent = node.properties.get("interrupt-parent")
-    if irq_parent is None:
+def _check_interrupt_isolation(node: IRNode, others: Dict[str, IRNode], soc: SoC) -> IsolationCheck:
+    """Check that the interrupt controller is not shared with non-safe nodes."""
+    controllers = {irq.controller.path for irq in dt.interrupts(soc, node)}
+    if not controllers:
         return IsolationCheck(
-            passed=True,
-            category="interrupt",
-            description="Node has no interrupt-parent declaration; no IRQ sharing risk.",
-            evidence="No interrupt-parent property",
+            passed=True, category="interrupt",
+            description="The node has no interrupts.",
+            evidence="No interrupts property",
         )
-
-    # Find other nodes that share the same interrupt-parent
-    violators: List[str] = []
-    for dev_name, dev_node in soc.devices.items():
-        if dev_name == node_name:
-            continue
-        other_irq = dev_node.properties.get("interrupt-parent")
-        if other_irq == irq_parent and dev_name not in all_safe_names:
-            violators.append(dev_name)
-
-    if not violators:
+    sharing = [name for name, other in others.items()
+               if controllers & {irq.controller.path for irq in dt.interrupts(soc, other)}]
+    evidence = f"Interrupt controller(s): {', '.join(sorted(controllers))}"
+    if not sharing:
         return IsolationCheck(
-            passed=True,
-            category="interrupt",
-            description="Interrupt bank is not shared with any non-safe node.",
-            evidence=f"interrupt-parent = {irq_parent}",
+            passed=True, category="interrupt",
+            description="No other enabled device in the tree uses this interrupt controller.",
+            evidence=evidence,
         )
-
-    example_risk = violators[0] if violators else ""
     return IsolationCheck(
-        passed=False,
-        category="interrupt",
-        description="Interrupt bank is shared with non-safe node(s).",
-        evidence=f"Shared interrupt-parent '{irq_parent}' with: {', '.join(violators[:4])}",
-        risk=(
-            f"A noisy or malfunctioning {example_risk} could flood the interrupt "
-            "controller, causing IRQ starvation (priority inversion) on the "
-            "safety-critical path."
-        ),
+        passed=False, category="interrupt",
+        description="The interrupt controller is shared with non-safe nodes.",
+        evidence=f"{evidence}. Shared with {len(sharing)} device(s), e.g. {', '.join(sharing[:4])}",
+        risk="An interrupt storm of another device delays the interrupts of this node.",
     )
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Pinmux / GPIO bank sharing
-# ─────────────────────────────────────────────────────────────────────────────
+def _check_pinmux_isolation(node: IRNode, others: Dict[str, IRNode], soc: SoC) -> IsolationCheck:
+    """Check that the GPIO banks of the pads are not shared with non-safe nodes."""
+    def bank(pad: str) -> str:
+        return re.sub(r"(?<=[A-Za-z])\d+$|_[^_]*$", "", pad)  # GPIO4_C2 → GPIO4, PB8 → PB
 
-def _check_pinmux_isolation(
-    node_name: str,
-    node,
-    all_safe_names: Set[str],
-    soc: SoC,
-) -> IsolationCheck:
-    """Check that GPIO bank / pinctrl group is not shared with non-safe nodes."""
-    pin_cfg = node.properties.get("pinctrl-0") or node.properties.get("pinctrl-names")
-    if pin_cfg is None:
+    mine: Set[str] = set()
+    theirs: Dict[str, Set[str]] = {}
+    for pad, uses in used_pads(soc).items():
+        users = {path for paths in uses.values() for text in paths for path in text.split("; ")}
+        if node.path in users:
+            mine.add(bank(pad))
+        for path in users & {n.path for n in others.values()}:
+            theirs.setdefault(bank(pad), set()).add(path)
+    if not mine:
         return IsolationCheck(
-            passed=True,
-            category="pinmux",
-            description="No pinctrl assignment; no GPIO bank sharing risk.",
-            evidence="No pinctrl-0 property",
+            passed=None, category="pinmux",
+            description="The pads of this node are not known from the device tree.",
+            evidence="No pinctrl group with pad names",
         )
-
-    # Try to extract GPIO bank number from pinmux config
-    pin_str = str(pin_cfg)
-    # RK3588 pattern: GPIO4_A1 → bank 4
-    import re
-    banks = set(re.findall(r"GPIO(\d+)", pin_str, re.I))
-    if not banks:
+    shared = sorted(mine & set(theirs))
+    if not shared:
         return IsolationCheck(
-            passed=True,
-            category="pinmux",
-            description="Could not determine GPIO bank; manual review required.",
-            evidence=f"pinctrl-0 = {pin_str[:60]}",
+            passed=True, category="pinmux",
+            description="No other enabled device in the tree uses pads of these banks.",
+            evidence=f"GPIO bank(s): {', '.join(sorted(mine))}",
         )
-
-    # Check other nodes that might share the same GPIO bank
-    violators: List[str] = []
-    for dev_name, dev_node in soc.devices.items():
-        if dev_name == node_name or dev_name in all_safe_names:
-            continue
-        other_pin = str(
-            dev_node.properties.get("pinctrl-0")
-            or dev_node.properties.get("pinctrl-names")
-            or ""
-        )
-        other_banks = set(re.findall(r"GPIO(\d+)", other_pin, re.I))
-        if banks & other_banks:
-            violators.append(f"{dev_name} (bank {banks & other_banks})")
-
-    if not violators:
-        return IsolationCheck(
-            passed=True,
-            category="pinmux",
-            description="GPIO bank(s) are not shared with non-safe nodes.",
-            evidence=f"GPIO bank(s) used: {', '.join(sorted(banks))}",
-        )
-
     return IsolationCheck(
-        passed=False,
-        category="pinmux",
-        description="GPIO bank shared with non-safe node(s).",
-        evidence=f"Bank clash: {'; '.join(violators[:4])}",
-        risk=(
-            "Electrical noise on a GPIO in the same bank can cause spurious "
-            "interrupt events or alter IOMUX settings for adjacent pins."
-        ),
+        passed=False, category="pinmux",
+        description="GPIO bank shared with non-safe nodes.",
+        evidence="; ".join(f"{b}: {', '.join(sorted(theirs[b])[:3])}" for b in shared),
+        risk="Pads of one bank share configuration registers and usually the I/O supply.",
     )
 
 
@@ -381,50 +323,22 @@ def generate_compliance_report(
         soc_name=soc.name,
     )
 
-    # Collect all safety-island nodes
-    safety_nodes_map = {
-        name: node
-        for name, node in soc.devices.items()
-        if _is_safety_node(node)
-    }
-    all_safe_names = set(safety_nodes_map.keys())
+    # Collect all safety-island nodes; disabled devices cannot interfere
+    enabled = {name: node for name, node in dt.devices(soc)}
+    safety = {name: node for name, node in enabled.items() if _is_safety_node(node)}
+    others = {name: node for name, node in enabled.items() if name not in safety}
 
-    if not safety_nodes_map:
-        # No explicit safety nodes — report is vacuously passing but warns
-        report.safety_nodes = []
-        return report
-
-    for node_name, node in safety_nodes_map.items():
-        asil = _asil_level(node)
-        compat_raw = node.properties.get("compatible") or []
-        if isinstance(compat_raw, str):
-            compat_raw = [compat_raw]
-        compat = " ".join(
-            v if isinstance(v, str) else str(v)
-            for v in compat_raw
-        )
-
-        pwr_chain = _power_chain(node_name, soc)
-        clk_chain  = _clock_chain(node_name, soc)
-
+    for name, node in safety.items():
         node_report = SafetyNodeReport(
             node_path=node.path,
-            node_name=node_name,
-            asil_level=asil,
-            compatible=compat,
+            node_name=node.name,
+            asil_level=_asil_level(node),
+            compatible=" ".join(dt.compatibles(node)),
         )
-        node_report.checks.append(
-            _check_power_isolation(node_name, pwr_chain, all_safe_names, soc)
-        )
-        node_report.checks.append(
-            _check_clock_isolation(node_name, clk_chain, all_safe_names, soc)
-        )
-        node_report.checks.append(
-            _check_interrupt_isolation(node_name, node, all_safe_names, soc)
-        )
-        node_report.checks.append(
-            _check_pinmux_isolation(node_name, node, all_safe_names, soc)
-        )
+        node_report.checks.append(_check_power_isolation(node, _power_chain(name, soc), others, soc))
+        node_report.checks.append(_check_clock_isolation(node, others, soc))
+        node_report.checks.append(_check_interrupt_isolation(node, others, soc))
+        node_report.checks.append(_check_pinmux_isolation(node, others, soc))
 
         report.safety_nodes.append(node_report)
 
@@ -435,6 +349,10 @@ def generate_compliance_report(
 # Renderers
 # ─────────────────────────────────────────────────────────────────────────────
 
+_DISCLAIMER = (
+    "This compares entries of the device tree. It is not a safety assessment and does not "
+    "show compliance with the standard."
+)
 _PASS_SYM  = "✓"
 _FAIL_SYM  = "✗"
 _CAT_LABEL = {
@@ -457,7 +375,7 @@ def render_compliance_markdown(report: ComplianceReport) -> str:
     lines.append(f"| Source DTS | `{report.dts_path}` |")
     lines.append(f"| SoC | `{report.soc_name}` |")
     lines.append(f"| Generated | {report.generated_at} |")
-    lines.append(f"| Overall Result | {'**PASS**' if report.overall_pass else '**FAIL**'} |")
+    lines.append(f"| Overall Result | **{report.result}** |")
     lines.append(f"| Safety-Island Nodes | {len(report.safety_nodes)} |")
     lines.append(f"| Total Violations | {report.total_violations} |")
     lines.append("")
@@ -469,7 +387,8 @@ def render_compliance_markdown(report: ComplianceReport) -> str:
         return "\n".join(lines)
 
     for node_rep in report.safety_nodes:
-        result_badge = "✅ PASS" if node_rep.passed else "❌ FAIL"
+        result_badge = ("✅ PASS" if node_rep.passed else
+                        "❌ FAIL" if node_rep.violation_count else "NOT DETERMINED")
         lines.append(f"---")
         lines.append(f"## Target: `{node_rep.node_path}` ({node_rep.node_name})")
         lines.append("")
@@ -481,21 +400,23 @@ def render_compliance_markdown(report: ComplianceReport) -> str:
         lines.append("")
 
         for chk in node_rep.checks:
-            sym = _PASS_SYM if chk.passed else _FAIL_SYM
+            sym = {True: _PASS_SYM, False: _FAIL_SYM, None: "?"}[chk.passed]
             label = _CAT_LABEL.get(chk.category, chk.category)
             lines.append(f"### [{sym}] {label}")
             lines.append("")
             lines.append(f"**Finding:** {chk.description}")
             lines.append("")
             lines.append(f"**Evidence:** {chk.evidence}")
-            if not chk.passed and chk.risk:
+            if chk.passed is False and chk.risk:
                 lines.append("")
                 lines.append(f"> **Risk:** {chk.risk}")
             lines.append("")
 
     lines.append("---")
     lines.append("")
-    lines.append("*Report generated by [SoC-Consistency](https://github.com/woo/SoC-Consistency)*")
+    lines.append(_DISCLAIMER)
+    lines.append("")
+    lines.append("*Report generated by [SoC-Consistency](https://github.com/gahingwoo/SoC-Consistency)*")
     return "\n".join(lines)
 
 
@@ -517,11 +438,7 @@ def render_compliance_text(report: ComplianceReport, use_color: bool = True) -> 
     lines.append(f"  DTS      : {report.dts_path}")
     lines.append(f"  SoC      : {report.soc_name}")
     lines.append(f"  Date     : {report.generated_at}")
-    overall = (
-        f"{_C['pass']}PASS{_C['reset']}"
-        if report.overall_pass
-        else f"{_C['fail']}FAIL  ({report.total_violations} violation(s)){_C['reset']}"
-    )
+    overall = f"{_C['pass' if report.overall_pass else 'fail']}{report.result}{_C['reset']}"
     lines.append(f"  Result   : {overall}")
     lines.append("=" * 70)
 
@@ -542,13 +459,13 @@ def render_compliance_text(report: ComplianceReport, use_color: bool = True) -> 
         lines.append(f"  ASIL: {node_rep.asil_level}   Compatible: {node_rep.compatible or 'unknown'}")
         lines.append("")
         for chk in node_rep.checks:
-            sym_color = _C["pass"] if chk.passed else _C["fail"]
-            sym = _PASS_SYM if chk.passed else _FAIL_SYM
+            sym_color = _C[{True: "pass", False: "fail", None: "warn"}[chk.passed]]
+            sym = {True: _PASS_SYM, False: _FAIL_SYM, None: "?"}[chk.passed]
             label = _CAT_LABEL.get(chk.category, chk.category)
             lines.append(f"  {sym_color}[{sym}]{_C['reset']} {label}")
             lines.append(f"       {chk.description}")
             lines.append(f"       Evidence: {chk.evidence}")
-            if not chk.passed and chk.risk:
+            if chk.passed is False and chk.risk:
                 wrapped = textwrap.fill(
                     chk.risk, width=64,
                     initial_indent="       Risk: ",
@@ -557,10 +474,10 @@ def render_compliance_text(report: ComplianceReport, use_color: bool = True) -> 
                 lines.append(wrapped)
 
     lines.append("")
-    overall_label = "PASS" if report.overall_pass else "FAIL"
     lines.append(
-        f"Result: {overall_label}  |  "
+        f"Result: {report.result}  |  "
         f"{len(report.safety_nodes)} safety node(s) audited  |  "
         f"{report.total_violations} violation(s)"
     )
+    lines.append(_DISCLAIMER)
     return "\n".join(lines)

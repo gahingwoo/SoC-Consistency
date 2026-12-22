@@ -192,26 +192,33 @@ def generate_diagram(dts_file: str, soc: Optional[str], fmt: str,
               ]))
 @click.option("--format", "output_format", default="text",
               type=click.Choice(["text", "markdown"]))
-@click.option("--soc", default="auto")
+@click.option("--soc", type=FuzzySoCType(ALL_SOC_CHOICES), metavar="SOC", default="auto",
+              show_default=True)
 @click.option("--color/--no-color", default=True)
 @click.option("-o", "--output", default=None)
 def generate_compliance(dts_file: str, standard: str, output_format: str,
                         soc: Optional[str], color: bool, output: Optional[str]):
-    """Generate an ISO 26262 / IEC 61508 functional-safety isolation report."""
+    """Generate a device-tree isolation report for ISO 26262 / IEC 61508 work.
+
+    Lists what nodes marked with socc,safety-asil share with other enabled
+    devices: supplies, clocks, interrupt controller, GPIO banks. This is input
+    for a safety analysis, not an assessment. Exits with 0 only if nothing is
+    shared and nothing is unknown.
+    """
     from socc.compliance import (generate_compliance_report,
                                  render_compliance_markdown, render_compliance_text)
-    soc_model = parse_dts_file(dts_file)
+    soc_model = load_model(dts_file, soc)
     report = generate_compliance_report(soc_model, dts_path=dts_file, standard_id=standard)
     if output_format == "markdown":
         text = render_compliance_markdown(report)
     else:
         text = render_compliance_text(report, use_color=color and output is None)
     if output:
-        Path(output).write_text(text)
+        Path(output).write_text(text, encoding="utf-8")
         click.echo(f"[INFO] Compliance report written to {output}")
     else:
         click.echo(text)
-    if not report.overall_pass and report.safety_nodes:
+    if not report.overall_pass:
         raise SystemExit(1)
 
 
