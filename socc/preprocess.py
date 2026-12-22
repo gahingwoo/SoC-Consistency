@@ -23,6 +23,7 @@ from __future__ import annotations
 import functools
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -100,6 +101,9 @@ def detect_unpreprocessed(content: str, path: str = "") -> Optional[str]:
             return (
                 f"This DTS appears unpreprocessed{path_hint} — "
                 f"found {label} at line {_line_of(m.start())}.\n{HOW_TO_PREPROCESS}"
+                "\nOr do it yourself:\n"
+                "  cpp -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp -I <linux>/include "
+                f"{shlex.quote(path) if path else '<file>'} > preprocessed.dts"
             )
 
     m = _MACRO_RE.search(cleaned)
