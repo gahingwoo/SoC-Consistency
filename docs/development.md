@@ -170,7 +170,8 @@ def test_pd007_my_new_rule():
    - `__init__.py` exposing `register_<vendor>_rules(registry, soc_name)`
    - Individual rule modules (e.g. `power_rules.py`, `clock_rules.py`)
 
-2. Add a YAML constraint file at `data/soc/<vendor>/<soc>.yaml`:
+2. Add a YAML constraint file at `socc/data/soc/<vendor>/<soc>.yaml`
+   (`data/soc` is a symlink to `socc/data/soc`):
 
 ```yaml
 name: my-soc

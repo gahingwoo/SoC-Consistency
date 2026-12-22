@@ -1,0 +1,219 @@
+"""``socc check`` against mainline RK3588 / RK3576 boards at a pinned commit.
+
+Needs git (network on first use; see scripts/mainline_tree.py) and clang or
+gcc.  A missing prerequisite is a failure, not a skip.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import gen_rockchip_data  # noqa: E402
+from mainline_tree import MAINLINE_COMMIT, _git, board_files, ensure_tree, preprocess  # noqa: E402
+from socc.commands.core import check  # noqa: E402
+from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
+from socc.parser.dts_parser import parse_dts  # noqa: E402
+
+BOARDS = [b.name for b in board_files(ensure_tree())]
+
+
+@pytest.fixture(scope="session")
+def tree():
+    return ensure_tree()
+
+
+@pytest.fixture(scope="session")
+def rock5b(tree):
+    return preprocess(tree, next(b for b in board_files(tree) if b.name == "rk3588-rock-5b.dts"))
+
+
+def run_check(tmp_path, text, name="rk3588-rock-5b.dts"):
+    """Run the real command and return its error findings."""
+    dts = tmp_path / name
+    dts.write_text(text)
+    result = CliRunner().invoke(check, [str(dts), "--no-cache", "--format", "json"])
+    assert "raised an exception" not in result.stderr
+    violations = json.loads(result.stdout)["violations"]
+    errors = [v for v in violations if v["severity"] == "error"]
+    assert result.exit_code == (3 if errors else 0)
+    return errors
+
+
+# ── acceptance 1: no error on any mainline board ─────────────────────────────
+
+def test_pinned_tree(tree):
+    assert _git(tree, "rev-parse", "HEAD") == MAINLINE_COMMIT
+    assert len(BOARDS) == 64
+
+
+@pytest.mark.parametrize("board", BOARDS)
+def test_mainline_board_has_no_error(board, tree, tmp_path):
+    source = next(b for b in board_files(tree) if b.name == board)
+    errors = run_check(tmp_path, preprocess(tree, source), board)
+    assert [f"{e['code']}: {e['message']}" for e in errors] == []
+
+
+# ── acceptance 2: errors A-G, each for its own reason and nothing else ───────
+
+VOLTS = "&%s { regulator-min-microvolt = <%d>; regulator-max-microvolt = <%d>; };"
+UART7_PAD = """
+&pinctrl { test { test_pin: test-pin { rockchip,pins = <4 9 0 &pcfg_pull_none>; }; }; };
+&uart7 { pinctrl-names = "default"; pinctrl-0 = <&test_pin>; status = "%s"; };
+"""
+
+MUTATIONS = {
+    "A": (VOLTS % ("vdd_npu_s0", 1800000, 1800000), "PD-011",
+          ["'vdd_npu_s0'", "npu", "1.800-1.800 V", "0.550-0.950 V", "all 24 mainline", "schematic"]),
+    "B": (VOLTS % ("vdd_gpu_s0", 1500000, 1500000), "PD-011",
+          ["'vdd_gpu_s0'", "gpu", "1.500-1.500 V", "0.550-0.950 V", "all 46 mainline", "schematic"]),
+    "C": (VOLTS % ("vdd_npu_s0", 950000, 550000), "PD-012",
+          ["'vdd_npu_s0'", "regulator-min-microvolt (950000) above regulator-max-microvolt (550000)"]),
+    "D": (UART7_PAD % "okay", "PIN-203",
+          ["GPIO4_B1", "/serial@feba0000", "/hdmi@fde80000", "hdmi0-tx-on-h"]),
+    "E": ("&uart7 { vcc-supply = <&no_such_reg>; };", "PD-001",
+          ["serial@feba0000", "'no_such_reg'", "not defined"]),
+    "F": ("&i2c1 { dup@42 { reg = <0x42>; }; };", "BUS-404",
+          ["0x42", "i2c@fea90000", "regulator@42", "dup@42"]),
+    "G": ("/ { gpio-leds { bad { gpios = <&gpio1 35 0>; }; }; };", "BND-001",
+          ["bad", "Pin index 35", "gpio1"]),
+}
+
+
+@pytest.mark.parametrize("case", MUTATIONS)
+def test_injected_error_is_reported(case, rock5b, tmp_path):
+    dts, code, expected = MUTATIONS[case]
+    errors = run_check(tmp_path, f"{rock5b}\n{dts}\n")
+    assert [e["code"] for e in errors] == [code]
+    text = errors[0]["message"]
+    for part in expected:
+        assert part in text
+    for word in ("safe", "burn", "damage"):
+        assert word not in json.dumps(errors[0]).lower()
+
+
+def test_soc_is_detected_without_a_telling_file_name(rock5b, tmp_path):
+    errors = run_check(tmp_path, f"{rock5b}\n{MUTATIONS['A'][0]}\n", "board.dts")
+    assert [e["code"] for e in errors] == ["PD-011"]
+
+
+# ── near misses: only enabled nodes conflict ─────────────────────────────────
+
+@pytest.mark.parametrize("dts", [
+    UART7_PAD % "disabled",
+    '&i2c1 { dup@42 { reg = <0x42>; status = "disabled"; }; };',
+    '&i2c1 { status = "disabled"; dup@42 { reg = <0x42>; }; };',
+    "&i2c1 { other@43 { reg = <0x43>; }; };",
+    "/ { gpio-leds { fine { gpios = <&gpio1 31 0>; }; }; };",
+    VOLTS % ("vdd_npu_s0", 550000, 950000),
+])
+def test_valid_change_is_not_reported(dts, rock5b, tmp_path):
+    assert run_check(tmp_path, f"{rock5b}\n{dts}\n") == []
+
+
+# ── references: the wrong target is reported, not only a missing one ─────────
+
+@pytest.mark.parametrize("dts,code,part", [
+    ("&rknn_core_0 { iommus = <&no_such_mmu>; };", "DMA-002", "not defined"),
+    ("&rknn_core_0 { iommus = <&uart7>; };", "DMA-002", "not an IOMMU controller"),
+    ("&rknn_core_0 { power-domains = <&no_such_pd 1>; };", "PD-010", "not defined"),
+    ("&rknn_core_0 { power-domains = <&power 99>; };", "PD-010", "domain 99"),
+    ("&rknn_core_0 { power-domains = <&uart7 1>; };", "PD-010", "not a power domain controller"),
+    ("&vdd_npu_s0 { vin-supply = <&no_such_reg>; };", "PD-001", "'no_such_reg'"),
+    ("&vdd_gpu_s0 { /delete-property/ regulator-min-microvolt; "
+     "regulator-min-microvolt = <1500000>; regulator-max-microvolt = <1500000>; };",
+     "PD-011", "1.500-1.500 V"),
+])
+def test_bad_reference(dts, code, part, rock5b, tmp_path):
+    errors = run_check(tmp_path, f"{rock5b}\n{dts}\n")
+    assert [e["code"] for e in errors] == [code]
+    assert part in errors[0]["message"]
+
+
+def test_overlay_may_use_labels_of_its_base(tmp_path):
+    overlay = """/dts-v1/;
+/plugin/;
+&i2c3 { status = "okay"; sensor@10 {
+    reg = <0x10>; vdd-supply = <&vcc_3v3_s3>; clocks = <&cru 5>;
+    power-domains = <&power 27>; iommus = <&vop_mmu>; }; };
+"""
+    assert run_check(tmp_path, overlay, "rk3588-overlay.dts") == []
+
+
+# ── data ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("soc", gen_rockchip_data.SOCS)
+def test_generated_data_is_current(soc, tree):
+    text = (ROOT / "socc/data/soc/rockchip" / f"{soc}.yaml").read_text(encoding="utf-8")
+    assert gen_rockchip_data.splice(text, gen_rockchip_data.generate(tree, soc)) == text
+
+
+def test_rk3588_addresses():
+    import yaml
+    data = yaml.safe_load((ROOT / "socc/data/soc/rockchip/rk3588.yaml").read_text(encoding="utf-8"))
+    assert [c["base"] for c in data["clock_providers"]] == [0xFD7C0000]
+    assert [b["base"] for b in data["gpio_banks"]] == [
+        0xFD8A0000, 0xFEC20000, 0xFEC30000, 0xFEC40000, 0xFEC50000]
+
+
+def test_soc_data_has_one_copy():
+    assert (ROOT / "data/soc").resolve() == (ROOT / "socc/data/soc").resolve()
+
+
+# ── parser: constructs mainline boards rely on ───────────────────────────────
+
+def root_of(dts):
+    tree = parse_dts("/dts-v1/;\n" + dts)
+    assert len(tree["children"]) == 1
+    return tree["children"][0]
+
+
+def test_same_named_nodes_are_merged():
+    root = root_of("/ { a: a { s { x = <1>; y = <1>; }; }; };"
+                   "&a { s { y = <2>; }; }; / { a { s { z = <3>; }; }; };")
+    (node,) = root["children"]
+    (child,) = node["children"]
+    assert child["properties"] == {"x": [1], "y": [2], "z": [3]}
+
+
+def test_delete_then_redefine():
+    root = root_of("/ { a: a { p = <1>; s { x = <1>; }; }; };"
+                   "&a { /delete-property/ p; p = <2>; /delete-node/ s; s { y = <2>; }; };")
+    node = root["children"][0]
+    assert node["properties"] == {"p": [2]}
+    assert node["children"][0]["properties"] == {"y": [2]}
+
+
+def test_top_level_delete_node():
+    assert root_of("/ { a { b: b { }; }; }; /delete-node/ &b;")["children"][0]["children"] == []
+
+
+def test_every_label_of_a_node_resolves():
+    dts = "/dts-v1/; / { one: two: reg@1 { x = <1>; }; }; &one { y = <2>; }; &{/reg@1} { z = <3>; };"
+    model = dts_to_soc(parse_dts(dts))
+    assert model.resolve("&one") is model.resolve("&two") is model.resolve("&{/reg@1}")
+    assert model.resolve("&one").properties == {"x": [1], "y": [2], "z": [3]}
+
+
+def test_literals_and_names():
+    root = root_of("/ { hz = /bits/ 64 <1200000000>; v = <((5000 / 50) & 0xff) 010 1U>;"
+                   " 4g-lte-pwren { }; 10 { }; };")
+    assert root["properties"] == {"hz": [1200000000], "v": [100, 8, 1]}
+    assert [c["name"] for c in root["children"]] == ["4g-lte-pwren", "10"]
+
+
+def test_cache_key_follows_sources():
+    from socc import cache
+    package = Path(cache.__file__).parent
+    before = cache._code_fingerprint.__wrapped__()
+    probe = package / "data" / "soc" / "_fingerprint_probe.yaml"
+    probe.write_text("x: 1\n")
+    try:
+        assert cache._code_fingerprint.__wrapped__() != before
+    finally:
+        probe.unlink()

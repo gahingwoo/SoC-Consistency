@@ -123,6 +123,8 @@ class PIN301PhantomPinmux(BaseRule):
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
         violations: List[Violation] = []
+        if model.is_overlay:
+            return violations  # pinctrl-0 may be set in the base tree
 
         for node_name, ir_node in model.devices.items():
             props = ir_node.properties

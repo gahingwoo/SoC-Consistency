@@ -65,6 +65,8 @@ class SoC:
             i += 1
             if ref == 0:
                 continue  # <0> is an empty entry
+            if isinstance(ref, int) and not self.phandles:
+                continue  # source DTS: references are labels, this is a stray cell
             if not isinstance(ref, int) and not str(ref).startswith("&"):
                 continue
             target = self.resolve(ref)

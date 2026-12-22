@@ -7,6 +7,23 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`socc check` reports no errors on the 64 mainline RK3588 / RK3576 boards**
+  (previously 46 to 91 per board): DMA-002 resolves labels to nodes, power
+  domains are modelled separately from supplies, BW-101 skips syscon nodes, and
+  same-named DTS nodes are merged as `dtc` does.
+- CRU and GPIO bank addresses of RK3588 and RK3576 are generated from mainline.
+- The SoC is detected from the root `compatible` when the file name does not
+  name it; such boards used to skip all vendor rules.
+- Cached results are invalidated when rules, parser or data change.
+
+### Added
+
+- PD-010 (power domain not found), PD-011 (CPU/GPU/NPU supply differs from all
+  mainline boards), PD-012 (minimum above maximum voltage), PIN-203 (pad
+  conflict), BUS-404 (duplicate I2C address); BND-001/002/003 run in `check`.
+
 ### Changed
 
 - **`meta-socc` Yocto layer: BitBake 6.0 (Yocto 6.0 *wrynose*) compatibility.**
