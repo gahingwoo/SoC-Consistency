@@ -50,6 +50,39 @@ zones_without_critical:
   - camera0-thermal
   - camera1-thermal
 
+# Passive trips that the dtsi leaves without a cooling device (THM-005)
+zones_without_cooling:
+  aoss0-thermal: [thermal-engine-config, reset-mon-cfg]
+  cpuss0-thermal: [thermal-engine-config, reset-mon-cfg]
+  cpuss1-thermal: [thermal-engine-config, reset-mon-cfg]
+  cpuss3-thermal: [thermal-engine-config, reset-mon-cfg]
+  cpuss4-thermal: [thermal-engine-config, reset-mon-cfg]
+  cpu4-top-thermal: [trip-point0, trip-point1]
+  cpu4-bottom-thermal: [trip-point0, trip-point1]
+  cpu5-top-thermal: [trip-point0, trip-point1]
+  cpu5-bottom-thermal: [trip-point0, trip-point1]
+  cpu6-top-thermal: [trip-point0, trip-point1]
+  cpu6-bottom-thermal: [trip-point0, trip-point1]
+  cpu7-top-thermal: [trip-point0, trip-point1]
+  cpu7-middle-thermal: [trip-point0, trip-point1]
+  cpu7-bottom-thermal: [trip-point0, trip-point1]
+  aoss1-thermal: [thermal-engine-config, reset-mon-cfg]
+  cpu0-thermal: [trip-point0, trip-point1]
+  cpu1-thermal: [trip-point0, trip-point1]
+  cpu2-thermal: [trip-point0, trip-point1]
+  cpu3-thermal: [trip-point0, trip-point1]
+  cdsp0-thermal: [thermal-engine-config, thermal-hal-config, reset-mon-cfg, junction-config]
+  cdsp1-thermal: [thermal-engine-config, thermal-hal-config, reset-mon-cfg, junction-config]
+  cdsp2-thermal: [thermal-engine-config, thermal-hal-config, reset-mon-cfg, junction-config]
+  video-thermal: [thermal-engine-config, reset-mon-cfg]
+  mem-thermal: [thermal-engine-config, ddr0-config, reset-mon-cfg]
+  modem0-thermal: [thermal-engine-config, mdmss0-config0, mdmss0-config1, reset-mon-cfg]
+  modem1-thermal: [thermal-engine-config, mdmss1-config0, mdmss1-config1, reset-mon-cfg]
+  modem2-thermal: [thermal-engine-config, mdmss2-config0, mdmss2-config1, reset-mon-cfg]
+  modem3-thermal: [thermal-engine-config, mdmss3-config0, mdmss3-config1, reset-mon-cfg]
+  camera0-thermal: [thermal-engine-config, reset-mon-cfg]
+  camera1-thermal: [thermal-engine-config, reset-mon-cfg]
+
 # Devices with iommus or iommu-map on every board that enables them (DMA-001)
 iommu_masters:
   - "qcom,adreno-730.1"

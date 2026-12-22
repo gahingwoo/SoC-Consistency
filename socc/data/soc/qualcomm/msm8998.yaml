@@ -30,6 +30,17 @@ spmi_bus:
   base: 0x0800f000
   compatible: "qcom,spmi-pmic-arb"
 
+# Passive trips that the dtsi leaves without a cooling device (THM-005)
+zones_without_cooling:
+  cpu0-thermal: [trip-point0]
+  cpu1-thermal: [trip-point0]
+  cpu2-thermal: [trip-point0]
+  cpu3-thermal: [trip-point0]
+  cpu4-thermal: [trip-point0]
+  cpu5-thermal: [trip-point0]
+  cpu6-thermal: [trip-point0]
+  cpu7-thermal: [trip-point0]
+
 # Devices with iommus or iommu-map on every board that enables them (DMA-001)
 iommu_masters:
   - "qcom,adreno-540.1"

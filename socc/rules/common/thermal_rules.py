@@ -100,17 +100,6 @@ def _sensor_has_interrupt(model: SoC, zone_name: str) -> bool:
         for sensor, _ in sensors)
 
 
-def _is_throttled_by_hardware(model: SoC, zone_name: str) -> bool:
-    """True for a CPU zone of a SoC whose Limits Management Hardware is enabled.
-
-    sdm845.dtsi: lmh@17d70800 limits the clock of the CPUs at 95 °C by itself
-    (qcom,lmh-temp-high-millicelsius), so cpu0-thermal needs no cooling-maps.
-    """
-    return zone_name.startswith("cpu") and any(
-        compat.endswith("-lmh") and "cpus" in node.properties and model.is_enabled(node)
-        for node in model.nodes.values() for compat in iter_compatibles(node))
-
-
 def _sensor_is_on_die(model: SoC, zone_name: str, data: Dict[str, Any]) -> bool:
     """False if the zone reads a sensor of another chip or a board thermistor.
 
@@ -149,6 +138,18 @@ def on_die_trips(model: SoC, data: Dict[str, Any]) -> Iterator[Tuple[ThermalZone
         if _sensor_is_on_die(model, zone_name, data):
             for trip in zone.trips:
                 yield zone, trip
+
+
+def uncooled_trips(model: SoC, data: Dict[str, Any]) -> Dict[str, List[str]]:
+    """{on-die zone: its passive trips} of the zones without a cooling device.
+
+    Shared with scripts/gen_soc_data.py, which applies it to the SoC dtsi.
+    """
+    trips: Dict[str, List[str]] = {}
+    for zone, trip in on_die_trips(model, data):
+        if trip.trip_type == "passive" and not zone.cooling_devices:
+            trips.setdefault(zone.name, []).append(trip.name)
+    return trips
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -383,8 +384,13 @@ class THM005MissingCoolingDevice(BaseRule):
     trip becomes a no-op.
 
     Not reported: zones of a PMIC or a board thermistor, whose passive trips
-    mainline uses as a notification (pm6150.dtsi, pm6150-thermal), and CPU zones
-    that the hardware throttles (sdm845.dtsi).
+    mainline uses as a notification (pm6150.dtsi, pm6150-thermal), and, as in
+    THM-002, trips that the SoC dtsi itself leaves without a cooling device
+    (`zones_without_cooling` in the data file).  A board does not cause those:
+    lemans.dtsi has them in 44 zones, sun50i-h616.dtsi in cpu-thermal, and the
+    CPUs of sdm845.dtsi are throttled by hardware (lmh@17d70800).
+    A trip that a board adds, or a zone that loses the cooling-maps of the dtsi,
+    is reported.
     """
 
     code = "THM-005"
@@ -397,15 +403,13 @@ class THM005MissingCoolingDevice(BaseRule):
     severity = "warning"
 
     def check(self, model: SoC, context: CheckContext) -> List[Violation]:
-        data = mainline_data(context.soc_name)
         violations: List[Violation] = []
-        for zone_name, zone in model.thermal_zones.items():
-            has_passive = any(t.trip_type == "passive" for t in zone.trips)
-            if (not has_passive or not _sensor_is_on_die(model, zone_name, data)
-                    or _is_throttled_by_hardware(model, zone_name)):
-                continue
-            has_cooling = bool(zone.cooling_devices)
-            if not has_cooling:
+        if model.is_overlay:
+            return violations  # cooling-maps may be in the base tree
+        data = mainline_data(context.soc_name)
+        known = data.get("zones_without_cooling", {})
+        for zone_name, trips in uncooled_trips(model, data).items():
+            if not set(trips) <= set(known.get(zone_name, ())):
                 violations.append(self._create_violation(
                     message=(
                         f"Thermal zone '{zone_name}' has a passive trip but "

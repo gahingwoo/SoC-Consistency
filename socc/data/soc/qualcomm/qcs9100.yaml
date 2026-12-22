@@ -83,6 +83,53 @@ zones_without_critical:
   - ddrss-1-thermal
   - cpuss-1-1-thermal
 
+# Passive trips that the dtsi leaves without a cooling device (THM-005)
+zones_without_cooling:
+  aoss-0-thermal: [trip-point0, trip-point1]
+  cpu-0-0-0-thermal: [trip-point0, trip-point1]
+  cpu-0-1-0-thermal: [trip-point0, trip-point1]
+  cpu-0-2-0-thermal: [trip-point0, trip-point1]
+  cpu-0-3-0-thermal: [trip-point0, trip-point1]
+  audio-thermal: [trip-point0, trip-point1]
+  camss-0-thermal: [trip-point0, trip-point1]
+  pcie-0-thermal: [trip-point0, trip-point1]
+  cpuss-0-0-thermal: [trip-point0, trip-point1]
+  aoss-1-thermal: [trip-point0, trip-point1]
+  cpu-0-0-1-thermal: [trip-point0, trip-point1]
+  cpu-0-1-1-thermal: [trip-point0, trip-point1]
+  cpu-0-2-1-thermal: [trip-point0, trip-point1]
+  cpu-0-3-1-thermal: [trip-point0, trip-point1]
+  video-thermal: [trip-point0, trip-point1]
+  camss-1-thermal: [trip-point0, trip-point1]
+  pcie-1-thermal: [trip-point0, trip-point1]
+  cpuss-0-1-thermal: [trip-point0, trip-point1]
+  aoss-2-thermal: [trip-point0, trip-point1]
+  cpu-1-0-0-thermal: [trip-point0, trip-point1]
+  cpu-1-1-0-thermal: [trip-point0, trip-point1]
+  cpu-1-2-0-thermal: [trip-point0, trip-point1]
+  cpu-1-3-0-thermal: [trip-point0, trip-point1]
+  nsp-0-0-0-thermal: [trip-point0, trip-point1]
+  nsp-0-1-0-thermal: [trip-point0, trip-point1]
+  nsp-0-2-0-thermal: [trip-point0, trip-point1]
+  nsp-1-0-0-thermal: [trip-point0, trip-point1]
+  nsp-1-1-0-thermal: [trip-point0, trip-point1]
+  nsp-1-2-0-thermal: [trip-point0, trip-point1]
+  ddrss-0-thermal: [trip-point0, trip-point1]
+  cpuss-1-0-thermal: [trip-point0, trip-point1]
+  aoss-3-thermal: [trip-point0, trip-point1]
+  cpu-1-0-1-thermal: [trip-point0, trip-point1]
+  cpu-1-1-1-thermal: [trip-point0, trip-point1]
+  cpu-1-2-1-thermal: [trip-point0, trip-point1]
+  cpu-1-3-1-thermal: [trip-point0, trip-point1]
+  nsp-0-0-1-thermal: [trip-point0, trip-point1]
+  nsp-0-1-1-thermal: [trip-point0, trip-point1]
+  nsp-0-2-1-thermal: [trip-point0, trip-point1]
+  nsp-1-0-1-thermal: [trip-point0, trip-point1]
+  nsp-1-1-1-thermal: [trip-point0, trip-point1]
+  nsp-1-2-1-thermal: [trip-point0, trip-point1]
+  ddrss-1-thermal: [trip-point0, trip-point1]
+  cpuss-1-1-thermal: [trip-point0, trip-point1]
+
 # Devices with iommus or iommu-map on every board that enables them (DMA-001)
 iommu_masters:
   - "qcom,adreno-663.0"
