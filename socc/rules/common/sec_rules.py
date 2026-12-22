@@ -20,6 +20,7 @@ import re
 from typing import FrozenSet, List, Optional, Tuple
 
 from socc.model import SoC, Violation
+from socc.rules._mainline import mainline_data
 from socc.rules.base import BaseRule, CheckContext, iter_compatibles
 from socc.rules.common._classifiers import is_dma_master
 from socc.rules.common.iommu_rules import unprotected_masters
@@ -209,6 +210,37 @@ class SEC201SecureMemoryLeakage(BaseRule):
 # ── SEC-202 ───────────────────────────────────────────────────────────────────
 
 
+def is_security_block(node) -> bool:
+    """True for a crypto engine, RNG, fuse block or CAAM job ring of the SoC.
+
+    A chip on I2C or SPI (imx8mp-ultra-mach-sbc.dts, crypto@35, an ATECC508A) is
+    none: it does not belong to TrustZone.  Nor is a cell layout inside a fuse
+    block (rk3568-qnap-ts233.dts, nvmem-layout).
+    """
+    compat = _get_compatible_str(node.properties)
+    if not compat or "fixed-layout" in compat:
+        return False
+    if node.parent is not None and node.parent.properties.get("#size-cells") in (0, [0]):
+        return False
+    return (_has_kw(compat, _CRYPTO_COMPAT) or _has_kw(node.name.lower(), _CRYPTO_COMPAT)
+            or "sec-v4.0-job-ring" in compat)
+
+
+def _is_reserved(node, soc_name: str) -> bool:
+    """True if mainline does not hand this block to Linux.
+
+    ``security_blocks`` in the data file has the compatibles of the blocks that
+    the SoC dtsi enables for every board (sm8250.dtsi: crypto@1dfa000,
+    rng@793000, efuse@784000), and the nodes it disables: in imx8mp.dtsi jr@1000,
+    the first job ring of the CAAM, is off while jr@2000 and jr@3000 are on.
+    """
+    blocks = mainline_data(soc_name).get("security_blocks")
+    if blocks is None:
+        return not _is_normal_world_block(node)
+    return node.name in blocks["disabled"] or not (
+        set(iter_compatibles(node)) & set(blocks["enabled"]))
+
+
 def _is_normal_world_block(node) -> bool:
     """Rockchip RNG and OTP blocks that mainline drives from Linux.
 
@@ -221,21 +253,19 @@ def _is_normal_world_block(node) -> bool:
 
 
 class SEC202CryptoAccessibleFromNS(BaseRule):
-    """SEC-202: Cryptographic / OTP peripheral accessible from Normal-world.
+    """SEC-202: Security block enabled that mainline does not give to Linux.
 
-    Checks that crypto, TRNG, OTP/eFuse, and other security peripherals
-    are not left open to Normal-world access.  In properly secured
-    configurations these peripherals have ``status = "disabled"`` in the
-    Normal-world DTS and are only described in the Secure-world (OP-TEE)
-    DTS.
+    Linux drives the crypto engine, RNG and fuses of most SoCs, and their dtsi
+    enable them, so an enabled block is no finding by itself.  Reported is one
+    that the SoC dtsi disables or does not have; see _is_reserved.
     """
 
     code = "SEC-202"
     name = "Cryptographic Peripheral Accessible from Normal-World"
     description = (
-        "A cryptographic engine, TRNG, or OTP/eFuse node is enabled in the "
-        "Normal-world DTS.  These peripherals should only be accessible from "
-        "the Secure World (OP-TEE / TF-A) to prevent key material leakage."
+        "A cryptographic engine, TRNG or OTP/eFuse node is enabled that no mainline "
+        "board of the SoC gives to Linux.  It may be reserved for the Secure World "
+        "(OP-TEE / TF-A)."
     )
     severity = "warning"
 
@@ -244,32 +274,25 @@ class SEC202CryptoAccessibleFromNS(BaseRule):
 
         for dev_name, dev_node in model.devices.items():
             compat = _get_compatible_str(dev_node.properties)
-            if not _has_kw(compat, _CRYPTO_COMPAT) and not _has_kw(dev_name.lower(), _CRYPTO_COMPAT):
+            if not is_security_block(dev_node) or not model.is_enabled(dev_node):
                 continue
-
-            status = dev_node.properties.get("status", "okay")
-            if status not in ("okay", "ok", ""):
-                continue   # already disabled — good
-            if _is_normal_world_block(dev_node):
+            if not _is_reserved(dev_node, context.soc_name):
                 continue
 
             violations.append(
                 self._create_violation(
                     message=(
                         f"Crypto/security peripheral {dev_name!r} is enabled "
-                        f"in Normal-world DTS ({compat.split()[0] if compat else ''})."
+                        f"in Normal-world DTS ({compat.split()[0]}), unlike on mainline boards."
                     ),
                     impact=(
-                        "Normal-world Linux processes (with sufficient privilege) "
-                        "can access the cryptographic engine directly, bypassing "
-                        "the Secure-world key management and potentially exposing "
-                        "hardware-protected keys."
+                        "If the firmware reserves the block for the Secure World, its "
+                        "driver faults or fails to probe; if not, Linux shares it with "
+                        "the firmware."
                     ),
                     suggestion=(
                         f"Set status = \"disabled\" on {dev_name} in the Normal-world "
-                        f"DTS. If this crypto engine is required for Normal-world "
-                        f"use (e.g., dm-crypt), ensure its memory-region is isolated "
-                        f"and a proper crypto API driver with access controls is used."
+                        f"DTS, or make sure that the firmware leaves the block to Linux."
                     ),
                     location=dev_node.path,
                     affected_nodes=[dev_name],

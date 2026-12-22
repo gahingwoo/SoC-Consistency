@@ -94,11 +94,21 @@ gpio_banks:
   - {bank: GPIOAO, base: 0xff800014, pins: 12}
   - {bank: GPIOE, base: 0xff800014, pins: 3}
 
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
+# those that are disabled on every board (SEC-202)
+security_blocks:
+  enabled:
+    - "amlogic,meson-gxbb-efuse"
+    - "amlogic,meson-rng"
+  disabled: []
+
 # Over the 18 mainline boards arch/arm64/boot/dts/amlogic/meson-g12b-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
 # Highest trip of a thermal zone whose sensor is on the SoC (THM-001)
 max_trip: {millicelsius: 110000, boards: 18}
+# Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
+max_vqmmc_supply: {microvolt: 3300000, boards: 18}
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to

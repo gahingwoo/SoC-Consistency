@@ -42,11 +42,52 @@ spmi_bus:
   base: 0x0c440000
   compatible: "qcom,spmi-pmic-arb"
 
+# Devices with iommus or iommu-map on every board that enables them (DMA-001)
+iommu_masters:
+  - "qcom,adreno-635.0"
+  - "qcom,adreno-gmu-635.0"
+  - "qcom,bam-v1.7.0"
+  - "qcom,bam-v1.7.4"
+  - "qcom,fastrpc-compute-cb"
+  - "qcom,geni-se-qup"
+  - "qcom,pcie-sc7280"
+  - "qcom,q6asm-dais"
+  - "qcom,q6usb"
+  - "qcom,sc7280-camss"
+  - "qcom,sc7280-dwc3"
+  - "qcom,sc7280-gpi-dma"
+  - "qcom,sc7280-ipa"
+  - "qcom,sc7280-lpass-cpu"
+  - "qcom,sc7280-mdss"
+  - "qcom,sc7280-qce"
+  - "qcom,sc7280-sdhci"
+  - "qcom,sc7280-ufshc"
+  - "qcom,sc7280-venus"
+  - "qcom,slim-ngd-v1.5.0"
+  - "qcom,wcn6750-wifi"
+
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
+# those that are disabled on every board (SEC-202)
+security_blocks:
+  enabled:
+    - "qcom,inline-crypto-engine"
+    - "qcom,qce"
+    - "qcom,qfprom"
+    - "qcom,sc7280-inline-crypto-engine"
+    - "qcom,sc7280-qce"
+    - "qcom,sc7280-qfprom"
+    - "qcom,sc7280-trng"
+    - "qcom,sm8150-qce"
+    - "qcom,trng"
+  disabled: []
+
 # Over the 9 mainline boards arch/arm64/boot/dts/qcom/qcs6490-*, qcm6490-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
 # Highest trip of a thermal zone whose sensor is on the SoC (THM-001)
 max_trip: {millicelsius: 110000, boards: 9}
+# Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
+max_vqmmc_supply: {microvolt: 3544000, boards: 9}
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to

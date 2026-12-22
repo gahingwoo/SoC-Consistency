@@ -69,6 +69,19 @@ gpio_banks:
   - {bank: I, base: 0x0300b000, pins: 17}
   - {bank: L, base: 0x07022000, pins: 2}
 
+# Devices with iommus or iommu-map on every board that enables them (DMA-001)
+iommu_masters:
+  - "allwinner,sun50i-h616-video-engine"
+
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
+# those that are disabled on every board (SEC-202)
+security_blocks:
+  enabled:
+    - "allwinner,sun50i-a64-sid"
+    - "allwinner,sun50i-h616-crypto"
+    - "allwinner,sun50i-h616-sid"
+  disabled: []
+
 # Over the 15 mainline boards arch/arm64/boot/dts/allwinner/sun50i-h616-*, sun50i-h618-*, sun50i-h313-*, sun50i-h700-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
@@ -76,6 +89,10 @@ gpio_banks:
 max_trip: {millicelsius: 110000, boards: 15}
 # Highest vcc-p?-supply of a pin controller (AW-202)
 max_io_bank_supply: {microvolt: 3300000, boards: 11}
+# Lowest regulator-min-microvolt and highest regulator-max-microvolt of the
+# regulators that cpu-supply names (AW-002)
+supply_ranges:
+  - {block: cortex-a53, property: cpu-supply, min_uv: 810000, max_uv: 1160000, boards: 15}
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to

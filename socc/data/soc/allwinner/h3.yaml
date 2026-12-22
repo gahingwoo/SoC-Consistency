@@ -67,11 +67,22 @@ gpio_banks:
   - {bank: G, base: 0x01c20800, pins: 14}
   - {bank: L, base: 0x01f02c00, pins: 12}
 
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
+# those that are disabled on every board (SEC-202)
+security_blocks:
+  enabled:
+    - "allwinner,sun8i-h3-crypto"
+  disabled: []
+
 # Over the 26 mainline boards arch/arm/boot/dts/allwinner/sun8i-h3-*, sun8i-h2-plus-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
 # Highest trip of a thermal zone whose sensor is on the SoC (THM-001)
 max_trip: {millicelsius: 100000, boards: 26}
+# Lowest regulator-min-microvolt and highest regulator-max-microvolt of the
+# regulators that cpu-supply names (AW-002)
+supply_ranges:
+  - {block: cortex-a7, property: cpu-supply, min_uv: 1000000, max_uv: 1400000, boards: 14}
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to

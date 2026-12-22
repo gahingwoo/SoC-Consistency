@@ -51,11 +51,22 @@ gpio_banks:
   - {bank: L, base: 0x07022000, pins: 14}
   - {bank: M, base: 0x07022000, pins: 6}
 
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
+# those that are disabled on every board (SEC-202)
+security_blocks:
+  enabled:
+    - "allwinner,sun50i-a64-sid"
+    - "allwinner,sun55i-a523-sid"
+  disabled: []
+
 # Over the 4 mainline boards arch/arm64/boot/dts/allwinner/sun55i-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
 # Highest vcc-p?-supply of a pin controller (AW-202)
 max_io_bank_supply: {microvolt: 3300000, boards: 4}
+# Lowest regulator-min-microvolt and highest regulator-max-microvolt of the
+# regulators that cpu-supply names (AW-002)
+supply_ranges: []
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to

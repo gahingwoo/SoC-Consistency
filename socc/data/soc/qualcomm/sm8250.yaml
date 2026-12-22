@@ -43,11 +43,43 @@ spmi_bus:
   base: 0x0c440000
   compatible: "qcom,spmi-pmic-arb"
 
+# Devices with iommus or iommu-map on every board that enables them (DMA-001)
+iommu_masters:
+  - "qcom,adreno-650.2"
+  - "qcom,adreno-gmu-650.2"
+  - "qcom,bam-v1.7.4"
+  - "qcom,fastrpc-compute-cb"
+  - "qcom,geni-se-qup"
+  - "qcom,pcie-sm8250"
+  - "qcom,q6asm-dais"
+  - "qcom,sm8250-camss"
+  - "qcom,sm8250-gpi-dma"
+  - "qcom,sm8250-mdss"
+  - "qcom,sm8250-qce"
+  - "qcom,sm8250-sdhci"
+  - "qcom,sm8250-ufshc"
+  - "qcom,sm8250-venus"
+  - "snps,dwc3"
+
+# Crypto, RNG and fuse blocks: compatibles of those the dtsi enables, names of
+# those that are disabled on every board (SEC-202)
+security_blocks:
+  enabled:
+    - "qcom,prng-ee"
+    - "qcom,qce"
+    - "qcom,qfprom"
+    - "qcom,sm8150-qce"
+    - "qcom,sm8250-qce"
+    - "qcom,sm8250-qfprom"
+  disabled: []
+
 # Over the 10 mainline boards arch/arm64/boot/dts/qcom/sm8250-*, qrb5165-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.
 # Highest trip of a thermal zone whose sensor is on the SoC (THM-001)
 max_trip: {millicelsius: 110000, boards: 10}
+# Highest vqmmc-supply, the only pad voltage these boards state (ML-202, QC-202)
+max_vqmmc_supply: {microvolt: 2960000, boards: 3}
 # END GENERATED
 
 # Unverified: mainline states neither pad voltages nor what a bank is wired to
