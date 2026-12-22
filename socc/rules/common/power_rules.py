@@ -46,13 +46,20 @@ def _input_is_expected(model: SoC, reg) -> bool:
     ``ctrl-supply = <&ppvar_bigcpu_pwm>;``.  An output of a PMIC names none; the
     PMIC node may (rk3588-rock-5b-5bp-5t.dtsi, pmic@0: ``vcc1-supply``), and the
     PMIC brings its outputs up by itself (imx8mp-verdin.dtsi, sc7180-trogdor.dtsi
-    list no inputs).
+    list no inputs).  A reference to nothing, to itself or to a node that is no
+    regulator names no input either.
     """
     node = model.nodes.get(reg.path)
     if node is None:
         return True  # hand-built model
-    return "compatible" in node.properties and not any(
-        prop.endswith("-supply") for prop in node.properties)
+    if "compatible" not in node.properties:
+        return False
+    regulators = {r.path for r in model.power_tree.nodes.values()}
+    return not any(
+        model.is_overlay if source is None
+        else source is not node and source.path in regulators
+        for prop, value in node.properties.items() if prop.endswith("-supply")
+        for _, source, _ in model.phandle_args(value, None))
 
 
 def _voltage(node, prop: str) -> Optional[int]:

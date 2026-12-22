@@ -129,3 +129,15 @@ def test_supply_loops_on_every_vendor(compatible, name, code):
     assert loops("b", "vin-supply = <&a>;") == 1
     assert loops("a", "") == 1  # copied from the next node, the label not changed
     assert loops("b", "") == 0
+
+
+def test_core_rail_with_an_input_that_is_none():
+    """vin-supply = <&tlmm> of a core rail in sm8250-hdk.dts; v1.7.0 warned."""
+    body = """tlmm: pinctrl@f100000 { gpio-controller; #gpio-cells = <2>; };
+              vph: vph-pwr { compatible = "regulator-fixed"; };
+              s8: regulator-s8c { compatible = "regulator-fixed"; vin-supply = <&vph>; };
+              core: regulator-s6c { compatible = "regulator-fixed"; vin-supply = <&%s>;
+                  regulator-min-microvolt = <880000>; regulator-max-microvolt = <880000>; };"""
+    for source, reported in (("tlmm", True), ("nothing", True), ("core", True), ("vph", False)):
+        found = codes(body % source, "qcom,sm8250", "sm8250")
+        assert (("PD-007", "/regulator-s6c") in found) == reported, source
