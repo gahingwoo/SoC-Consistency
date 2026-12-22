@@ -7,6 +7,7 @@ from typing import Optional
 import click
 
 from socc.commands._shared import Path, auto_detect_soc, detect_soc_from_model, parse_dts_file
+from socc.preprocess import UnpreprocessedDTSError
 
 
 def load_model(dts_file: str, soc: Optional[str] = None):
@@ -20,6 +21,13 @@ def load_model(dts_file: str, soc: Optional[str] = None):
     try:
         # These commands have no --preprocess, so a .dtb is always decompiled.
         model = parse_dts_file(dts_file, name, preprocess=dts_file.lower().endswith(".dtb"))
+    except UnpreprocessedDTSError:
+        click.echo(
+            f"Error: {dts_file} contains #include, #define or macros. Preprocess it first, or "
+            f"pass the .dtb:\n"
+            f"  cpp -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp -I <linux>/include "
+            f"{dts_file} > board.dts", err=True)
+        raise SystemExit(1)
     except Exception as exc:
         click.echo(f"Error: {dts_file}: {exc}", err=True)
         raise SystemExit(1)

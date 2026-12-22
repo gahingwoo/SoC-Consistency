@@ -557,3 +557,17 @@ def test_power_sequence_uses_declared_times(dts):
     rows = {line.split()[0]: line for line in output.splitlines() if "█" in line}
     assert "+50000µs" in rows["vcc3v3_pcie2x1l0"] and "+" not in rows["vcc_3v3_s0"]
     assert "not stated" in rows["vdd2_ddr_s3"]
+
+
+# ── input files ──────────────────────────────────────────────────────────────
+
+
+def test_unpreprocessed_and_compiled_input(dts, tmp_path):
+    raw = tmp_path / "board.dts"
+    raw.write_text('#include "x.dtsi"\n/ { };\n')
+    code, output = run("generate", "docs", raw, "-o", tmp_path / "x.md")
+    assert code == 1 and "Preprocess it first" in output
+    dtb = tmp_path / "board.dtb"  # no SoC in the file name
+    subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", str(dtb), str(dts(ROCK5B))], check=True)
+    code, output = run("sim", "scenario", dtb, "--no-color")
+    assert code == 0 and output.startswith("Behavioral Simulation: rk3588 ")
