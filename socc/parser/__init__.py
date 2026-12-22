@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 from socc.model import SoC, Regulator, Clock, ClockProvider, IRNode
 from socc.model.base import IRNode as IRNodeClass
-from socc.parser.dts_parser import parse_dts
+from socc.parser.dts_parser import DTSSyntaxError, decode_source, parse_dts
 from socc.parser.dts_mapper import dts_to_soc
 
 
@@ -150,7 +150,7 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
         FileNotFoundError: If the file does not exist.
         socc.preprocess.UnpreprocessedDTSError: If the file contains CPP
             tokens and ``preprocess=False``, or if the external tool fails.
-        SyntaxError: On DTS syntax errors.
+        DTSSyntaxError: On DTS syntax errors (a SyntaxError).
     """
     from socc.preprocess import (
         detect_unpreprocessed, is_dtb, preprocess_file, UnpreprocessedDTSError,
@@ -170,18 +170,16 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
         content = preprocess_file(path, include_dirs=include_dirs)
     else:
         # ── DTS / DTSI text file ────────────────────────────────────
-        with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
-
         if preprocess:
             content = preprocess_file(path, include_dirs=include_dirs)
         else:
+            content = decode_source(Path(path).read_bytes())
             msg = detect_unpreprocessed(content, path)
             if msg:
                 raise UnpreprocessedDTSError(msg)
 
     # parse DTS text
-    dts_tree = parse_dts(content)
+    dts_tree = parse_dts(content, path=path, include_dirs=include_dirs or ())
 
     # map to SoC model
     soc = dts_to_soc(dts_tree, soc_name)
@@ -189,6 +187,4 @@ def parse_dts_file(dts_file_path: str, soc_name: str = "unknown",
     return soc
 
 
-__all__ = ['build_sample_model', 'parse_dts', 'dts_to_soc', 'parse_dts_file']
-
-__all__ = ["build_sample_model"]
+__all__ = ['DTSSyntaxError', 'build_sample_model', 'parse_dts', 'dts_to_soc', 'parse_dts_file']
