@@ -21,19 +21,21 @@ descriptions.
 | PD-010     | E   | Power       | `power-domains` references a domain that does not exist   |
 | PD-011     | E   | Power       | CPU/GPU/NPU supply differs from all mainline boards       |
 | PD-012     | E   | Power       | Regulator minimum voltage above its maximum               |
-| PD-002     | E   | Power       | Regulator not declared in SoC constraint file             |
+| PD-002     | E   | Power       | Regulator not listed in the `--constraints` file          |
 | PD-003     | E   | Power       | Circular dependency in regulator supply chain             |
 | PD-004     | W   | Power       | Regulator output voltage outside allowed range            |
 | PD-005     | W   | Power       | Regulator feeds more nodes than on any mainline board     |
 | PD-006     | I   | Power       | Regulator defined but not consumed by any device          |
 | PD-007     | W   | Power       | IO rail fed by a core rail, or core rail without input    |
 | PD-008     | W   | Power       | PMIC channel current over-committed                       |
+| PD-009     | E   | Power       | `power-domain-names` and `power-domains` differ in length |
 | CK-101     | E   | Clock       | Cycle detected in clock tree                              |
 | CK-102     | W   | Clock       | Clock consumer references unknown provider                |
 | CK-103     | W   | Clock       | Clock frequency outside SoC specification                 |
 | CK-104     | I   | Clock       | Clock provider has no consumers                           |
 | CK-105     | E   | Clock       | Clock divider value is invalid                            |
 | CK-106     | W   | Clock       | Multiple consumers contend on the same clock source       |
+| CK-107     | W   | Clock       | Rate-critical device without `assigned-clock-rates`       |
 | PIN-201    | E   | GPIO        | GPIO pin claimed by more than one device                  |
 | PIN-202    | E   | GPIO        | GPIO voltage domain mismatch                              |
 | PIN-203    | E   | GPIO        | Pad selected by two enabled devices (Rockchip)            |
@@ -42,6 +44,7 @@ descriptions.
 | MEM-301    | E   | Memory      | Memory region address or size overlap                     |
 | MEM-302    | W   | Memory      | Memory timing constraint violated                         |
 | MEM-303    | W   | Memory      | Memory capacity allocation exceeds physical RAM           |
+| MM-006     | E   | Memory      | Unit address of a node differs from its `reg`             |
 | BUS-401    | E   | Bus         | Register windows of two enabled devices overlap           |
 | BUS-402    | W   | Bus         | Bus clock frequency mismatch between nodes                |
 | BUS-403    | W   | Bus         | Slave response timeout too high                           |
@@ -51,6 +54,7 @@ descriptions.
 | THM-001    | E   | Thermal     | On-die trip above every mainline board, or at Tj_MAX      |
 | THM-002    | E   | Thermal     | On-die thermal zone has no `critical` trip point          |
 | THM-003    | W   | Thermal     | Passive zone not polled, sensor has no interrupt          |
+| THM-004    | E   | Thermal     | Thermal zone without `thermal-sensors`                    |
 | BW-101     | W   | Bandwidth   | Sum of high-BW peripheral budgets saturates DDR           |
 | BW-102     | I   | Bandwidth   | High-BW peripheral enabled without QoS configuration      |
 | SEC-201    | E   | Security    | DMA master may access secure memory carveout              |
@@ -71,6 +75,7 @@ descriptions.
 | AW-201     | E   | Allwinner   | `pio` pinctrl node missing                                |
 | AW-202     | E   | Allwinner   | GPIO bank supply above every mainline board               |
 | AW-203     | W   | Allwinner   | Excessive GPIO pin assignment for peripheral              |
+| AW-301     | E   | Allwinner   | Two devices use the same IOMMU master ID                  |
 | ML-001     | E   | Amlogic     | Device in AO domain uses EE supply (or vice versa)        |
 | ML-002     | E   | Amlogic     | `vddao` supply missing                                    |
 | ML-003     | E   | Amlogic     | Circular dependency in Amlogic power tree                 |
@@ -80,6 +85,7 @@ descriptions.
 | ML-201     | E   | Amlogic     | `periphs-pinctrl` or `aobus-pinctrl` node missing         |
 | ML-202     | E   | Amlogic     | Pad supply above every mainline board                     |
 | ML-203     | E   | Amlogic     | GPIOAO pin configured via `periphs-pinctrl`               |
+| ML-301     | E   | Amlogic     | Secure monitor node missing, but needed by eFuse          |
 | QC-001     | E   | Qualcomm    | RPMh power domain provider missing                        |
 | QC-002     | W   | Qualcomm    | SPMI PMIC bus node missing                                |
 | QC-003     | E   | Qualcomm    | CX / MX not offered by a power domain provider            |
@@ -91,9 +97,14 @@ descriptions.
 | QC-203     | I   | Qualcomm    | Debug UART node missing                                   |
 | IMX-001    | E   | NXP i.MX   | ARM PLL frequency exceeds 1800 MHz on i.MX8M Plus         |
 | IMX-002    | E   | NXP i.MX   | DRAM supply enabled before SoC core supply                |
+| IMX-101    | E   | NXP i.MX   | Clock controller (CCM or SCMI) missing                    |
 | IMX-102    | W   | NXP i.MX   | Reference oscillator of the clock controller missing      |
 | IMX-201    | W   | NXP i.MX   | No PMIC, adjustable `cpu-supply` or SCMI power control    |
+| IMX-202    | E   | NXP i.MX   | No regulator for VDD_SOC or VDD_ARM                       |
+| IMX-301    | E   | NXP i.MX   | Pin controller (IOMUXC or SCMI) missing                   |
+| IMX-302    | E   | NXP i.MX   | GPIO pin index above 31                                   |
 | DMA-001    | W   | IOMMU      | Device not attached to the IOMMU, unlike on mainline      |
+| DMA-002    | E   | IOMMU      | `iommus` refers to an IOMMU that does not exist           |
 | THM-005    | W   | Thermal    | On-die zone has a passive trip but no cooling device      |
 
 **Severity key:** E = error, W = warning, I = info
@@ -230,14 +241,14 @@ range used by every mainline board of the same SoC. The range is generated by
 
 ---
 
-#### PD-002 — Regulator not defined in SoC constraints
+#### PD-002 — Regulator not in the constraints file
 
-**Severity**: error | **Applies to**: Rockchip (rk3588, rk3568, rk3399)
+**Severity**: error | **Applies to**: Rockchip, only with `--constraints`
 
-A regulator node is present in the DTS but the SoC constraint file
-(`socc/data/soc/<vendor>/<soc>.yaml`) does not list it.
+The `regulators` section of the file given with `--constraints` does not list a
+regulator of the device tree.
 
-**Fix**: add the regulator to the YAML constraint file, or remove the node.
+**Fix**: add the regulator to that file, or remove the node.
 
 ---
 

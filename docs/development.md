@@ -51,7 +51,7 @@ All tests must pass before submitting a change.
 
 ```
 socc/               Source package
-  cli.py            Click CLI — 43 commands
+  cli.py            Click CLI, commands in commands/
   __main__.py       Entry point for python -m socc
   parser/
     dts_parser.py   Tokenizer + recursive-descent parser
@@ -81,12 +81,12 @@ socc/               Source package
   irqcheck.py       IRQ collision checker (IRQ-Cxx)
   autofix.py        DTS patch generator
   report.py         HTML report renderer
-  compliance.py     Kernel compliance checker
+  compliance.py     Isolation report for nodes marked as safety-relevant
   kernel_audit.py   Kernel driver audit
+  data/             SoC data, mostly generated from mainline by scripts/
 meta-socc/          Yocto meta-layer for running socc in a BSP build
 data/
-  examples/         Demo DTS fixtures (contain intentional violations)
-  soc/              YAML hardware-constraint files per SoC
+  examples/         A preprocessed mainline board
 docs/               Documentation
 scripts/            Helper scripts
 ```

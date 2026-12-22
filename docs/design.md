@@ -50,7 +50,11 @@ Checker.generate_report()     -- text or JSON output
 
 ```
 socc/
-  cli.py             Command-line interface (Click) — 43 commands
+  cli.py             Command-line interface (Click), commands in commands/
+  api.py             check_source(): the check of a tree in memory
+  boards.py          Board data from SBC Mainline (socc board)
+  cpp.py             C preprocessor in Python
+  fdt.py             Reader for .dtb files
   __main__.py        Allows python -m socc
   parser/
     dts_parser.py    DTSTokenizer, DTSParser, parse_dts()
@@ -81,8 +85,8 @@ socc/
   irqcheck.py        IRQ collision and routing checker (IRQ-Cxx)
   autofix.py         DTS patch generator
   report.py          HTML report renderer
-  compliance.py      Kernel compatibility checker
-  kernel_audit.py    Cross-check DTS against running kernel drivers
+  compliance.py      Isolation report for nodes marked as safety-relevant
+  kernel_audit.py    Cross-check DTS against a kernel .config
 ```
 
 ---
@@ -156,8 +160,9 @@ given SoC and aggregates the resulting `Violation` list.
 ## Parser Limitations
 
 The DTS parser is a hand-written recursive-descent parser for DTS text after C
-preprocessor expansion.  `--preprocess` runs `cpp` first, or `dtc` for a `.dtb`;
-without it, a file with `#include` or `/include/` is an error.
+preprocessor expansion.  `--preprocess` runs `cpp` first, or `socc/cpp.py` where
+there is none; a `.dtb` is read by `socc/fdt.py`, never by `dtc`.  Without
+`--preprocess`, a file with `#include` or `/include/` is an error.
 
 dtc is the reference: `tests/test_parser_dtc.py` compares every property of
 mainline boards and overlays with the compiled binary.  Known differences:
@@ -189,4 +194,5 @@ this way from the mainline Linux kernel source.
    `register_<vendor>_rules(registry, soc_name)`.
 2. Add a YAML constraint file under `socc/data/soc/<vendor>/<soc>.yaml` with
    voltage ranges, clock limits, etc.
-3. Register the new SoC name in `socc/cli.py`.
+3. Register the new SoC in `socc/commands/_shared.py`; see
+   [development.md](development.md#adding-a-new-soc).

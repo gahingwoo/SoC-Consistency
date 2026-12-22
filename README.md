@@ -14,21 +14,45 @@ If you have ever spent a week chasing a suspend-resume panic caused by a
 wrong power-supply phandle, or a silent DMA hang caused by a copy-pasted
 channel index that exceeded the controller's physical limit, socc is for you.
 
+For example, this board is a ROCK 5B whose UART3 was put on the pads of the console.
+`dtc` accepts it:
+
+```dts
+#include "linux/arch/arm64/boot/dts/rockchip/rk3588-rock-5b.dts"
+
+&uart3 {
+	pinctrl-0 = <&uart2m0_xfer>;	/* the pads of the console */
+	status = "okay";
+};
+```
+
 ```text
-$ socc check board.dts --soc rk3588
-[FATAL]  PD-001  Power domain crossing — /soc/i2c@fe2b0000 uses vcc_3v3 (EE domain)
-                  but is connected to vcc_1v8 (AO domain). System will panic on suspend.
-[ERROR]  CK-003  Clock rate mismatch — spi0 requests 50 MHz from pll_cpll (max 24 MHz).
-[WARN]   GP-002  GPIO conflict — gpio1_b3 assigned to both spi0 and uart2.
+$ socc check board.dts --preprocess --include linux/include --min-severity error
+================================================================================
+SoC Consistency Check Report
+================================================================================
 
-$ socc sim scenario board.dts --soc rk3588 --scenario suspend
-Behavioral Simulation: rk3588  [board.dts]
+Found 2 violation(s):
 
-  Scenario: suspend
-  error[PS-002]  'vcc_3v3_s0' is turned off in suspend while 1 consumer(s) are still active
-    Detail:  Active consumers: mmc@fe2c0000
-    Fix:     If mmc@fe2c0000 must wake the system, use regulator-on-in-suspend for 'vcc_3v3_s0'; otherwise remove wakeup-source.
-  [ERRORS] 1 error(s), 0 warning(s)  declared regulator delays: 0.0ms
+
+Errors (2):
+--------------------------------------------------------------------------------
+error[PIN-203]: Pad GPIO0_B6 is selected by 2 enabled devices: /serial@feb50000 (group uart2m0-xfer), /serial@feb60000 (group uart2m0-xfer).
+         Location : /serial@feb60000
+         Impact   : Only one device can own a pad; pinctrl refuses it to the other.
+         Fix      : Use another pad for one of the devices, or disable the one that does not use GPIO0_B6.
+
+error[PIN-203]: Pad GPIO0_B5 is selected by 2 enabled devices: /serial@feb50000 (group uart2m0-xfer), /serial@feb60000 (group uart2m0-xfer).
+         Location : /serial@feb60000
+         Impact   : Only one device can own a pad; pinctrl refuses it to the other.
+         Fix      : Use another pad for one of the devices, or disable the one that does not use GPIO0_B5.
+
+================================================================================
+
+  Subsystems: [GPIO:2]
+
+Summary: 2 error(s), 0 warning(s), 0 info
+================================================================================
 ```
 
 ---
@@ -101,15 +125,23 @@ cd SoC-Consistency
 pip install -e ".[dev]"
 ```
 
-**Requirements:** Python 3.8+, PyYAML, Click 8.0+
+**Requirements:** Python 3.8+, PyYAML, Click 8.0+. Neither `dtc` nor a C preprocessor is
+needed, except that `socc diff` of a `.dts` with a `.dtb` needs `dtc`.
+
+Three things need an extra package: `soc-consistency[viz]` for `socc viz topology`,
+`[xlsx]` for `socc viz pinmap --format xlsx`, and `[shell]` for IPython in `socc sim shell`.
 
 ---
 
 ## Quick start
 
 ```bash
-# Run all rules against a DTS file
+# Run all rules against a DTS file that went through cpp
 socc check board.dts --soc rk3588
+
+# Kernel source with #include, and a compiled tree
+socc check board.dts --preprocess --include linux/include
+socc check board.dtb --preprocess
 
 # Fix misspelled status / repeated compatible strings, list advice for the rest
 socc fix board.dts --soc rk3588 -o board.patch
@@ -179,7 +211,10 @@ socc check board.dts --soc rk3588 \
 | `--min-severity` | Filter: `info` \| `warning` \| `error` |
 | `--strict` | Exit non-zero for warnings too (default: only errors block CI) |
 | `--format` | Output: `text` (default) \| `json` \| `sarif` \| `annotations` |
+| `--preprocess` | Expand `#include` and macros, or decompile a `.dtb`, first |
+| `--include DIR` | Header directory for `--preprocess` (can be repeated) |
 | `--netlist` | Cross-check against a CSV netlist |
+| `--constraints` | Compare with limits from a YAML file, see [docs/rules.md](docs/rules.md) |
 | `--ignore-rule` | Suppress a rule code (can be repeated) |
 | `-o` | Write output to file |
 
@@ -232,7 +267,8 @@ socc analyze COMMAND [OPTIONS] DTS_FILE
 
 `deps`, `bounds` and `gc` (like `fix`, `diff`, `explain` and `smart-diff`) take
 preprocessed source or a `.dtb`; for raw kernel source add
-`--preprocess --include <linux>/include`.
+`--preprocess --include <linux>/include`.  The `audit`, `generate`, `sim` and `viz`
+commands take preprocessed source or a `.dtb`.
 
 #### socc analyze gc
 
@@ -248,7 +284,7 @@ socc analyze gc rk3588-rock-5b.dts
 
 ```text
 SOCC DTS ZOMBIE-NODE GARBAGE COLLECTOR
-  Alive nodes   : 1132
+  Alive nodes   : 705
   Zombie nodes  : 55
   Est. DTB savings: 20968 bytes (~20.5 KiB)
 ```
@@ -393,20 +429,12 @@ topology, and common pitfalls of each family.
 | Qualcomm | SC7180, SC7280, SC8280XP, SDM845, SM8150, SM8250, SM8350, SM8450, QCS6490, QCS9100, MSM8996, MSM8998 | GCC, TLMM, RPM / RPMh power domains |
 | Generic | any ARM/ARM64 | GIC, GPIO, DMA, PWM, IRQ rules |
 
-Adding a new SoC requires only a YAML hardware-constraint file:
+`--soc` also accepts `sun55i-a733` and `meson-sc2`, for which mainline has no board and
+the data is unverified.
 
-```yaml
-# socc/data/soc/rockchip/rk3588.yaml
-name: rk3588
-hardware_limits:
-  gpio0: {pins: 32}
-  gpio4: {pins: 32}
-  dmac0: {channels: 32}
-  pwm:   {channels: 16}
-power_domains:
-  - name: vcc_5v0
-    children: [vcc_3v3, vcc_1v8]
-```
+A new SoC needs a data file and an entry in the rule pack of its vendor.
+`socc bootstrap` writes a stub of the file from a mainline `.dtsi`; see
+[docs/development.md](docs/development.md#adding-a-new-soc).
 
 ---
 
@@ -422,7 +450,7 @@ Drop socc into any pipeline:
     socc check board.dts --soc rk3588 --min-severity error --format sarif -o socc.sarif
 ```
 
-socc exits **0** on success, **3** when errors are present. By default, warnings do **not**
+`socc check` exits **0** on success, **3** when errors are present. By default, warnings do **not**
 produce a non-zero exit — your pipeline won't fail just because a vendor BSP has
 pre-existing style warnings.
 
@@ -439,6 +467,7 @@ Use `--strict` when you want warnings to block CI too:
 | Exit code | Meaning (default) | Meaning (`--strict`) |
 |-----------|-------------------|---------------------|
 | `0` | Clean or warnings/info only | Clean |
+| `1` | The file cannot be read, or a rule failed | The same |
 | `2` | — | Warnings present |
 | `3` | Errors present | Errors present |
 
@@ -457,7 +486,8 @@ is included at [`.github/workflows/publish.yml`](.github/workflows/publish.yml).
 | **v1.4.5** | Interactive preprocessing prompt (TTY-only); `--no-preprocess`, `-y/--yes`, `--include DIR` |
 | **v1.4.4** | Preprocess bridge: unpreprocessed DTS detection + `--preprocess` flag (cpp/dtc) |
 | **v1.4.3** | Stabilization: JSON/SARIF output fixed (status → stderr); IRQ-C02 false positives eliminated (PPI 7 PMU, armv8-timer PPIs 13-15, GIC-v3 4-cell format); `__version__` sync |
-| **v1.4.0** | 6 new rules (DMA-001/002, PD-007, THM-004/005, CK-107); `generate ci`, `generate docs`, `audit sku`, `check --binding` || **v1.3.1** | Fix SoC YAML data not bundled in wheel; path-traversal guard; renderer message fix |
+| **v1.4.0** | 6 new rules (DMA-001/002, PD-007, THM-004/005, CK-107); `generate ci`, `generate docs`, `audit sku`, `check --binding` |
+| **v1.3.1** | Fix SoC YAML data not bundled in wheel; path-traversal guard; renderer message fix |
 | **v1.3.0** | Behavioural simulation engine (`socc sim scenario`) — PS/CG/RS violation codes |
 | **v1.2.3** | Rule MM-006 (node-name/reg mismatch); `socc-expect` annotations; `socc decompile` |
 | **v1.2.2** | `--strict` CI mode; `socc explain`; `smart-diff --semantic` |
@@ -484,7 +514,7 @@ Quick overview by domain:
 | `BND-` | Physical resource bounds |
 | `IRQ-` | Interrupt routing |
 | `DG-` | Dependency graph cycles |
-| `TH-` | Thermal zone configuration |
+| `THM-` | Thermal zone configuration |
 | `BW-` | Bus bandwidth budget |
 | `SEC-` | Security / TrustZone constraints |
 
@@ -517,7 +547,7 @@ socc/
 ├── irqcheck.py        IRQ collision & routing checker
 ├── autofix.py         DTS patch generator
 ├── report.py          HTML report renderer
-└── cli.py             Click group assembler (152 lines) + backward aliases
+└── cli.py             Click group assembler + backward aliases
 ```
 
 The IR model is intentionally decoupled from the parser: you can load a
