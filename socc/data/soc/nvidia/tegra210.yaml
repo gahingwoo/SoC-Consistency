@@ -24,6 +24,12 @@ security_blocks:
     - "nvidia,tegra210-efuse"
   disabled: []
 
+# Register windows (CPU address) that the dtsi gives to two devices under one
+# reg-name, or twice to one device (analyze memory, MM-001)
+shared_windows:
+  - {base: 0x70110000, size: 0x100, nodes: ["/clock@70110000"]}
+  - {base: 0x7d000000, size: 0x4000, nodes: ["/usb-phy@7d000000"]}
+
 # Over the 7 mainline boards arch/arm64/boot/dts/nvidia/tegra210-*.dts.
 # `boards` counts those that describe the value. This is what mainline uses,
 # not a datasheet limit.

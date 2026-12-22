@@ -7,13 +7,14 @@ every entry of ALL_SOCS from the pinned mainline tree: CPU types, clock and pin
 controllers, GPIO banks, and, where a rule reads them, the highest on-die thermal
 trip, the highest IO bank supply and the UARTs without pins over all mainline boards,
 the thermal zones without critical trip and SCMI sensors of the dtsi, the bus
-controllers that need no pins, the devices behind an IOMMU, the crypto blocks Linux drives, the interrupt lines that unrelated
-devices of the dtsi share, and the CPU voltages.  Do not edit the block by hand.  Also writes socc/data/pmic/axp.yaml, the output ranges of the
+controllers that need no pins, the devices behind an IOMMU, the crypto blocks Linux drives, the interrupt lines and
+register windows that unrelated devices of the dtsi share, and the CPU voltages.  Do not edit the block by hand.  Also writes socc/data/pmic/axp.yaml, the output ranges of the
 AXP PMICs.  Rockchip has its own script, gen_rockchip_data.py.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import tempfile
@@ -30,6 +31,7 @@ import yaml  # noqa: E402
 
 from mainline_tree import MAINLINE_COMMIT, ensure_tree, preprocess  # noqa: E402
 from socc.irqcheck import lines_of_twins, shared_in_dtsi  # noqa: E402
+from socc.memmap import windows_in_dtsi  # noqa: E402
 from socc.parser.dts_mapper import dts_to_soc  # noqa: E402
 from socc.parser.dts_parser import parse_dts  # noqa: E402
 from socc.rules.allwinner.gpio_rules import bank_supplies  # noqa: E402
@@ -659,6 +661,13 @@ def generate(tree: Path, soc: str, pool: Executor) -> str:
             lines.append(f'  - line: "{row["line"]}"')
             lines += ["    suspect: true"] if row.get("suspect") else []
             lines += ["    nodes:", *(f'      - ["{a}", "{b}"]' for a, b in row["nodes"])]
+    windows = windows_in_dtsi(whole_dtsi(tree, soc))
+    if windows:
+        lines += ["", "# Register windows (CPU address) that the dtsi gives to two devices under one",
+                  "# reg-name, or twice to one device (analyze memory, MM-001)", "shared_windows:"]
+        for row in windows:
+            lines.append(f'  - {{base: {row["base"]:#x}, size: {row["size"]:#x}, '
+                         f'nodes: [{", ".join(json.dumps(path) for path in row["nodes"])}]}}')
     # {path of a UART: [boards that enable it, boards that give it pins]}
     used: Dict[str, List[int]] = {}
     for x in surveys:
