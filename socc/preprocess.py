@@ -137,6 +137,10 @@ _SMOKE_DTS = b"/dts-v1/;\n/ { #address-cells = <1>; };\n"
 # with -x assembler-with-cpp on macOS.  cpp is tried last as a last resort.
 _CPP_CANDIDATES = ("clang", "gcc", "cpp")
 
+# As in the kernel's scripts/Makefile.dtbs.  Without -undef a Linux host defines
+# `linux` as 1 and turns the property `linux,code` into `1,code`.
+_KERNEL_CPP_FLAGS = ("-nostdinc", "-undef", "-D__DTS__")
+
 
 @functools.lru_cache(maxsize=1)
 def _find_cpp() -> Optional[str]:
@@ -159,7 +163,7 @@ def _find_cpp() -> Optional[str]:
             finally:
                 os.close(fd)
             result = subprocess.run(
-                [exe, "-E", "-x", "assembler-with-cpp", "-P", tmp],
+                [exe, "-E", "-x", "assembler-with-cpp", "-P", *_KERNEL_CPP_FLAGS, tmp],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -224,9 +228,11 @@ def _cpp_preprocess(path: str, include_dirs: Optional[list] = None) -> str:
     # Always pass -E so that clang/gcc stop at the preprocessor stage.
     # For the standalone `cpp` binary -E is redundant but harmless.
     result = subprocess.run(
-        [cpp_exe, "-E", "-x", "assembler-with-cpp", "-P", *include_flags, path],
+        [cpp_exe, "-E", "-x", "assembler-with-cpp", "-P", *_KERNEL_CPP_FLAGS,
+         *include_flags, path],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=30,
     )
     if result.returncode != 0:
