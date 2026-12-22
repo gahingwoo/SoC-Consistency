@@ -141,3 +141,13 @@ def test_core_rail_with_an_input_that_is_none():
     for source, reported in (("tlmm", True), ("nothing", True), ("core", True), ("vph", False)):
         found = codes(body % source, "qcom,sm8250", "sm8250")
         assert (("PD-007", "/regulator-s6c") in found) == reported, source
+
+
+def test_private_interrupt_that_the_gic_does_not_have():
+    """GIC_PPI instead of GIC_SPI: interrupts = <1 333 4> in serial@feb50000 (rk3588)."""
+    body = GIC + 'serial@feb50000 { compatible = "x,uart"; reg = <0xfeb50000 0x100>; interrupts = <%s 4>; };'
+    assert [i.rule_id for i in check_irq(tree(body % "1 333")).issues] == ["IRQ-C04"]
+    assert not check_irq(tree(body % "0 333")).issues
+    assert not check_irq(tree(body % "3 64")).issues  # an extended PPI of GICv3
+    extended = body.replace("interrupts = <", "interrupts-extended = <&gic ")
+    assert [i.rule_id for i in check_irq(tree(extended % "1 333")).issues] == ["IRQ-C04"]

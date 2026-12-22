@@ -778,4 +778,5 @@ file is not the cause.
 |         | These lines are architecturally reserved for SGIs, FIQs, and timer IRQs.     |
 | IRQ-C03 | `interrupt-parent` points to a node that is missing or has `status = "disabled"`.|
 | IRQ-C04 | An interrupt controller node is missing the `#interrupt-cells` property, or  |
-|         | the cells of `interrupts` do not fit its controller (error).                  |
+|         | the cells of `interrupts` do not fit its controller, such as a private        |
+|         | interrupt above 15 on a GIC (error).                                          |

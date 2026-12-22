@@ -538,7 +538,23 @@ def _routing_issues(soc: SoC, node: IRNode) -> Iterator[IRQIssue]:
                 ),
                 nodes=[(controller.name, controller.path)] + nodes,
                 irq_key=f"#interrupt-cells of {controller.name}")
-        elif "interrupts-extended" not in props:
+            continue
+        if _is_gic(controller):
+            # PPIs have the INTIDs 16 to 31 (Arm GIC architecture, IHI 0069); the
+            # extended ones of GICv3 are another type, GIC_EPPI
+            number = next((line.cells[1] for line in _interrupt_lines(soc, node)
+                           if line.controller is controller and len(line.cells) > 2
+                           and line.cells[0] == GIC_PPI and line.cells[1] > 15), None)
+            if number is not None:
+                yield IRQIssue(
+                    severity="ERROR", rule_id="IRQ-C04",
+                    description=(
+                        f"'{node.name}' uses PPI {number} of '{controller.name}', "
+                        f"which only has PPIs 0 to 15."
+                    ),
+                    suggestion="Write GIC_SPI (0) in the first cell if this is a shared interrupt.",
+                    nodes=nodes, irq_key=f"GIC PPI IRQ {number}")
+        if "interrupts-extended" not in props:
             cells = _flatten(props["interrupts"])
             count = len(cells)
             gic = _is_gic(controller) and size > 2
