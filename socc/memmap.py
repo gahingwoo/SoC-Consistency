@@ -241,6 +241,11 @@ _REFERENCES = {
     "resets": "#reset-cells", "phys": "#phy-cells", "iommus": "#iommu-cells",
     "phy-handle": None, "remote-endpoint": None, "qcom,gmu": None,
 }
+# Those that make a block inside the window of a device a part of it.  Every
+# device also names its IOMMU, resets and PHYs, so a window that is too large
+# would otherwise be excused for exactly the blocks it runs into.
+_OWN_PARTS = {name: _REFERENCES[name] for name in (
+    "clocks", "power-domains", "phy-handle", "qcom,gmu")}
 
 # A window this small is a few registers, not a peripheral of its own.
 _REGISTER_SLICE = 0x100
@@ -356,7 +361,7 @@ class _Overlaps:
             if not _inside(inner, outer):
                 continue
             # A few registers of a block, described by a node of their own if it
-            # provides something (clk@1c20164 in sun7i-a20.dtsi) or given to
+            # provides clocks or the like (clk@1c20164 in sun7i-a20.dtsi) or given to
             # another device as an extra window (sata-ecc in fsl-lx2160a.dtsi).
             if inner.size < _REGISTER_SLICE and (inner.index or _is_provider(inner.node)):
                 return True
@@ -366,8 +371,10 @@ class _Overlaps:
                 return True
             # The block uses a part of itself that has its own node: gmu@506a000
             # has clocks = <&gpucc>, and clock-controller@5090000 lies in it
-            # (sc7180.dtsi); mdio@1c0b080 in ethernet@1c0b000 (sun4i-a10.dtsi).
-            if refers_to(self.soc, outer.node, inner.node):
+            # (sc7180.dtsi); gmu@596a000 names clock-controller@5990000 in
+            # power-domains (agatti.dtsi); mdio@1c0b080 in ethernet@1c0b000
+            # (sun4i-a10.dtsi).
+            if refers_to(self.soc, outer.node, inner.node, _OWN_PARTS):
                 return True
             # An extra window that is named after the block it covers:
             # qfprom_physical of hdmi-tx@9a0000 has qfprom@74000 (msm8996.dtsi).
@@ -377,8 +384,14 @@ class _Overlaps:
 
 
 def _is_provider(node: IRNode) -> bool:
-    return any(name.endswith("-cells") and name not in ("#address-cells", "#size-cells")
-               for name in node.properties)
+    """Clock, reset and interrupt controllers, and mailbox@404 inside the hhi
+    window of vpu@d0100000 (meson-gx.dtsi).
+
+    Not PWM, IOMMU or PHY nodes: they are peripherals of their own, although
+    e.g. pwm@ff420010 has just 16 bytes (rk3399-base.dtsi).
+    """
+    return any(name in node.properties for name in (
+        "#clock-cells", "#reset-cells", "#interrupt-cells", "#mbox-cells"))
 
 
 def _names_window(window: MemRegion, block: MemRegion) -> bool:

@@ -1,0 +1,71 @@
+"""Mistakes in a board file that a review by mutation found socc to miss.
+
+Each test has the smallest tree with the mistake, and next to it the shape in
+mainline that must stay without a finding.
+"""
+
+import pytest
+
+from socc.commands._shared import build_registry
+from socc.engine import Checker
+from socc.irqcheck import check_irq
+from socc.memmap import check_memory
+from socc.parser.dts_mapper import dts_to_soc
+from socc.parser.dts_parser import parse_dts
+
+REGISTRY = build_registry()
+
+
+def tree(body, compatible="rockchip,rk3588", name="rk3588"):
+    return dts_to_soc(parse_dts(
+        '/dts-v1/;\n/ { compatible = "%s"; #address-cells = <1>; #size-cells = <1>;\n%s\n};'
+        % (compatible, body)), name)
+
+
+def codes(body, compatible="rockchip,rk3588", name="rk3588"):
+    """[(code, location)] of ``socc check``, without informational findings."""
+    model = tree(body, compatible, name)
+    return [(v.code, v.location) for v in Checker(REGISTRY).check(model, name)
+            if v.severity != "info"]
+
+
+# ── analyze memory ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("cells", ["#pwm-cells = <3>;", "#iommu-cells = <0>;", "#phy-cells = <0>;"])
+def test_window_that_covers_a_small_peripheral(cells):
+    """i2c@ff3d0000 of rk3399 with a size of 0x100000 runs into pwm@ff420010."""
+    body = """i2c@ff3d0000 { compatible = "rockchip,rk3399-i2c"; reg = <0xff3d0000 %s>; };
+              small@ff420010 { compatible = "x,y"; reg = <0xff420010 0x10>; """ + cells + " };"
+    assert [i.rule_id for i in check_memory(tree(body % "0x100000")).issues] == ["MM-002"]
+    assert not check_memory(tree(body % "0x1000")).issues
+
+
+def test_window_that_covers_its_own_iommu():
+    """gpu@5000000 of sc7180, moved by 0x10000, runs into the IOMMU it names."""
+    body = """gpu@5000000 { compatible = "qcom,adreno"; reg = <%s 0x40000>; %s = <&other 0>; };
+              other: other@5040000 { compatible = "x,y"; reg = <0x5040000 0x10000>;
+                                     #iommu-cells = <1>; #clock-cells = <1>; };"""
+    moved = check_memory(tree(body % ("0x5010000", "iommus")))
+    assert [i.rule_id for i in moved.issues] == ["MM-002"]
+    assert not check_memory(tree(body % ("0x5000000", "iommus"))).issues
+    # sc7180.dtsi, gmu@506a000: a clock controller of its own inside
+    assert not check_memory(tree(body % ("0x5010000", "clocks"))).issues
+
+
+# ── analyze irq ──────────────────────────────────────────────────────────────
+
+GIC = """interrupt-parent = <&gic>;
+         gic: interrupt-controller@17a00000 { compatible = "arm,gic-v3"; reg = <0x17a00000 0x10000>;
+                                              interrupt-controller; #interrupt-cells = <3>; };"""
+
+
+def test_controllers_of_one_wrapper_have_their_own_lines():
+    """i2c@994000 with the interrupt of serial@99c000, both in geniqup@9c0000 (sm8450)."""
+    body = GIC + """
+        geniqup@9c0000 { compatible = "qcom,geni-se-qup"; reg = <0x9c0000 0x2000>;
+            #address-cells = <1>; #size-cells = <1>; ranges;
+            i2c@994000 { compatible = "qcom,geni-i2c"; reg = <0x994000 0x4000>; interrupts = <0 %d 4>; };
+            serial@99c000 { compatible = "qcom,geni-debug-uart"; reg = <0x99c000 0x4000>; interrupts = <0 608 4>; };
+        };"""
+    assert [i.rule_id for i in check_irq(tree(body % 608)).issues] == ["IRQ-C01"]
+    assert not check_irq(tree(body % 602)).issues
