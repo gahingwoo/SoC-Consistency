@@ -5,6 +5,15 @@ Releases follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- The data is regenerated from new mainline releases once a week, not once a month, and goes to
+  `main` without a pull request if all tests pass.
+
+---
+
 ## [1.9.0] — 2026-12-23
 
 `check` finds twice as many mistakes in a test with injected ones, and `analyze` is usable on the trees of

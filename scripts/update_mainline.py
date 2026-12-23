@@ -8,8 +8,10 @@ expected findings are written, and the tests are run.  The summary (Markdown) sa
 changed: boards, limits, findings, and the result of each step.  A generator or test
 that fails is reported there and does not stop the rest, so that the reader sees it.
 
-Only files are changed; .github/workflows/mainline.yml makes a pull request of them.
-Exit code: 0 if files were changed or there is nothing to do, 1 on an error before that.
+Only files are changed; .github/workflows/mainline.yml pushes them to main.
+Exit code: 0 if all went well or there is nothing to do, 1 on an error before files were
+changed, 2 if a person has to look at the result: a generator or test failed, or a finding
+on a mainline board has no review.
 """
 
 from __future__ import annotations
@@ -235,7 +237,7 @@ def run_tests() -> Tuple[str, List[str]]:
         return f"all {passed} pass.", []
     if None in codes:
         failed.append(f"a part had no result after {TEST_TIMEOUT // 60} minutes")
-    return f"**{len(failed)} failed**, {passed} pass. Do not merge before this is understood.", failed
+    return f"**{len(failed)} failed**, {passed} pass. Do not use this before it is understood.", failed
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -256,12 +258,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     PIN.write_text(move_pin(PIN.read_text(encoding="utf-8"), name, commit), encoding="utf-8")
     problems = run_generators()
     verdict, failed = ("not run.", []) if args.no_tests else run_tests()
-    text = summary(name, commit, previous, old, snapshot(), problems + failed, verdict)
+    new = snapshot()
+    text = summary(name, commit, previous, old, new, problems + failed, verdict)
     if args.summary:
         args.summary.write_text(text, encoding="utf-8")
     else:
         print(text)
-    return 0
+    return 2 if problems or failed or new["expected"]["unreviewed"] else 0
 
 
 if __name__ == "__main__":

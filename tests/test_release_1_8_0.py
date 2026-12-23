@@ -232,24 +232,21 @@ def test_rows_of_a_table_follow_its_head(name):
     assert loose == []
 
 
-# ── the monthly update ───────────────────────────────────────────────────────
+# ── the weekly update ────────────────────────────────────────────────────────
 
-def _update(tmp_path, meanwhile):
-    """Run open_update_pr.sh in a clone; *meanwhile* changes the origin before it."""
-    env = {**os.environ, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1", "BRANCH": "mainline-update"}
+def _update(tmp_path, meanwhile, script=ROOT / "scripts" / "push_update.sh"):
+    """Run push_update.sh in a clone; *meanwhile* changes the origin before it."""
+    env = {**os.environ, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
 
     def git(folder, *args):
         return subprocess.run(["git", "-c", "user.name=Owner", "-c", "user.email=x@example.org", *args],
                               cwd=str(tmp_path / folder), env=env, check=True, stdout=subprocess.PIPE,
                               universal_newlines=True).stdout
 
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "gh").write_text("#!/bin/sh\n")
-    (tmp_path / "bin" / "gh").chmod(0o755)
-    env["PATH"] = f"{tmp_path / 'bin'}{os.pathsep}{env['PATH']}"
     (tmp_path / "origin").mkdir()
     git("origin", "init", "-q")
     git("origin", "checkout", "-q", "-b", "main")
+    git("origin", "config", "receive.denyCurrentBranch", "ignore")
     data = tmp_path / "origin" / "data"
     data.write_text("".join(f"{i}\n" for i in range(30)))
     (tmp_path / "origin" / "scripts").mkdir()
@@ -261,7 +258,7 @@ def _update(tmp_path, meanwhile):
     git("origin", "checkout", "-q", "data")
     meanwhile(data, lambda *args: git("origin", *args))
     subprocess.run(["git", "clone", "-q", "origin", "work"], cwd=str(tmp_path), env=env, check=True)
-    result = subprocess.run(["sh", str(ROOT / "scripts" / "open_update_pr.sh"), "../patch", "../patch"],
+    result = subprocess.run(["sh", str(script), "../patch"],
                             cwd=str(tmp_path / "work"), env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, universal_newlines=True)
     return result, git
@@ -279,31 +276,24 @@ def test_update_works_if_main_moved_and_stops_on_a_conflict(tmp_path):
     for folder, change in (("a", other_line), ("b", same_line)):
         (tmp_path / folder).mkdir()
         result, git = _update(tmp_path / folder, change)
-        pushed = "mainline-update" in git("origin", "branch", "--list")
+        text = git("origin", "show", "main:data")
         if folder == "a":
-            assert result.returncode == 0 and pushed, result.stdout
-            text = git("origin", "show", "mainline-update:data")
+            assert result.returncode == 0, result.stdout
             assert "twenty" in text and text.startswith("new")
         else:
-            assert result.returncode == 1 and not pushed and "run the workflow again" in result.stdout
+            assert result.returncode == 1 and "twenty" not in text and "run the workflow again" in result.stdout
 
 
 def test_update_does_not_overwrite_a_push_during_its_run(tmp_path):
-    """The branch is looked at first and written last; a person may push between."""
-    script = (ROOT / "scripts" / "open_update_pr.sh").read_text()
+    """Somebody may push between the checkout and the push."""
+    script = (ROOT / "scripts" / "push_update.sh").read_text()
     race = tmp_path / "race.sh"
-    race.write_text(script.replace(
-        "git push -q", "(cd ../origin && git branch mainline-update main)\ngit push -q", 1))
-    result, git = _update(tmp_path, lambda data, git: None)
-    assert result.returncode == 0, result.stdout
-    git("origin", "branch", "-D", "mainline-update")
-    main = git("origin", "rev-parse", "main")
-    git("work", "checkout", "-q", "main")
-    result = subprocess.run(["sh", str(race), "../patch", "../patch"], cwd=str(tmp_path / "work"),
-                            env={**os.environ, "BRANCH": "mainline-update"}, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, universal_newlines=True)
+    hook = ("cd ../origin && git -c user.name=Owner -c user.email=x@example.org "
+            "commit -q --allow-empty -m mine && cd ../work")
+    race.write_text(script.replace("git push -q", f"({hook})\ngit push -q", 1))
+    result, git = _update(tmp_path, lambda data, git: None, race)
     assert result.returncode != 0
-    assert git("origin", "rev-parse", "mainline-update") == main
+    assert git("origin", "log", "-1", "--format=%s", "main") == "mine\n"
 
 
 @pytest.mark.parametrize("with_cpp", [True, False])

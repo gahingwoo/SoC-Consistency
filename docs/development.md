@@ -177,8 +177,9 @@ of the rule.  If the board is wrong, add the reason to `scripts/reviewed_finding
 
 ## Moving to a Newer Linux
 
-`.github/workflows/mainline.yml` does this once a month and opens a pull request; it can be
-started by hand on the Actions page.  The same on your machine:
+`.github/workflows/mainline.yml` does this once a week and pushes the result to `main` if all
+tests pass and no finding needs a review; otherwise it pushes nothing and the run fails.  It
+can be started by hand on the Actions page.  The same on your machine:
 
 ```bash
 python scripts/update_mainline.py              # newest release, or: --to v7.5
@@ -186,8 +187,10 @@ python scripts/update_mainline.py              # newest release, or: --to v7.5
 
 It moves the commit in `scripts/mainline_tree.py`, runs the generators (`gen_*.py`) and the
 tests, and prints what changed: new boards, limits, findings.  "Findings without a review"
-are for a person to look up.  GitHub does not start other workflows for a pull request made
-by a workflow, so the test result is in its text; push a commit or reopen it to run them.
+are for a person to look up: correct the rule, or add the reason to
+`scripts/reviewed_findings.py`.  The script then ends with exit code 2.  GitHub does not start
+other workflows for a push of a workflow, so the tests of that commit are those of the run
+that its message links to.
 
 `scripts/update_recipe.py` points the recipe of `meta-socc` to the newest release on PyPI.
 

@@ -1,17 +1,17 @@
 name: mainline
 
-# Once a month: if there is a new release of mainline Linux, move the pinned commit to
-# it, regenerate the data and the expected findings, run the tests, and open or update
-# one pull request (branch mainline-update) that says what changed.  A person merges it.
-# This workflow does not push to main, tag or publish.
+# Once a week: if there is a new release of mainline Linux, move the pinned commit to it,
+# regenerate the data and the expected findings, and run the tests.  If all pass and no
+# finding on a mainline board needs a review, the result is pushed to main.  If not, nothing
+# is pushed and the run fails, for which GitHub sends a mail; its summary says what is wrong,
+# and the changes are in its artifact.  This workflow does not tag or publish.
 #
-# Needs, once: Settings > Actions > General > "Allow GitHub Actions to create and approve
-# pull requests".  GitHub stops scheduled workflows of a public repository after 60 days
-# without activity and sends a mail; "Enable workflow" on the Actions page starts it again.
+# GitHub stops scheduled workflows of a public repository after 60 days without activity and
+# sends a mail; "Enable workflow" on the Actions page starts it again.
 
 on:
   schedule:
-    - cron: "17 4 3 * *"  # the 3rd of the month, 04:17 UTC
+    - cron: "17 4 * * 1"  # Monday, 04:17 UTC
   workflow_dispatch:
     inputs:
       ref:
@@ -56,9 +56,14 @@ jobs:
         run: python -m pip install -e ".[dev,all]"
 
       - name: Move the pin, regenerate, test
+        id: move
         env:
           REF: ${{ inputs.ref }}
-        run: python scripts/update_mainline.py ${REF:+--to "$REF"} --summary "$RUNNER_TEMP/summary.md"
+        # 2: done, but a person has to look at it; fails below, once the changes are kept
+        run: |
+          code=0
+          python scripts/update_mainline.py ${REF:+--to "$REF"} --summary "$RUNNER_TEMP/summary.md" || code=$?
+          if [ "$code" = 2 ]; then echo "review=true" >> "$GITHUB_OUTPUT"; else exit "$code"; fi
 
       # A new release of socc is on PyPI only after its tag, so its recipe follows here
       - name: Update the recipe of meta-socc
@@ -84,18 +89,20 @@ jobs:
             ${{ runner.temp }}/summary.md
           retention-days: 30
 
-  pull-request:
-    name: Open or update the pull request
+      - name: Stop if a person has to look at it
+        if: steps.move.outputs.review == 'true'
+        run: |
+          echo "::error::Nothing was pushed: a step or test failed, or a new finding needs a review. See the summary of this run."
+          exit 1
+
+  push:
+    name: Push to main
     needs: update
     if: needs.update.outputs.changed == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: write
-    env:
-      BRANCH: mainline-update
-      GH_TOKEN: ${{ github.token }}
 
     steps:
       - uses: actions/checkout@v7
@@ -108,5 +115,7 @@ jobs:
           name: update
           path: ${{ runner.temp }}/update
 
-      - name: Push the branch and open the pull request
-        run: sh scripts/open_update_pr.sh "$RUNNER_TEMP/update/update.patch" "$RUNNER_TEMP/update/summary.md"
+      - name: Commit and push
+        run: >-
+          sh scripts/push_update.sh "$RUNNER_TEMP/update/update.patch"
+          "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

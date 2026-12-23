@@ -1,4 +1,4 @@
-"""The monthly update of the pinned kernel commit, without network."""
+"""The weekly update of the pinned kernel commit, without network."""
 
 import os
 import shutil
@@ -82,35 +82,40 @@ def test_summary_fits_into_a_pull_request():
     assert len(text) < 65536 and text.count("```") % 2 == 0
 
 
-def test_workflow_can_only_write_its_branch():
+def test_only_the_last_job_of_the_workflow_can_write():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "mainline.yml").read_text(encoding="utf-8"))
     assert workflow["permissions"] == {}
     jobs = workflow["jobs"]
     assert jobs["update"]["permissions"] == {"contents": "read"}
-    assert jobs["pull-request"]["permissions"] == {"contents": "write", "pull-requests": "write"}
+    assert jobs["push"]["permissions"] == {"contents": "write"} and jobs["push"]["needs"] == "update"
+    # a step that fails keeps the job "push" from running
+    assert "exit 1" in jobs["update"]["steps"][-1]["run"]
     assert all(job["timeout-minutes"] for job in jobs.values())
 
 
-# ── the pull request ─────────────────────────────────────────────────────────
+@pytest.mark.parametrize("problems,failed,unreviewed,code", [
+    ([], [], [], 0), (["gen_x.py: boom"], [], [], 2), ([], ["test_x"], [], 2), ([], [], ["a.dts: error X"], 2)])
+def test_exit_code_tells_if_a_person_has_to_look(tmp_path, monkeypatch, problems, failed, unreviewed, code):
+    pin = tmp_path / "mainline_tree.py"
+    pin.write_text((ROOT / "scripts" / "mainline_tree.py").read_text(encoding="utf-8"))
+    monkeypatch.setattr(update_mainline, "PIN", pin)
+    monkeypatch.setattr(update_mainline, "resolve", lambda ref: ("v7.9", A))
+    monkeypatch.setattr(update_mainline, "run_generators", lambda: problems)
+    monkeypatch.setattr(update_mainline, "run_tests", lambda: ("", failed))
+    monkeypatch.setattr(update_mainline, "snapshot", lambda: {
+        "data": {}, "expected": {"boards": {}, "check": {}, "analyze": {}, "unreviewed": unreviewed}})
+    assert update_mainline.main(["--summary", str(tmp_path / "summary.md")]) == code
+    assert A in pin.read_text()
 
-GH = """#!/bin/sh
-echo "$@" >> "$GH_LOG"
-case "$1 $2" in "pr list") cat "$GH_OPEN" 2>/dev/null || true;; "pr create") echo 7 > "$GH_OPEN";; esac
-"""
 
+# ── the push ─────────────────────────────────────────────────────────────────
 
-@pytest.fixture
-def repository(tmp_path):
-    env = {**os.environ, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1", "BRANCH": "mainline-update",
-           "GH_LOG": str(tmp_path / "gh.log"), "GH_OPEN": str(tmp_path / "open"),
-           "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"}
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "gh").write_text(GH)
-    (tmp_path / "bin" / "gh").chmod(0o755)
+def test_update_is_one_commit_on_main(tmp_path):
+    env = {**os.environ, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     work = tmp_path / "work"
 
-    def git(*args, author="Owner"):
-        return subprocess.run(["git", "-c", f"user.name={author}", "-c", "user.email=x@example.org", *args],
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=Owner", "-c", "user.email=x@example.org", *args],
                               cwd=str(work), env=env, check=True, stdout=subprocess.PIPE,
                               universal_newlines=True).stdout
 
@@ -119,43 +124,20 @@ def repository(tmp_path):
     git("init", "-q")
     git("checkout", "-q", "-b", "main")
     (work / "scripts").mkdir()
-    shutil.copy(ROOT / "scripts" / "mainline_tree.py", work / "scripts")
+    pin = work / "scripts" / "mainline_tree.py"
+    shutil.copy(str(ROOT / "scripts" / "mainline_tree.py"), str(pin))
     git("add", "-A")
     git("commit", "-q", "-m", "start")
     git("remote", "add", "origin", str(tmp_path / "origin.git"))
     git("push", "-q", "origin", "main")
-
-    def update(tag, commit):
-        git("checkout", "-q", "main")
-        pin = work / "scripts" / "mainline_tree.py"
-        pin.write_text(update_mainline.move_pin(pin.read_text(encoding="utf-8"), tag, commit), encoding="utf-8")
-        (tmp_path / "patch").write_text(git("diff", "--binary"))
-        git("checkout", "-q", "--", ".")
-        (tmp_path / "body").write_text(tag)
-        return subprocess.run(["sh", str(ROOT / "scripts" / "open_update_pr.sh"), str(tmp_path / "patch"),
-                               str(tmp_path / "body")], cwd=str(work), env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, universal_newlines=True)
-    return git, update, tmp_path
-
-
-def test_one_pull_request_is_opened_and_then_updated(repository):
-    git, update, folder = repository
-    main = git("rev-parse", "origin/main")
-    for tag, commit in (("v7.9", A), ("v7.10", B)):
-        result = update(tag, commit)
-        assert result.returncode == 0, result.stdout
-        git("fetch", "-q", "origin")
-        assert f'"{commit}"  # {tag}' in git("show", "origin/mainline-update:scripts/mainline_tree.py")
-        assert git("rev-list", "--count", "origin/main..origin/mainline-update").strip() == "1"
-    log = (folder / "gh.log").read_text()
-    assert log.count("pr create") == 1 and "pr edit 7 --title Update the mainline data to Linux v7.10" in log
-    assert git("rev-parse", "origin/main") == main and git("ls-remote", "--tags", "origin") == ""
-
-
-def test_commits_of_a_person_are_not_overwritten(repository):
-    git, update, _ = repository
-    assert update("v7.9", A).returncode == 0
-    git("commit", "-q", "--allow-empty", "-m", "my fix")
-    git("push", "-q", "origin", "mainline-update")
-    result = update("v7.10", B)
-    assert result.returncode == 1 and "has commits of Owner" in result.stdout
+    pin.write_text(update_mainline.move_pin(pin.read_text(encoding="utf-8"), "v7.9", A), encoding="utf-8")
+    (tmp_path / "patch").write_text(git("diff", "--binary"))
+    git("checkout", "-q", "--", ".")
+    subprocess.run(["sh", str(ROOT / "scripts" / "push_update.sh"), str(tmp_path / "patch"), "https://x/runs/1"],
+                   cwd=str(work), env=env, check=True)
+    git("fetch", "-q", "origin")
+    assert f'"{A}"  # v7.9' in git("show", "origin/main:scripts/mainline_tree.py")
+    assert git("log", "--format=%an|%B", "origin/main").split("\n")[:3] == [
+        "github-actions[bot]|Update the mainline data to Linux v7.9", "", "What changed: https://x/runs/1"]
+    assert git("rev-list", "--count", "origin/main").strip() == "2"
+    assert git("ls-remote", "--heads", "--tags", "origin").count("\n") == 1
